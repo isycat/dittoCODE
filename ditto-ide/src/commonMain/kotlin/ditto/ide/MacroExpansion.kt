@@ -1,9 +1,7 @@
 package ditto.ide
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import com.isycat.compose.ditto.ScrollColumn
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -12,11 +10,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
 import ditto.ide.code.SelectableText
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
@@ -34,7 +30,6 @@ import toolkit.text.loc
 import toolkit.ui.EditorPopup
 import toolkit.ui.Label
 import toolkit.ui.Theme
-import toolkit.ui.popupShadow
 import ditto.ide.code.CodeEditor
 import ditto.ide.code.CodeLayoutInfo
 import ditto.ide.code.CodeThemes
@@ -114,20 +109,17 @@ class MacroExpansionState(
 fun MacroExpansionContent(expansion: MacroExpansion) {
     val colors = Theme.colors
     val theme = CodeThemes.current
-    val code = remember(expansion, theme) { ditto.ide.code.CodeColours.of(expansion.code, expansion.language, theme) }
-    Column(
-        // On the code's own background, as its colours are made for it.
-        Modifier.popupShadow(6.dp).background(theme.palette.background, toolkit.ui.Shape).border(1.dp, colors.borderStrong, toolkit.ui.Shape)
-            .padding(horizontal = 8.dp, vertical = 5.dp),
-    ) {
+    val code = ditto.ide.code.CodeColours.remembered(expansion.code, expansion.language, theme)
+    CodeCard(Modifier.padding(horizontal = 10.dp, vertical = 7.dp)) {
         Label("Recursive expansion of {name}!".loc("name" to expansion.name), style = Theme.type.small, color = colors.textSecondary)
         Spacer(Modifier.height(4.dp))
         SelectableText {
-            BasicText(
-                code,
-                Modifier.widthIn(max = 760.dp).heightIn(max = 480.dp).verticalScroll(rememberScrollState()).horizontalScroll(rememberScrollState()),
-                style = Theme.type.mono.copy(color = theme.palette.foreground), softWrap = false,
-            )
+            ScrollColumn(Modifier.widthIn(max = 760.dp).heightIn(max = 480.dp)) {
+                BasicText(
+                    code, Modifier.horizontalScroll(rememberScrollState()),
+                    style = Theme.type.mono.copy(color = theme.palette.foreground), softWrap = false,
+                )
+            }
         }
     }
 }

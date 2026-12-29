@@ -7,7 +7,7 @@ import com.isycat.editormodule.services.ServiceCodec
 import com.isycat.editormodule.services.call
 
 /**
- * The fold regions of the languages whose parsers run on the JVM (Kotlin's PSI, Rust's syntax library), as a service:
+ * The fold regions of the languages whose parsers run on the JVM (Kotlin's PSI), as a service:
  * the native program has them from the JVM it starts inside itself, as the JVM program finds them.
  */
 interface LanguageFolding {

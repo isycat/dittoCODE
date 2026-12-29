@@ -5,16 +5,26 @@ import org.jetbrains.kotlin.fir.declarations.utils.hasStableParameterNames
 import org.jetbrains.kotlin.KtFakeSourceElementKind
 import org.jetbrains.kotlin.KtPsiSourceElement
 import org.jetbrains.kotlin.KtRealSourceElementKind
+import org.jetbrains.kotlin.CoreEnvironmentDeprecation
 import org.jetbrains.kotlin.K1Deprecation
 import org.jetbrains.kotlin.cli.common.messages.MessageCollector
 import org.jetbrains.kotlin.cli.jvm.compiler.EnvironmentConfigFiles
 import org.jetbrains.kotlin.cli.jvm.compiler.KotlinCoreEnvironment
 import org.jetbrains.kotlin.cli.jvm.compiler.VfsBasedProjectEnvironment
 import org.jetbrains.kotlin.cli.common.CLIConfigurationKeys
-import org.jetbrains.kotlin.cli.jvm.compiler.createLibraryListForJvm
+import org.jetbrains.kotlin.cli.jvm.compiler.psiJavaInterop
+import org.jetbrains.kotlin.cli.jvm.compiler.toVfsBasedProjectEnvironment
+import org.jetbrains.kotlin.cli.common.arguments.CommonCompilerArgumentsConfigurator
+import org.jetbrains.kotlin.cli.common.arguments.K2JVMCompilerArguments
+import org.jetbrains.kotlin.cli.common.arguments.parseCommandLineArguments
+import org.jetbrains.kotlin.cli.common.arguments.toLanguageVersionSettings
+import org.jetbrains.kotlin.cli.create
+import org.jetbrains.kotlin.cli.pipeline.jvm.JvmFrontendPipelinePhase
 import org.jetbrains.kotlin.cli.jvm.config.JvmClasspathRoot
 import org.jetbrains.kotlin.fir.DependencyListForCliModule
-import org.jetbrains.kotlin.fir.session.environment.AbstractProjectFileSearchScope
+import org.jetbrains.kotlin.jvm.environment.JvmClasspath
+import org.jetbrains.kotlin.jvm.environment.JvmCompilationEnvironment
+import org.jetbrains.kotlin.jvm.environment.JvmClasspathRootId
 import org.jetbrains.kotlin.cli.jvm.config.addJavaSourceRoots
 import org.jetbrains.kotlin.cli.jvm.config.addJvmClasspathRoots
 import org.jetbrains.kotlin.com.intellij.openapi.Disposable
@@ -24,7 +34,6 @@ import org.jetbrains.kotlin.com.intellij.psi.impl.PsiFileFactoryImpl
 import org.jetbrains.kotlin.com.intellij.testFramework.LightVirtualFile
 import org.jetbrains.kotlin.compiler.plugin.CompilerPluginRegistrar
 import org.jetbrains.kotlin.compiler.plugin.ExperimentalCompilerApi
-import org.jetbrains.kotlin.scripting.compiler.plugin.ScriptingCompilerConfigurationComponentRegistrar
 import org.jetbrains.kotlin.scripting.compiler.plugin.ScriptingK2CompilerPluginRegistrar
 import org.jetbrains.kotlin.idea.KotlinFileType
 import org.jetbrains.kotlin.idea.KotlinLanguage
@@ -35,19 +44,20 @@ import org.jetbrains.kotlin.config.CommonConfigurationKeys
 import org.jetbrains.kotlin.config.CompilerConfiguration
 import org.jetbrains.kotlin.config.JVMConfigurationKeys
 import org.jetbrains.kotlin.config.JvmTarget
-import org.jetbrains.kotlin.config.AnalysisFlags
-import org.jetbrains.kotlin.config.ApiVersion
 import org.jetbrains.kotlin.config.LanguageFeature
 import org.jetbrains.kotlin.config.LanguageVersion
-import org.jetbrains.kotlin.config.LanguageVersionSettingsImpl
 import org.jetbrains.kotlin.config.languageVersionSettings
 import org.jetbrains.kotlin.fir.FirSourceModuleData
 import org.jetbrains.kotlin.fir.extensions.FirExtensionRegistrar
 import org.jetbrains.kotlin.fir.resolve.providers.impl.FirBuiltinSyntheticFunctionInterfaceProvider
 import org.jetbrains.kotlin.fir.resolve.providers.impl.syntheticFunctionInterfacesSymbolProvider
+import org.jetbrains.kotlin.fir.session.FirJavaInterop
 import org.jetbrains.kotlin.fir.session.FirJvmSessionFactory
+import org.jetbrains.kotlin.fir.session.KmpModuleKind
 import org.jetbrains.kotlin.platform.jvm.JvmPlatforms
-import org.jetbrains.kotlin.diagnostics.DiagnosticReporterFactory
+import org.jetbrains.kotlin.diagnostics.KtDiagnosticWithSource
+import org.jetbrains.kotlin.diagnostics.impl.DiagnosticsCollectorImpl
+import org.jetbrains.kotlin.compiler.plugin.getCompilerExtensions
 import org.jetbrains.kotlin.fir.FirElement
 import org.jetbrains.kotlin.fir.FirSession
 import org.jetbrains.kotlin.fir.declarations.FirFile
@@ -56,16 +66,29 @@ import org.jetbrains.kotlin.fir.expressions.FirFunctionCall
 import org.jetbrains.kotlin.fir.expressions.FirImplicitInvokeCall
 import org.jetbrains.kotlin.fir.expressions.FirResolvedQualifier
 import org.jetbrains.kotlin.fir.expressions.FirSmartCastExpression
+import org.jetbrains.kotlin.config.AnalysisFlags
+import org.jetbrains.kotlin.diagnostics.impl.PendingDiagnosticsReporterImpl
 import org.jetbrains.kotlin.fir.analysis.checkers.MppCheckerKind
-import org.jetbrains.kotlin.fir.pipeline.SingleModuleFrontendOutput
-import org.jetbrains.kotlin.fir.pipeline.buildFirFromKtFiles
-import org.jetbrains.kotlin.fir.pipeline.runCheckers
+import org.jetbrains.kotlin.fir.analysis.checkers.declaration.DeclarationCheckersDiagnosticComponent
+import org.jetbrains.kotlin.fir.analysis.checkers.expression.ExpressionCheckersDiagnosticComponent
+import org.jetbrains.kotlin.fir.analysis.checkers.type.TypeCheckersDiagnosticComponent
+import org.jetbrains.kotlin.fir.analysis.collectors.CliDiagnosticsCollector
+import org.jetbrains.kotlin.fir.analysis.collectors.DiagnosticCollectorComponents
+import org.jetbrains.kotlin.fir.analysis.collectors.components.AbstractDiagnosticCollectorComponent
+import org.jetbrains.kotlin.fir.analysis.collectors.components.ControlFlowAnalysisDiagnosticComponent
+import org.jetbrains.kotlin.fir.analysis.collectors.components.ErrorNodeDiagnosticCollectorComponent
+import org.jetbrains.kotlin.fir.analysis.collectors.components.LanguageVersionSettingsDiagnosticComponent
+import org.jetbrains.kotlin.fir.analysis.collectors.components.ReportCommitterDiagnosticComponent
+import org.jetbrains.kotlin.fir.builder.PsiRawFirBuilder
+import org.jetbrains.kotlin.fir.languageVersionSettings
+import org.jetbrains.kotlin.fir.withFileAnalysisExceptionWrapping
 import org.jetbrains.kotlin.fir.declarations.FirResolvePhase
 import org.jetbrains.kotlin.fir.resolve.ScopeSession
+import org.jetbrains.kotlin.fir.resolve.providers.firProvider
+import org.jetbrains.kotlin.fir.resolve.providers.impl.FirProviderImpl
 import org.jetbrains.kotlin.fir.resolve.transformers.FirGlobalResolveProcessor
 import org.jetbrains.kotlin.fir.resolve.transformers.FirTransformerBasedResolveProcessor
 import org.jetbrains.kotlin.fir.resolve.transformers.createAllCompilerResolveProcessors
-import org.jetbrains.kotlin.fir.pipeline.runPlatformCheckers
 import org.jetbrains.kotlin.fir.references.FirResolvedNamedReference
 import org.jetbrains.kotlin.fir.symbols.FirBasedSymbol
 import org.jetbrains.kotlin.fir.types.ConeKotlinType
@@ -73,8 +96,14 @@ import org.jetbrains.kotlin.fir.types.FirResolvedTypeRef
 import org.jetbrains.kotlin.fir.types.resolvedType
 import org.jetbrains.kotlin.fir.visitors.FirVisitorVoid
 import org.jetbrains.kotlin.name.Name
+import org.jetbrains.kotlin.psi.KtAnonymousInitializer
+import org.jetbrains.kotlin.psi.KtBlockExpression
 import org.jetbrains.kotlin.psi.KtCallExpression
+import org.jetbrains.kotlin.psi.KtClassOrObject
+import org.jetbrains.kotlin.psi.KtDeclaration
+import org.jetbrains.kotlin.psi.KtDeclarationWithBody
 import org.jetbrains.kotlin.psi.KtFile
+import org.jetbrains.kotlin.psi.KtProperty
 import org.jetbrains.kotlin.psi.KtPsiFactory
 import org.jetbrains.kotlin.psi.KtQualifiedExpression
 import org.jetbrains.kotlin.psi.KtTypeReference
@@ -83,9 +112,11 @@ import ditto.ide.gradle.GradleModel
 import org.jetbrains.kotlin.fir.session.AbstractFirKlibSessionFactory
 import org.jetbrains.kotlin.fir.session.FirNativeSessionFactory
 import org.jetbrains.kotlin.fir.session.FirWasmSessionFactory
+import org.jetbrains.kotlin.io.ZipFileSystemCacheableAccessor
 import org.jetbrains.kotlin.library.KotlinAbiVersion
 import org.jetbrains.kotlin.library.loader.KlibLoader
 import org.jetbrains.kotlin.library.loader.KlibPlatformChecker
+import org.jetbrains.kotlin.load.kotlin.PackagePartProvider
 import org.jetbrains.kotlin.platform.TargetPlatform
 import org.jetbrains.kotlin.platform.konan.NativePlatforms
 import org.jetbrains.kotlin.platform.wasm.WasmPlatforms
@@ -109,17 +140,14 @@ import org.jetbrains.kotlin.wasm.config.wasmTarget
  * [gradleScripts]: where given, the environment reads Kotlin build scripts as Gradle compiles them, with these implicit
  * imports (the Kotlin DSL's, which Gradle gives with each script's classpath): [GradleScriptDefinitions].
  */
-/**
- * [compilerPlugins]: the options of the compiler plugins the code is compiled with (`<id>:<key>=<value>`), as its
- * compiler is given them: [CompilerPlugins].
- */
+/** [compilerPlugins]: the compiler plugins the code is compiled with, as its compiler is given them: [CompilerPlugins]. */
 /**
  * [javaSources]: the directories of the Java code compiled with the Kotlin (a Gradle source set's `src/main/java`), whose
  * classes Kotlin code resolves to as the compiler reads them from their sources, every file's every top-level class.
  */
 class KotlinAnalysis(
     val classpath: List<File>, features: Set<LanguageFeature> = emptySet(), gradleScripts: List<String>? = null, javaSources: List<File> = emptyList(),
-    compilerPlugins: List<String> = emptyList(),
+    private val compilerPlugins: Plugins = Plugins.NONE,
     /** What the analysed module's code compiles against, where its modules' libraries ([Module.classpath]) are also in [classpath]. */
     private val moduleClasspath: List<File>? = null,
     /**
@@ -134,26 +162,35 @@ class KotlinAnalysis(
      * compiler finds them there ([ScriptTemplates]).
      */
     scripts: Boolean = false,
+    /** The compiler arguments the code is compiled with, as `kotlinc` takes them: its language version, its Java version, its features. */
+    arguments: List<String> = emptyList(),
 ) : AutoCloseable {
-    private val disposable: Disposable = Disposer.newDisposable("ditto Kotlin analysis")
-    @OptIn(ExperimentalCompilerApi::class)
-    @Suppress("DEPRECATION", "DEPRECATION_ERROR")
-    private val configuration = CompilerConfiguration().apply {
-        put(CommonConfigurationKeys.MODULE_NAME, MODULE)
-        put(CommonConfigurationKeys.MESSAGE_COLLECTOR_KEY, MessageCollector.NONE)
-        if (features.isNotEmpty() || optIns.isNotEmpty()) {
-            languageVersionSettings = LanguageVersionSettingsImpl(
-                LanguageVersion.LATEST_STABLE, ApiVersion.LATEST_STABLE, mapOf(AnalysisFlags.optIn to optIns), features.associateWith { LanguageFeature.State.ENABLED },
-            )
+    /** Compiler plugins: the files they are loaded from, and their options (`<id>:<key>=<value>`). */
+    data class Plugins(val classpath: List<File>, val options: List<String>) {
+        companion object {
+            val NONE = Plugins(emptyList(), emptyList())
         }
+    }
+
+    private val javaDirectories = javaSources
+    private val disposable: Disposable = Disposer.newDisposable("ditto Kotlin analysis")
+    /** What the code is compiled with but its build's plugins, over which other modules' own are loaded ([registrarsOf]). */
+    private val withoutPlugins: CompilerConfiguration
+    @OptIn(ExperimentalCompilerApi::class)
+    private val configuration = CompilerConfiguration.create(messageCollector = MessageCollector.NONE).apply {
+        put(CommonConfigurationKeys.MODULE_NAME, MODULE)
+        val given = read(arguments) + optIns.flatMap { listOf("-opt-in", it) } + features.map { "-XXLanguage:+${it.name}" }
+        // Read by the compiler's own reader of its arguments, so each means what it means to a build.
+        val compiledWith = parseCommandLineArguments<K2JVMCompilerArguments>(given)
+        if (given.isNotEmpty()) languageVersionSettings = compiledWith.toLanguageVersionSettings(CommonCompilerArgumentsConfigurator.Reporter.DoNothing)
         if (!platform.jvm) {
             // Klib code sees no JDK: its libraries are read from klibs alone (klibSessions).
             put(JVMConfigurationKeys.NO_JDK, true)
             if (platform.kind == GradleModel.Platform.WASM) put(WasmConfigurationKeys.WASM_TARGET, if (platform.target == "wasi") WasmTarget.WASI else WasmTarget.JS)
-            CompilerPlugins.configure(this, compilerPlugins)
             return@apply
         }
-        put(JVMConfigurationKeys.JVM_TARGET, JvmTarget.JVM_21)
+        // The Java version its build compiles it for, which its inlined code may not be newer than; the IDE's own where none is said.
+        put(JVMConfigurationKeys.JVM_TARGET, compiledWith.jvmTarget?.let(JvmTarget::fromString) ?: JvmTarget.JVM_21)
         // The JDK the editor runs on, which game code runs on.
         put(JVMConfigurationKeys.JDK_HOME, File(System.getProperty("java.home")))
         addJvmClasspathRoots(classpath)
@@ -161,28 +198,39 @@ class KotlinAnalysis(
         // `Shapes.java`, which javac compiles with the rest): a directory finds a class by its file's name alone.
         addJavaSourceRoots(javaSources + JavaFileTypes.othersNamed(javaSources))
         // Particle effects are Kotlin scripts, which Kotlin reads through its scripting plugin: the project's script
-        // definitions, which only its own (deprecated) registrar puts in the project, and the frontend's
-        // extensions for them.
-        add(org.jetbrains.kotlin.compiler.plugin.ComponentRegistrar.PLUGIN_COMPONENT_REGISTRARS, ScriptingCompilerConfigurationComponentRegistrar())
+        // definitions and the frontend's extensions for them.
         add(CompilerPluginRegistrar.COMPILER_PLUGIN_REGISTRARS, ScriptingK2CompilerPluginRegistrar())
         if (gradleScripts != null) GradleScriptDefinitions.configure(this, gradleScripts)
         else if (scripts) ScriptTemplates.definitions(classpath).takeIf { it.isNotEmpty() }?.let { put(org.jetbrains.kotlin.scripting.configuration.ScriptingConfigurationKeys.SCRIPT_DEFINITIONS, it) }
-        CompilerPlugins.configure(this, compilerPlugins)
+    }.also { made ->
+        // Gradle's own for its scripts are none of a module's they are read with, whose build names those it has.
+        withoutPlugins = made.copy().apply { if (platform.jvm) put(CompilerPluginRegistrar.COMPILER_PLUGIN_REGISTRARS, arrayListOf(ScriptingK2CompilerPluginRegistrar())) }
+        check(CompilerPlugins.load(compilerPlugins, made, disposable)) { "the compiler could not load ${compilerPlugins.classpath}" }
     }
     // The compiler's own environment, which its K2 pipeline makes too, though the class is named part of K1's API.
-    @OptIn(K1Deprecation::class)
-    private val environment = KotlinCoreEnvironment.createForProduction(disposable, configuration, EnvironmentConfigFiles.JVM_CONFIG_FILES).also {
-        // K1's finder of Kotlin classes as Java, which the environment puts first among the project's finders: it
-        // answers only for a K1 module, which K2's analysis never sets, and threw as a library's class read through its
-        // tree (a class directory's, as the Kotlin DSL's accessors are) had its annotations resolved. K2 finds no Kotlin
-        // through it; the finders of libraries' classes after it stay.
-        it.project.extensionArea.getExtensionPoint<org.jetbrains.kotlin.com.intellij.psi.PsiElementFinder>(org.jetbrains.kotlin.com.intellij.psi.PsiElementFinder.EP.name)
-            .unregisterExtension(org.jetbrains.kotlin.asJava.finder.JavaElementFinder::class.java)
+    @OptIn(K1Deprecation::class, CoreEnvironmentDeprecation::class)
+    private val environment = KotlinCoreEnvironment.createForProduction(disposable, configuration, EnvironmentConfigFiles.JVM_CONFIG_FILES)
+    @OptIn(K1Deprecation::class, CoreEnvironmentDeprecation::class)
+    private val projectEnvironment: VfsBasedProjectEnvironment = environment.toVfsBasedProjectEnvironment()
+
+    /**
+     * Java read as the compiler reads it, but for the finder of a session's Kotlin declarations as Java: each session's
+     * would stay registered in the project for as long as the project lives.
+     */
+    private val javaInterop: FirJavaInterop = object : FirJavaInterop by projectEnvironment.psiJavaInterop() {
+        override fun registerKotlinDeclarationsForJava(session: FirSession) {}
     }
-    private val projectEnvironment = VfsBasedProjectEnvironment(
-        environment.project,
-        VirtualFileManager.getInstance().getFileSystem(StandardFileSystems.FILE_PROTOCOL),
-    ) { environment.createPackagePartProvider(it) }
+
+    /**
+     * The compiler's environment, which indexes the packages of a classpath once: the compiler's own reads every library's
+     * index again for each session, and keeps each until the environment is freed.
+     */
+    private val compilation: JvmCompilationEnvironment = object : JvmCompilationEnvironment by projectEnvironment {
+        private val packages = HashMap<JvmClasspath, PackagePartProvider>()
+
+        override fun getPackagePartProvider(classpath: JvmClasspath): PackagePartProvider =
+            synchronized(packages) { packages.getOrPut(classpath) { projectEnvironment.getPackagePartProvider(classpath) } }
+    }
     private val factory = KtPsiFactory(environment.project, markGenerated = false)
 
     /** The JDK's parameter names, from its sources or the index the IDE carries ([JdkParameterNames.of]). */
@@ -213,31 +261,128 @@ class KotlinAnalysis(
         return (PsiFileFactory.getInstance(environment.project) as PsiFileFactoryImpl).trySetupPsiForFile(source, KotlinLanguage.INSTANCE, true, false) as KtFile
     }
 
+    /**
+     * [text] of the file [name] parsed ([parse]) without the code of its functions, constructors, accessors and initializers
+     * in braces, blanked so every declaration stays at its offset and line. Whoever uses a module sees none of that code,
+     * and a module's trees with it take most of what the module holds. Kept is what gives a declaration its type (an
+     * expression body, an initializer) and code that may say a contract.
+     */
+    private fun parseDeclarations(name: String, text: String): KtFile {
+        val whole = parse(name, text)
+        if (!name.endsWith(".kt")) return whole
+        val blank = StringBuilder(text)
+        var blanked = false
+        fun blank(body: KtBlockExpression?) {
+            val range = body?.textRange ?: return
+            if (range.endOffset - range.startOffset <= 2) return
+            if (text[range.startOffset] != '{' || text[range.endOffset - 1] != '}') return
+            val hit = text.indexOf("contract", range.startOffset)
+            if (hit in range.startOffset until range.endOffset) return
+            for (i in range.startOffset + 1 until range.endOffset - 1) if (blank[i] != '\n') { blank[i] = ' '; blanked = true }
+        }
+        fun visit(declaration: KtDeclaration) {
+            when (declaration) {
+                is KtClassOrObject -> declaration.declarations.forEach(::visit)
+                is KtProperty -> declaration.accessors.forEach { blank(it.bodyBlockExpression) }
+                is KtDeclarationWithBody -> blank(declaration.bodyBlockExpression)
+                is KtAnonymousInitializer -> blank(declaration.body as? KtBlockExpression)
+            }
+        }
+        whole.declarations.forEach(::visit)
+        return if (blanked) parse(name, blank.toString()).also { it.putUserData(FULL_SOURCE_TEXT, text) } else whole
+    }
+
+    /** What a tree was parsed from: [whole], or its declarations alone ([parseDeclarations]). */
+    private data class Parsed(val module: String?, val name: String, val text: String, val whole: Boolean)
+
+    /**
+     * The modules of [sources] parsed with all their code: those the analysed one gives the `actual`s of and those that
+     * use it, whose code may use its declarations, and those with a source whose bodies are asked for ([bodies], by its
+     * index). Of the others, which it only uses, the declarations are.
+     */
+    private fun wholeModules(sources: List<Source>, bodies: (Int) -> Boolean): Set<Module> {
+        val whole = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Module, Boolean>())
+        for ((i, source) in sources.withIndex()) source.module?.let { if (it.use == Module.Use.DEPENDS_ON || it.use == Module.Use.DEPENDENT || it !in whole && bodies(i)) whole += it }
+        return whole
+    }
+
     // The trees the last analysis parsed, by module, name and text: a file not changed since is not parsed again (with its
     // bodies, which a tree parses as it is first read, a module's files take half a second to a second). A tree holds
     // no analysis: each session builds its own FIR from it.
-    private var parsedLast = HashMap<Triple<String?, String, String>, KtFile>()
+    private var parsedLast = HashMap<Parsed, KtFile>()
 
-    /** [sources] parsed ([parse]), each tree of a module, name and text the last analysis had given again. */
-    private fun parsedAll(sources: List<Source>): ArrayList<KtFile> {
-        val now = HashMap<Triple<String?, String, String>, KtFile>(sources.size * 2)
-        val files = sources.mapTo(ArrayList(sources.size)) { source ->
-            // By module too: a module depended on keeps its own trees ([lastMade]), never one of the analysed module.
-            val key = Triple(source.module?.name, source.name, source.text)
+    /** [source]'s own text without its functions' bodies ([KotlinUsages.declaredText]), from its tree as last parsed. */
+    @Synchronized
+    internal fun declaredText(source: Source): String =
+        KotlinUsages.declaredText(parsedLast[Parsed(source.module?.name, source.name, source.text, whole = true)] ?: parse(source.name, source.text))
+
+    /** The names of the last [Module.Use.DEPENDENT] modules read. */
+    private var dependents: Set<String> = emptySet()
+
+    /**
+     * [sources] parsed ([parse]; of a module not in [whole], or a peer of the analysed module where ![ownWhole], its
+     * declarations: [parseDeclarations], side by side), each tree of a module, name and text the last analysis had given
+     * again; kept for the next where [keep].
+     */
+    private fun parsedAll(sources: List<Source>, whole: Set<Module>, ownWhole: Boolean = true, keep: Boolean = true): ArrayList<KtFile> {
+        val now = HashMap<Parsed, KtFile>(sources.size * 2)
+        // By module too: a module depended on keeps its own trees ([lastMade]), never one of the analysed module.
+        val keys = sources.mapIndexed { i, it -> Parsed(it.module?.name, it.name, it.text, if (it.module == null) (i == 0 || ownWhole) else it.module in whole) }
+        fun parseKey(key: Parsed) = if (key.whole) parse(key.name, key.text) else parseDeclarations(key.name, key.text)
+        val missing = keys.filterTo(LinkedHashSet()) { it !in parsedLast }
+        val parsed = if (missing.size > 1) missing.associateWith { key ->
+            java.util.concurrent.CompletableFuture.supplyAsync({ parseKey(key) }, treeBuilders)
+        } else emptyMap()
+        // None is left parsing where one fails: the environment may be freed once this returns.
+        for (each in parsed.values) runCatching { each.join() }
+        val files = keys.mapTo(ArrayList(sources.size)) { key ->
             // Two sources of one name and text are two files: each its own tree.
-            if (key in now) parse(source.name, source.text)
-            else (parsedLast[key] ?: parse(source.name, source.text)).also { now[key] = it }
+            if (key in now) parseKey(key)
+            else (parsedLast[key] ?: parsed[key]?.join() ?: parseKey(key)).also { now[key] = it }
         }
-        parsedLast = now
+        if (keep) {
+            // The trees of the modules that use the analysed one stay for the next count of its uses.
+            if (sources.any { it.module?.use == Module.Use.DEPENDENT }) dependents = sources.mapNotNullTo(HashSet()) { source -> source.module?.takeIf { it.use == Module.Use.DEPENDENT }?.name }
+            else for ((key, tree) in parsedLast) if (key.module in dependents) now.putIfAbsent(key, tree)
+            // Unchanged peer declarations stay cached across whole-module passes (usage counts) so the next edit does not re-blank them.
+            for ((key, tree) in parsedLast) if (key.module == null && !key.whole && Parsed(null, key.name, key.text, true) in now) now.putIfAbsent(key, tree)
+            parsedLast = now
+        } else {
+            // Passing text is only target's (sources[0]); peer files' trees stay cached for subsequent completions.
+            for (i in 1 until keys.size) now[keys[i]]?.let { parsedLast.putIfAbsent(keys[i], it) }
+        }
         return files
+    }
+
+    /** Whether [lastOwn] already holds every own-module source of [sources] parsed whole, so [analyse] can reuse it without rebuilding. */
+    private fun reusesWholeOwn(sources: List<Source>): Boolean {
+        val kept = lastOwn ?: return false
+        if (!kept.whole) return false
+        val trees = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<KtFile, Boolean>()).apply { addAll(kept.files) }
+        var ownCount = 0
+        for (source in sources) {
+            if (source.module != null) continue
+            ownCount++
+            val tree = parsedLast[Parsed(null, source.name, source.text, whole = true)] ?: return false
+            if (tree !in trees) return false
+        }
+        return ownCount == kept.files.size
     }
 
     // The libraries' sessions (the classpath's and the JDK's classes, or the klibs'), made once and kept, so what they
     // read of the libraries is read once; each analysis makes only its sources' session over them, as the compiler's
     // `prepareJvmSessions` (`prepareNativeSessions`, `prepareWasmSessions`) makes the three for one module.
     private val rootName = Name.special("<$MODULE>")
-    private val extensionRegistrars = FirExtensionRegistrar.getInstances(environment.project)
-    private val librariesScope = projectEnvironment.getSearchScopeForProjectLibraries()
+    private val extensionRegistrars = configuration.getCompilerExtensions(FirExtensionRegistrar)
+
+    /** What the code of modules compiled with other plugins than the analysed one's is read with, by those plugins. */
+    private val otherRegistrars = HashMap<Plugins, List<FirExtensionRegistrar>>()
+
+    /** The compiler's extensions [module]'s code is read with: its own plugins' ([Module.compilerPlugins]). */
+    private fun registrarsOf(module: Module): List<FirExtensionRegistrar> {
+        val plugins = module.compilerPlugins?.takeIf { it != compilerPlugins } ?: return extensionRegistrars
+        return otherRegistrars.getOrPut(plugins) { CompilerPlugins.extensionsOf(plugins, extensionRegistrars, withoutPlugins, disposable) }
+    }
 
     /** The compiler's session factory for klib code: Kotlin/Native's or wasm's; null for the JVM's. */
     private val klibFactory: AbstractFirKlibSessionFactory<*>? = when (platform.kind) {
@@ -253,9 +398,11 @@ class KotlinAnalysis(
         else -> JvmPlatforms.unspecifiedJvmPlatform
     }
 
+    private fun jvmContext(configuration: CompilerConfiguration, libraries: JvmClasspath) = FirJvmSessionFactory.Context(configuration, compilation, libraries, javaInterop)
+
     private val sharedLibrarySession: FirSession = klibFactory?.createSharedLibrarySession(rootName, configuration, extensionRegistrars)
         ?: FirJvmSessionFactory.createSharedLibrarySession(
-            rootName, extensionRegistrars, configuration.languageVersionSettings, FirJvmSessionFactory.Context(configuration, projectEnvironment, librariesScope),
+            rootName, extensionRegistrars, configuration.languageVersionSettings, jvmContext(configuration, JvmClasspath.ProjectLibraries()),
         )
 
     /**
@@ -267,23 +414,26 @@ class KotlinAnalysis(
             .flatMap { directory -> directory.listFiles().orEmpty().sortedBy { it.name } }
     } else emptyList()
 
-    /** The libraries a module's code is resolved with: its own [list] of them, their [scope] (the JVM's) and their [session]. */
-    private class Libraries(val list: DependencyListForCliModule, val scope: AbstractProjectFileSearchScope?, val session: FirSession)
+    /** The libraries a module's code is resolved with: its own [list] of them, their [roots] (the JVM's) and their [session]. */
+    private class Libraries(val list: DependencyListForCliModule, val roots: JvmClasspath?, val session: FirSession)
 
     /** How many library sessions the analysis has made: each reads the libraries it is asked for once more. */
     internal var librarySessions = 0
         private set
 
-    /** JVM libraries: the classpath [configuration] names, the [scope] of what it holds. */
-    private fun jvmLibraries(configuration: CompilerConfiguration, scope: AbstractProjectFileSearchScope): Libraries {
+    /** JVM libraries: the classpath [configuration] names, [roots] being what it holds. */
+    private fun jvmLibraries(configuration: CompilerConfiguration, roots: JvmClasspath): Libraries {
         librarySessions++
-        val list = createLibraryListForJvm(MODULE, configuration, emptyList())
-        val session = FirJvmSessionFactory.createLibrarySession(
+        val list = JvmFrontendPipelinePhase.createLibraryListForJvm(MODULE, configuration, emptyList())
+        val session = SharedLibraries.session(
             sharedLibrarySession, list.moduleDataProvider, extensionRegistrars, configuration.languageVersionSettings,
-            FirJvmSessionFactory.Context(configuration, projectEnvironment, scope),
+            jvmContext(configuration, roots),
         )
-        return Libraries(list, scope, session)
+        return Libraries(list, roots, session)
     }
+
+    // Klibs stay open once read, as the compiler keeps them, until the environment is freed: opening one reads its whole index.
+    private val klibFiles = ZipFileSystemCacheableAccessor(KLIBS_OPEN).also { Disposer.register(disposable, it::reset) }
 
     /** Klib libraries: [files], with the distribution's, those of the platform's loaded as its compiler loads them. */
     private fun klibLibraries(files: List<File>, factory: AbstractFirKlibSessionFactory<*>): Libraries {
@@ -291,14 +441,16 @@ class KotlinAnalysis(
             libraryPaths((distribution + files).map { it.absolutePath }.distinct())
             platformChecker(if (platform.kind == GradleModel.Platform.NATIVE) KlibPlatformChecker.Native(platform.target) else KlibPlatformChecker.Wasm(configuration.wasmTarget.alias))
             maxPermittedAbiVersion(KotlinAbiVersion.CURRENT)
+            zipFileSystemAccessor(klibFiles)
         }.load().librariesStdlibFirst
-        val list = DependencyListForCliModule.build(Name.identifier(MODULE)) { dependencies(klibs.map { it.libraryFile.absolutePath }) }
+        val list = DependencyListForCliModule.build(Name.identifier(MODULE)) { dependencies(klibs.map { it.path.toString() }) }
         librarySessions++
         return Libraries(list, null, factory.createLibrarySession(klibs, sharedLibrarySession, list.moduleDataProvider, extensionRegistrars, configuration))
     }
 
-    private val libraries = klibFactory?.let { klibLibraries(classpath, it) } ?: jvmLibraries(configuration, librariesScope)
-    private val librarySession: FirSession = libraries.session
+    private val libraries: Libraries by lazy {
+        klibFactory?.let { klibLibraries(classpath, it) } ?: jvmLibraries(configuration, JvmClasspath.ProjectLibraries())
+    }
 
     /**
      * The analysed module's libraries: [moduleClasspath] alone, where the analysis' classpath also holds its modules'
@@ -313,13 +465,12 @@ class KotlinAnalysis(
         val left = classpath.filter { it.absoluteFile !in own }
         if (left.isEmpty()) return@lazy libraries
         klibFactory?.let { factory -> return@lazy klibLibraries(classpath.filter { it.absoluteFile in own }, factory) }
-        val scope = librariesScope - projectEnvironment.getSearchScopeByClassPath(left.map { it.toPath() })
-        val roots = configuration.copy().apply {
+        val seen = JvmClasspath.ProjectLibraries(left.map { JvmClasspathRootId.of(it.toPath()) })
+        val named = configuration.copy().apply {
             put(CLIConfigurationKeys.CONTENT_ROOTS, getList(CLIConfigurationKeys.CONTENT_ROOTS).filter { it !is JvmClasspathRoot || it.file.absoluteFile in own })
         }
-        jvmLibraries(roots, scope)
+        jvmLibraries(named, seen)
     }
-    private val javaSources = projectEnvironment.getSearchScopeForProjectJavaSources()
 
     /**
      * A new session for the module's sources, over the kept libraries' sessions (`SessionConstructionUtils.createSingleSession`),
@@ -327,26 +478,24 @@ class KotlinAnalysis(
      */
     private fun sourceSession(
         dependencies: List<FirSession> = emptyList(), name: Name = rootName, friends: List<FirSession> = emptyList(), dependsOn: List<FirSession> = emptyList(),
-        libraries: Libraries = this.libraries,
+        libraries: Libraries = this.libraries, extensionRegistrars: List<FirExtensionRegistrar> = this.extensionRegistrars,
     ): FirSession {
         val list = libraries.list
         val moduleData = FirSourceModuleData(
             name, list.regularDependencies + dependencies.map { it.moduleData }, list.dependsOnDependencies + dependsOn.map { it.moduleData },
             list.friendDependencies + friends.map { it.moduleData }, targetPlatform,
         )
+        // A module over the source sets it depends on is their platform's; one over none is a module of its own.
+        val kind = if (dependsOn.isNotEmpty()) KmpModuleKind.LeafRegularModule else KmpModuleKind.SingleModule
         klibFactory?.let { factory ->
-            return factory.createSourceSession(moduleData, extensionRegistrars, configuration, dependsOn.isNotEmpty(), null) {
+            return factory.createSourceSession(moduleData, extensionRegistrars, configuration, kind, null) {
                 registerComponent(FirBuiltinSyntheticFunctionInterfaceProvider::class, sharedLibrarySession.syntheticFunctionInterfacesSymbolProvider)
             }
         }
-        // No Java element finder: game code has no Java sources, and each session's finder would stay registered in
-        // the project for as long as it lives.
         // A context of its own, so each session has its own Java components, as before 2.3.20 it was given them.
-        val context = FirJvmSessionFactory.Context(configuration, projectEnvironment, libraries.scope!!)
         return FirJvmSessionFactory.createSourceSession(
-            moduleData, javaSources, { null }, extensionRegistrars, configuration, context,
-            needRegisterJavaElementFinder = false, isForLeafHmppModule = dependsOn.isNotEmpty(),
-        ) { registerComponent(FirBuiltinSyntheticFunctionInterfaceProvider::class, librarySession.syntheticFunctionInterfacesSymbolProvider) }
+            moduleData, { null }, extensionRegistrars, configuration, jvmContext(configuration, libraries.roots!!), kind,
+        ) { registerComponent(FirBuiltinSyntheticFunctionInterfaceProvider::class, libraries.session.syntheticFunctionInterfacesSymbolProvider) }
     }
 
     /**
@@ -392,6 +541,13 @@ class KotlinAnalysis(
          * with all of that classpath, as every module's is (one library session for all).
          */
         val classpath: List<File>? = null,
+        /**
+         * Whether the analysed module's code sees it; else only those it is a dependency of do, as a project's own that
+         * its build keeps from its users: declarations there, of a name a library has too, are not what the code names.
+         */
+        val seen: Boolean = true,
+        /** The compiler plugins it is compiled with; null for the analysed module's. */
+        val compilerPlugins: Plugins? = null,
     ) {
         /** How the analysed module uses a module. */
         enum class Use {
@@ -403,11 +559,17 @@ class KotlinAnalysis(
 
             /** It gives the `actual`s of the module's `expect` declarations: a multiplatform source set it depends on. */
             DEPENDS_ON,
+
+            /** Its code can use the analysed module's, or is used by code that can: read only to find uses ([analyseMentions]). */
+            DEPENDENT,
         }
 
         companion object {
             /** The module that [Source.dependency] code is of: every other project a source set uses, together. */
             val DEPENDENCY = Module("dependencies", Use.DEPENDENCY)
+
+            /** The analysed module itself, as the [Use.DEPENDENT]s that use it name it. */
+            val OWN = Module("own", Use.DEPENDENCY)
         }
     }
 
@@ -491,6 +653,12 @@ class KotlinAnalysis(
          */
         val operatorUses = HashMap<PsiElement, MutableList<FirBasedSymbol<*>>>()
 
+        /** Every function and property the code uses, by its name or by a convention, the compiler's own calls of them among them. */
+        internal val called = HashSet<org.jetbrains.kotlin.name.CallableId>()
+
+        /** The imports nothing in the file uses, in their order. */
+        internal val unusedImports: List<org.jetbrains.kotlin.psi.KtImportDirective> by lazy { KotlinUnusedImports.of(this) }
+
         /** Qualifier names that stand for their class's companion object (`Counter.make()`'s `Counter`). */
         val companionQualifiers = HashSet<PsiElement>()
 
@@ -514,7 +682,7 @@ class KotlinAnalysis(
     @Synchronized
     fun librarySource(symbol: org.jetbrains.kotlin.fir.symbols.FirBasedSymbol<*>): Pair<Resolved, org.jetbrains.kotlin.psi.KtDeclaration>? {
         val (path, declaration) = librarySources.declaration(symbol) ?: return null
-        val resolved = analyse(Source(path.fileName.toString(), declaration.containingFile.text), checkDialects = false) ?: return null
+        val resolved = analyse(Source(path.fileName.toString(), declaration.containingFile.text), checkDialects = false, passing = true) ?: return null
         val at = ((declaration as? org.jetbrains.kotlin.psi.KtNamedDeclaration)?.nameIdentifier ?: declaration).textRange.startOffset
         val again = org.jetbrains.kotlin.com.intellij.psi.util.PsiTreeUtil.getParentOfType(resolved.file.findElementAt(at), declaration::class.java, false) ?: return null
         return resolved to again
@@ -526,49 +694,62 @@ class KotlinAnalysis(
      * the compilers of the [KotlinDialect]s whose code it declares find) given; without, it is only resolved, as completion needs it, which IntelliJ's completion
      * does without diagnostics too: the checks are a quarter of a warm analysis. [stop], asked before each file of each
      * phase, ends it with a [java.util.concurrent.CancellationException], as when the text or its build changed.
+     * The module is kept as resolved ([ownModule]) for the next analysis over the same sources, of any of its files; but
+     * for [passing] text, not a file's as it stands (completion's placeholder in it), what was kept stays. With [at],
+     * only the function, property or initializer that offset is in has its body resolved; where it is in none, all have.
      */
     @Synchronized
-    fun analyse(target: Source, others: List<Source> = emptyList(), checkDialects: Boolean = true, checks: Boolean = true, stop: () -> Boolean = { false }): Resolved? {
+    fun analyse(target: Source, others: List<Source> = emptyList(), checkDialects: Boolean = true, checks: Boolean = true, passing: Boolean = false, at: Int? = null, stop: () -> Boolean = { false }): Resolved? {
         val started = System.nanoTime()
-        val all = parsedAll(listOf(target) + others)
-        val file = all[0]
-        val parsed = ArrayList(all.subList(1, all.size))
-        val session = moduleSessions(others, parsed, bodies = { false }, stop).session
-        val files = listOf(file) + parsed
-        val sessionFiles = listOf(file) + parsed.filterIndexed { i, _ -> !others[i].dependency }
+        val sources = listOf(target) + others
+        val whole = wholeModules(sources) { false }
+        val ownWhole = reusesWholeOwn(sources)
+        var all = parsedAll(sources, whole, ownWhole = ownWhole, keep = !passing)
+        var file = all[0]
+        val sessions = moduleSessions(sources, all, whole, stop)
         val sessionsMade = System.nanoTime()
-        val reporter = DiagnosticReporterFactory.createPendingReporter()
+        val reporter = DiagnosticsCollectorImpl()
         // Every file's declarations are resolved, so the target's references to them resolve, but only the target's
-        // bodies (FirTotalResolveProcessor's phases, the body phases given the target alone); only the target is checked,
-        // as only its diagnostics show.
-        val firFiles = buildFir(session, sessionFiles, stop)
-        val fir = firFiles.firstOrNull { (it.source as? KtPsiSourceElement)?.psi === file } ?: return null
+        // bodies; only the target is checked, as only its diagnostics show.
+        var own = ownModule(sources, all, sessions, ownWhole = ownWhole, keep = !passing, stop = stop)
         // Code of a dialect with a compiler of its own is checked by that compiler too, over the module's IR, as
         // compiling it would: every file's body is resolved with the target's (its code may use other files'
-        // declarations, and abstract classes give theirs to the objects deriving them). Whether the target holds such
-        // code is known once supertypes are, before any body is resolved.
-        var dialects = emptyList<KotlinDialect>()
-        var checked = emptyList<FirFile>()
-        val scopeSession = resolve(session, firFiles, stop) {
-            if (checks && checkDialects && platform.jvm) dialects = KotlinDialects.all.filter { it.declares(session, fir) }
-            if (dialects.isNotEmpty()) checked = listOf(fir) + firFiles.filter { it !== fir }
-            checked.ifEmpty { listOf(fir) }
+        // declarations, and abstract classes give theirs to the objects deriving them).
+        fun dialects() = if (checks && checkDialects && platform.jvm) KotlinDialects.all.filter { it.declares(own.session, own.firOf(file)) } else emptyList()
+        // A file resolved in parts, to find what it uses, is not checked; a dialect needs every peer's body: rebuild whole.
+        val needsWhole = checks && !own.whole && dialects().isNotEmpty()
+        if (needsWhole || checks && own.isInParts() && (own.resolution.isInParts(own.firOf(file)) || dialects().isNotEmpty())) {
+            lastOwn = null
+            if (needsWhole) {
+                all = parsedAll(sources, whole, ownWhole = true, keep = !passing)
+                file = all[0]
+            }
+            own = ownModule(sources, all, sessions, ownWhole = needsWhole || ownWhole, keep = !passing, stop = stop)
+        }
+        val session = own.session
+        val scopeSession = own.scope
+        val fir = own.firOf(file)
+        val dialects = dialects()
+        val checked = if (dialects.isEmpty()) emptyList() else listOf(fir) + own.fir.filter { it !== fir }
+        for (each in checked.ifEmpty { listOf(fir) }) {
+            if (stop()) throw java.util.concurrent.CancellationException("the analysis was stopped")
+            val there = at != null && own.resolution.resolveBodiesOf(each) { member -> member.source?.let { at in it.startOffset..it.endOffset } == true }
+            if (!there) own.resolution.resolveBodies(each)
         }
         val resolvedAt = System.nanoTime()
         if (stop()) throw java.util.concurrent.CancellationException("the analysis was stopped")
         if (checks) {
-            session.runCheckers(scopeSession, listOf(fir), reporter, MppCheckerKind.Common)
-            // The JVM's own checks, which the compiler runs after the common ones.
-            listOf(SingleModuleFrontendOutput(session, scopeSession, listOf(fir))).runPlatformCheckers(reporter)
+            own.resolution.inherited(fir)
+            runAllCheckers(session, scopeSession, fir, reporter)
         }
         val checkedAt = System.nanoTime()
-        return Resolved(file, session, fir, files.drop(1), scopeSession, classpath).also { resolved ->
-            index(resolved)
+        return Resolved(file, session, fir, all.drop(1), scopeSession, classpath).also { resolved ->
+            index(resolved, own.resolution)
             for (diagnostic in reporter.diagnostics) {
-                val psi = diagnostic as? org.jetbrains.kotlin.diagnostics.KtPsiDiagnostic ?: continue
-                if (psi.psiFile !== file) continue
+                val at = diagnostic as? KtDiagnosticWithSource ?: continue
+                if (at.psiFile !== file) continue
                 val message = runCatching { diagnostic.renderMessage() }.getOrDefault(diagnostic.factoryName)
-                resolved.diagnostics += Diagnostic(diagnostic.factoryName, diagnostic.severity, psi.textRanges, message)
+                resolved.diagnostics += Diagnostic(diagnostic.factoryName, diagnostic.severity, at.textRanges, message)
             }
             // As the compiler, a dialect's compiler runs only on Kotlin without errors.
             if (checks && dialects.isNotEmpty() && resolved.diagnostics.none { it.severity == org.jetbrains.kotlin.diagnostics.Severity.ERROR }) {
@@ -580,15 +761,25 @@ class KotlinAnalysis(
     }
 
     /**
-     * A module the analysed one compiles against, as it was made: of [texts] (each source's name and text), parsed as
-     * [files] and built as [fir], over the sessions [over] (its dependencies', friends' and the modules' it depends on),
-     * with the bodies of the files at [bodies] (in [files]) resolved. Made again only where one of those changes, so an
-     * analysis makes only its own module: the modules it uses are each made once, not on every keystroke.
+     * A module as it was made: of [texts] (each source's name and text), parsed as [files] ([whole], or its declarations) and built as [fir], over the
+     * sessions [over] (its dependencies', friends' and the modules' it depends on), its declarations resolved, and its
+     * bodies as they are asked for ([resolution]). Made again only where one of those changes, so what an analysis
+     * resolved is there for the next: the modules the analysed one uses are not made on every keystroke, nor is its own
+     * for another of its files, or to count the uses of what one declares.
      */
     private class Made(
-        val use: Module.Use, val texts: List<Pair<String, String>>, val over: List<FirSession>, val bodies: Set<Int>,
-        val files: List<KtFile>, val fir: List<FirFile>, val session: FirSession, val scope: ScopeSession,
-    )
+        val use: Module.Use?, val whole: Boolean, val texts: List<Pair<String, String>>, val over: List<FirSession>,
+        val files: List<KtFile>, val fir: List<FirFile>, val session: FirSession, val scope: ScopeSession, val resolution: KotlinLazyResolution,
+        val plugins: Plugins?,
+    ) {
+        fun firOf(file: KtFile): FirFile = fir[files.indexOfFirst { it === file }]
+
+        /** Whether a file of it was resolved in parts ([KotlinLazyResolution.isInParts]). */
+        fun isInParts(): Boolean = fir.any(resolution::isInParts)
+    }
+
+    /** The analysed module as last made ([ownModule]). */
+    private var lastOwn: Made? = null
 
     /**
      * The modules last made, by name, one each: those of the last analysis that had any. A module is freed before
@@ -597,35 +788,64 @@ class KotlinAnalysis(
     private val lastMade = HashMap<String, Made>()
 
     /**
-     * Frees the modules kept ([lastMade]) and their trees last parsed ([parsedLast]), hundreds of megabytes for a source
-     * set using many projects: the next analysis makes those it uses again. The analysed module's own trees are kept.
+     * Frees the modules kept ([lastMade], [lastOwn]) and the used ones' trees last parsed ([parsedLast]), hundreds of
+     * megabytes for a source set using many projects: the next analysis makes those it uses again. The analysed module's
+     * own trees are kept, but where [own], for a module that is not analysed again.
      */
     @Synchronized
-    fun releaseModules() {
+    fun releaseModules(own: Boolean = false) {
+        lastOwn = null
         lastMade.clear()
-        parsedLast.keys.removeIf { it.first != null }
+        parsedLast.keys.removeIf { own || it.module != null }
     }
 
-    /** The analysed module's session over the sessions of the modules it compiles against, and theirs. */
-    private class Sessions(
-        val session: FirSession,
-        val ofModule: java.util.IdentityHashMap<Module, FirSession>,
-        val scopes: java.util.IdentityHashMap<Module, ScopeSession>,
-        val firOf: java.util.IdentityHashMap<KtFile, FirFile>,
-    )
+    /** Frees the modules made to find the analysed one's uses ([Module.Use.DEPENDENT]) and their trees: as many as use it, so often most of a project. */
+    @Synchronized
+    fun releaseDependents() {
+        lastMade.values.removeIf { it.use == Module.Use.DEPENDENT }
+        parsedLast.keys.removeIf { it.module in dependents }
+        dependents = emptySet()
+    }
 
     /**
-     * The analysed module's session (unresolved), over sessions of the other modules [sources] (parsed as [parsed]) are
-     * code of, made and resolved first, a module after those it depends on, as their classes are before the module that
-     * compiles against them is: their declarations, and the bodies of the files [bodies] names (by index in [sources]).
-     * A module made as before, of the same sources over the same sessions, is the one kept ([lastMade]), its files in [parsed].
+     * Whether [failure], which an analysis ended with, came of one of its compiler plugins, now left out
+     * ([CompilerPlugins.leaveOutFailed]): the code is then analysed again, by an analysis made without it.
      */
-    private fun moduleSessions(sources: List<Source>, parsed: MutableList<KtFile>, bodies: (Int) -> Boolean, stop: () -> Boolean = { false }): Sessions {
+    internal fun leaveOutFailed(failure: Throwable): Boolean =
+        failure !is java.util.concurrent.CancellationException && CompilerPlugins.leaveOutFailed(failure, listOf(compilerPlugins) + otherRegistrars.keys)
+
+    /** What [analyse] gives; where the compiler fails on some code, what it left half resolved is not kept for the next analysis. */
+    private inline fun <T> releasedOnFailure(analyse: () -> T): T = try {
+        analyse()
+    } catch (stopped: java.util.concurrent.CancellationException) {
+        throw stopped
+    } catch (failure: Exception) {
+        releaseModules()
+        throw failure
+    }
+
+    /** The modules the analysed one compiles against, as made: those it uses as each [Module.Use] says, each file's by its tree. */
+    private class Sessions(val used: Map<Module.Use, List<FirSession>>, val ofFile: java.util.IdentityHashMap<KtFile, Made>, val made: java.util.IdentityHashMap<Module, FirSession>)
+
+    /**
+     * The other modules [sources] (parsed as [parsed]) are code of, made, a module after those it depends on, as their
+     * classes are before the module that compiles against them is: their declarations resolved. A module made as before,
+     * of the same sources over the same sessions, is the one kept ([lastMade]), its files in [parsed]; one of [whole]
+     * is made with all its code, and serves the analyses that need its declarations alone too. Those that use the analysed
+     * module ([Module.Use.DEPENDENT]) are left out, and made after it: given [over], the sessions made before and
+     * the analysed module's, those [asked] for, with what they are compiled against.
+     */
+    private fun moduleSessions(sources: List<Source>, parsed: MutableList<KtFile>, whole: Set<Module>, stop: () -> Boolean = { false }, over: Pair<Sessions, FirSession>? = null, asked: (Module) -> Boolean = { true }): Sessions {
         val byModule = java.util.IdentityHashMap<Module, MutableList<Int>>()
         for (i in sources.indices) sources[i].module?.let { byModule.getOrPut(it) { ArrayList() } += i }
         val made = java.util.IdentityHashMap<Module, FirSession>()
-        val scopes = java.util.IdentityHashMap<Module, ScopeSession>()
-        val firOf = java.util.IdentityHashMap<KtFile, FirFile>(parsed.size)
+        val ofFile = java.util.IdentityHashMap<KtFile, Made>(parsed.size)
+        if (over != null) {
+            made.putAll(over.first.made)
+            made[Module.OWN] = over.second
+            ofFile.putAll(over.first.ofFile)
+        }
+        val wanted = byModule.keys.filter { (it.use == Module.Use.DEPENDENT) == (over != null) && asked(it) }
         val making = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Module, Boolean>())
         fun make(module: Module): FirSession {
             made[module]?.let { return it }
@@ -633,95 +853,192 @@ class KotlinAnalysis(
             // What it refers to that holds no code is passed over: what that depends on stands in its place.
             fun present(of: Module, seen: MutableSet<Module>): List<Module> = when {
                 !seen.add(of) -> emptyList()
+                of === Module.OWN -> listOf(of)
                 of in byModule -> listOf(of)
                 else -> (of.dependsOn + of.dependencies).flatMap { present(it, seen) }
             }
+            fun withDependsOn(of: Module): List<Module> = listOf(of) + of.dependsOn.flatMap(::withDependsOn)
             fun sessions(of: List<Module>) = of.flatMap { present(it, java.util.Collections.newSetFromMap(java.util.IdentityHashMap())) }.distinct().map(::make)
-            val dependencies = sessions(module.dependencies)
-            val friends = sessions(module.friends)
+            // With the source sets those depend on, whose code is part of what they give their users.
+            val dependencies = sessions(module.dependencies.flatMap(::withDependsOn))
+            val friends = sessions(module.friends.flatMap(::withDependsOn))
             val dependsOn = sessions(module.dependsOn)
             val own = byModule.getValue(module)
             val texts = own.map { sources[it].name to sources[it].text }
-            // Its files whose bodies are resolved, by their place among its own.
-            val withBodies = own.indices.filterTo(HashSet()) { bodies(own[it]) }
             val over = dependencies + friends + dependsOn
             val built = lastMade[module.name]?.takeIf { kept ->
-                kept.use == module.use && kept.texts == texts && kept.over.size == over.size &&
-                    kept.over.indices.all { kept.over[it] === over[it] } && kept.bodies.containsAll(withBodies)
+                kept.use == module.use && kept.plugins == module.compilerPlugins && (kept.whole || module !in whole) && kept.texts == texts && kept.over.size == over.size &&
+                    kept.over.indices.all { kept.over[it] === over[it] }
             } ?: run {
                 lastMade.remove(module.name)
-                val session = sourceSession(dependencies, Name.special("<${module.name} of $MODULE>"), friends, dependsOn)
+                val session = sourceSession(dependencies, Name.special("<${module.name} of $MODULE>"), friends, dependsOn, extensionRegistrars = registrarsOf(module))
                 val files = own.map(parsed::get)
-                val firOfFile = buildFir(session, files, stop).associateBy { (it.source as KtPsiSourceElement).psi }
-                val firFiles = files.map(firOfFile::getValue)
-                val scope = resolve(session, firFiles, withBodies.sorted().map(firFiles::get), stop)
-                Made(module.use, texts, over, withBodies, files, firFiles, session, scope).also { lastMade[module.name] = it }
+                made(module.use, module in whole, texts, over, files, session, stop, module.compilerPlugins).also { lastMade[module.name] = it }
             }
             for ((j, i) in own.withIndex()) {
                 parsed[i] = built.files[j]
-                firOf[built.files[j]] = built.fir[j]
+                ofFile[built.files[j]] = built
             }
             made[module] = built.session
-            scopes[module] = built.scope
             return built.session
         }
         // In the order first met, so what is made is made the same way each time.
-        if (byModule.isNotEmpty()) lastMade.keys.retainAll(byModule.keys.mapTo(HashSet()) { it.name })
-        for (module in byModule.keys.sortedBy { byModule.getValue(it).first() }) make(module)
+        if (byModule.isNotEmpty()) byModule.keys.mapTo(HashSet()) { it.name }.let { names -> lastMade.entries.removeIf { it.key !in names && (over != null || it.value.use != Module.Use.DEPENDENT) } }
+        for (module in wanted.sortedBy { byModule.getValue(it).first() }) make(module)
         // A module before those it depends on: where a module gives the `actual` of an `expect` another declares, the
         // `actual` is what its users resolve to, as the compiler reads the platform module's classes.
-        val dependedOn = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Module, Boolean>())
-        fun dependedOn(module: Module) { for (it in module.dependsOn) if (dependedOn.add(it)) dependedOn(it) }
-        byModule.keys.forEach(::dependedOn)
-        fun used(use: Module.Use) = byModule.keys.filter { it.use == use }.sortedWith(compareBy({ it in dependedOn }, { byModule.getValue(it).first() })).map(made::getValue)
-        val session = sourceSession(used(Module.Use.DEPENDENCY), rootName, used(Module.Use.FRIEND), used(Module.Use.DEPENDS_ON), moduleLibraries)
-        return Sessions(session, made, scopes, firOf)
+        // Through every level (`linuxMain`, then `nativeMain`, then `commonMain`): how many modules stand between it and
+        // the furthest one that depends on it.
+        val depth = java.util.IdentityHashMap<Module, Int>()
+        fun below(module: Module, at: Int) { for (it in module.dependsOn) if ((depth[it] ?: 0) < at) { depth[it] = at; below(it, at + 1) } }
+        wanted.forEach { below(it, 1) }
+        fun used(use: Module.Use) = wanted.filter { it.use == use && it.seen }.sortedWith(compareBy({ depth[it] ?: 0 }, { byModule.getValue(it).first() })).map(made::getValue)
+        return Sessions(Module.Use.entries.associateWith(::used), ofFile, made)
     }
 
     /**
-     * [files]' trees, built and recorded in [session] file by file, as `buildFirFromKtFiles` builds them: [stop], asked
-     * before each, ends it with a [java.util.concurrent.CancellationException], as building a module's trees takes a second.
+     * Runs the common and platform diagnostic checkers over [fir] in a single tree pass: same components as
+     * `runCheckers(Common)` followed by `runPlatformCheckers`, without walking [fir] and building contexts twice.
      */
-    private fun buildFir(session: FirSession, files: List<KtFile>, stop: () -> Boolean): List<FirFile> = files.flatMap { file ->
-        if (stop()) throw java.util.concurrent.CancellationException("the analysis was stopped")
-        session.buildFirFromKtFiles(listOf(file))
+    private fun runAllCheckers(session: FirSession, scopeSession: ScopeSession, fir: FirFile, reporter: DiagnosticsCollectorImpl) {
+        val header = session.languageVersionSettings.getFlag(AnalysisFlags.headerMode)
+        val collector = CliDiagnosticsCollector(session, scopeSession) { pending ->
+            val components = ArrayList<AbstractDiagnosticCollectorComponent>(if (header) 6 else 10)
+            components += DeclarationCheckersDiagnosticComponent(session, pending, MppCheckerKind.Common)
+            components += ExpressionCheckersDiagnosticComponent(session, pending, MppCheckerKind.Common)
+            components += TypeCheckersDiagnosticComponent(session, pending, MppCheckerKind.Common)
+            components += ControlFlowAnalysisDiagnosticComponent(session, pending, MppCheckerKind.Common)
+            components += ErrorNodeDiagnosticCollectorComponent(session, pending)
+            components += LanguageVersionSettingsDiagnosticComponent(session, pending)
+            if (!header) {
+                components += DeclarationCheckersDiagnosticComponent(session, pending, MppCheckerKind.Platform)
+                components += ExpressionCheckersDiagnosticComponent(session, pending, MppCheckerKind.Platform)
+                components += TypeCheckersDiagnosticComponent(session, pending, MppCheckerKind.Platform)
+                components += ControlFlowAnalysisDiagnosticComponent(session, pending, MppCheckerKind.Platform)
+            }
+            DiagnosticCollectorComponents(components.toTypedArray(), ReportCommitterDiagnosticComponent(session, pending))
+        }
+        val pending = PendingDiagnosticsReporterImpl(reporter)
+        withFileAnalysisExceptionWrapping(fir) { collector.collectDiagnostics(fir, pending) }
+        collector.collectDiagnosticsInSettings(pending)
     }
 
     /**
-     * Resolves [firFiles] through FirTotalResolveProcessor's phases, the body phases given [bodies] alone, so other
-     * files' declarations are resolved without their bodies.
+     * The analysed module, of those of [sources] (parsed as [parsed]) that are its own, over [sessions]: the one last
+     * made where it is of the same files over the same modules, whichever of them is analysed; else made, and kept where
+     * [keep]. The first file's declarations stand before others' of the same name and kind, as in a directory of loose
+     * files that belong to no one program: where it has such, a module made for another file is not its.
      */
-    private fun resolve(session: FirSession, firFiles: List<FirFile>, bodies: List<FirFile>, stop: () -> Boolean = { false }): ScopeSession = resolve(session, firFiles, stop) { bodies }
+    private fun ownModule(sources: List<Source>, parsed: List<KtFile>, sessions: Sessions, ownWhole: Boolean = true, keep: Boolean, stop: () -> Boolean): Made {
+        val files = parsed.filterIndexed { i, _ -> !sources[i].dependency }
+        val used = sessions.used
+        val over = Module.Use.entries.flatMap(used::getValue)
+        lastOwn?.takeIf { kept ->
+            val trees = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<KtFile, Boolean>()).apply { addAll(kept.files) }
+            (kept.whole || !ownWhole) &&
+                files.size == kept.files.size && files.all { it in trees } && kept.over.size == over.size && over.indices.all { kept.over[it] === over[it] } &&
+                (files.isEmpty() || kept.files.first() === files.first() || !declaredTwice(files.first(), files))
+        }?.let { return it }
+        // Freed before another is made in its place, with the modules made over it.
+        if (keep) {
+            val freed = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<FirSession, Boolean>())
+            lastOwn?.let { freed += it.session }
+            while (lastMade.values.removeIf { it.use == Module.Use.DEPENDENT && it.over.any(freed::contains) && freed.add(it.session) }) Unit
+            lastOwn = null
+        }
+        val session = sourceSession(
+            used.getValue(Module.Use.DEPENDENCY), rootName, used.getValue(Module.Use.FRIEND), used.getValue(Module.Use.DEPENDS_ON), moduleLibraries,
+        )
+        return made(null, ownWhole, emptyList(), over, files, session, stop).also { if (keep) lastOwn = it }
+    }
+
+    /** Whether another of [files] declares what [file] does at its top level: a class of the same name, or a function or property that would be called the same. */
+    private fun declaredTwice(file: KtFile, files: List<KtFile>): Boolean {
+        fun declared(of: KtFile): List<String> = of.declarations.mapNotNull { declaration ->
+            when (declaration) {
+                is org.jetbrains.kotlin.psi.KtClassLikeDeclaration -> declaration.name
+                is org.jetbrains.kotlin.psi.KtCallableDeclaration -> if (declaration.hasModifier(org.jetbrains.kotlin.lexer.KtTokens.PRIVATE_KEYWORD)) null else {
+                    val parameters = if (declaration is org.jetbrains.kotlin.psi.KtNamedFunction) declaration.valueParameters.joinToString(prefix = "(") { it.typeReference?.text.orEmpty() } else ""
+                    "${declaration.receiverTypeReference?.text.orEmpty()}.${declaration.name}$parameters"
+                }
+                else -> null
+            }
+        }
+        val own = declared(file).toSet()
+        return own.isNotEmpty() && files.any { it !== file && it.packageFqName == file.packageFqName && declared(it).any(own::contains) }
+    }
+
+    /** The module of [files] in [session], over the sessions [over]: its trees built, its declarations resolved. */
+    private fun made(use: Module.Use?, whole: Boolean, texts: List<Pair<String, String>>, over: List<FirSession>, files: List<KtFile>, session: FirSession, stop: () -> Boolean, plugins: Plugins? = null): Made {
+        KotlinFailures.of(session)
+        val fir = buildFir(session, files, stop)
+        val (scope, resolution) = resolveDeclarations(session, fir, stop)
+        return Made(use, whole, texts, over, files, fir, session, scope, resolution, plugins)
+    }
 
     /**
-     * As [resolve], with the files whose bodies are resolved asked for when the body phases start; [stop] is asked
+     * [files]' trees, built side by side ([treeBuilders]) and recorded in [session] in their order, as
+     * `buildFirFromKtFiles` builds and records them one by one: a file's tree is built from its text alone, which is a third
+     * of a module's first analysis. [stop], asked on this thread before each is recorded, ends it with a [java.util.concurrent.CancellationException].
+     */
+    private fun buildFir(session: FirSession, files: List<KtFile>, stop: () -> Boolean): List<FirFile> {
+        val provider = session.firProvider as FirProviderImpl
+        if (files.size <= 1) {
+            if (files.isEmpty()) return emptyList()
+            if (stop()) throw java.util.concurrent.CancellationException("the analysis was stopped")
+            return listOf(PsiRawFirBuilder(session, provider.kotlinScopeProvider).buildFirFile(files[0]).also(provider::recordFile))
+        }
+        val ended = java.util.concurrent.atomic.AtomicBoolean()
+        val building = files.map { file ->
+            java.util.concurrent.CompletableFuture.supplyAsync({
+                if (ended.get()) throw java.util.concurrent.CancellationException("the analysis was stopped")
+                PsiRawFirBuilder(session, provider.kotlinScopeProvider).buildFirFile(file)
+            }, treeBuilders)
+        }
+        try {
+            return building.map { each ->
+                if (stop()) throw java.util.concurrent.CancellationException("the analysis was stopped")
+                each.join().also(provider::recordFile)
+            }
+        } catch (failed: java.util.concurrent.CompletionException) {
+            throw failed.cause ?: failed
+        } finally {
+            // None is left reading the trees, whose environment may be freed once this returns.
+            ended.set(true)
+            for (each in building) runCatching { each.join() }
+        }
+    }
+
+    /**
+     * Resolves the declarations of [firFiles] through FirTotalResolveProcessor's phases before the bodies'; the types they
+     * leave out and their bodies are resolved as they are asked for, by the [KotlinLazyResolution] given. [stop] is asked
      * before each file a phase resolves, and where it says so the resolving ends with a [java.util.concurrent.CancellationException].
      */
-    private fun resolve(session: FirSession, firFiles: List<FirFile>, stop: () -> Boolean = { false }, bodies: () -> List<FirFile>): ScopeSession {
+    private fun resolveDeclarations(session: FirSession, firFiles: List<FirFile>, stop: () -> Boolean = { false }): Pair<ScopeSession, KotlinLazyResolution> {
         val scopeSession = ScopeSession()
-        val phases = FirResolvePhase.entries.filter { !it.noProcessor }
+        val phases = PROCESSABLE_PHASES
         val processors = createAllCompilerResolveProcessors(session, scopeSession)
         check(phases.size == processors.size) { "${processors.size} resolve processors for ${phases.size} phases" }
-        val withBodies by lazy(LazyThreadSafetyMode.NONE, bodies)
+        fun check() { if (stop()) throw java.util.concurrent.CancellationException("the analysis was stopped") }
+        var resolution: KotlinLazyResolution? = null
         for ((phase, processor) in phases.zip(processors)) {
-            val files = if (phase >= FirResolvePhase.BODY_RESOLVE) withBodies else firFiles
+            if (phase == FirResolvePhase.BODY_RESOLVE) break
+            if (phase == FirResolvePhase.IMPLICIT_TYPES_BODY_RESOLVE) {
+                val lazily = KotlinLazyResolution.of(session, scopeSession).also { resolution = it }
+                for (file in firFiles) { check(); lazily.constants(file) }
+                continue
+            }
             processor.beforePhase()
             try {
                 when (processor) {
-                    is FirTransformerBasedResolveProcessor -> for (file in files) {
-                        if (stop()) throw java.util.concurrent.CancellationException("the analysis was stopped")
-                        processor.processFile(file)
-                    }
-                    is FirGlobalResolveProcessor -> {
-                        if (stop()) throw java.util.concurrent.CancellationException("the analysis was stopped")
-                        processor.process(files)
-                    }
+                    is FirTransformerBasedResolveProcessor -> for (file in firFiles) { check(); processor.processFile(file) }
+                    is FirGlobalResolveProcessor -> { check(); processor.process(firFiles) }
                 }
             } finally {
                 processor.afterPhase()
             }
         }
-        return scopeSession
+        return scopeSession to resolution!!
     }
 
     /**
@@ -733,22 +1050,97 @@ class KotlinAnalysis(
      */
     @Synchronized
     fun analyseModule(sources: List<Source>, bodies: (Int) -> Boolean = { true }, stop: () -> Boolean = { false }): List<Resolved> {
-        val files = parsedAll(sources)
-        // The modules depended on first, in their own sessions, each of their files' bodies resolved where asked for.
-        val sessions = moduleSessions(sources, files, bodies, stop)
-        val session = sessions.session
-        val firOf = sessions.firOf
-        val own = files.indices.filter { !sources[it].dependency }
-        val firFiles = buildFir(session, own.map(files::get), stop)
-        for (fir in firFiles) ((fir.source as? KtPsiSourceElement)?.psi as? KtFile)?.let { firOf[it] = fir }
-        val scopeSession = resolve(session, firFiles, own.filter(bodies).map { firOf.getValue(files[it]) }, stop)
+        val whole = wholeModules(sources, bodies)
+        val files = parsedAll(sources, whole)
+        val before = moduleSessions(sources, files, whole, stop)
+        val own = ownModule(sources, files, before, keep = true, stop = stop)
+        for (file in own.files) before.ofFile[file] = own
+        val sessions = if (sources.none { it.module?.use == Module.Use.DEPENDENT }) before else moduleSessions(sources, files, whole, stop, before to own.session)
         return files.mapIndexed { i, file ->
-            val fir = firOf.getValue(file)
-            val module = sources[i].module
-            val (fileSession, fileScope) = if (module != null) sessions.ofModule.getValue(module) to sessions.scopes.getValue(module) else session to scopeSession
-            Resolved(file, fileSession, fir, files - file, fileScope, classpath).also { index(it) }
+            val made = sessions.ofFile.getValue(file)
+            val fir = made.firOf(file)
+            if (bodies(i)) {
+                if (stop()) throw java.util.concurrent.CancellationException("the analysis was stopped")
+                made.resolution.resolveBodies(fir)
+            }
+            Resolved(file, made.session, fir, files - file, made.scope, classpath).also { index(it, made.resolution) }
         }
     }
+
+    /** Makes ready the module of [sources], its declarations resolved, for the analyses of its files that follow. */
+    @Synchronized
+    internal fun declare(sources: List<Source>, stop: () -> Boolean = { false }) {
+        val whole = wholeModules(sources) { false }
+        val files = parsedAll(sources, whole, ownWhole = false)
+        ownModule(sources, files, moduleSessions(sources, files, whole, stop), ownWhole = false, keep = true, stop = stop)
+    }
+
+    /**
+     * Resolves [sources] as [analyseModule], but only the bodies that may use what [mentions] says, of the sources
+     * [within] says (by their index); of the first, all where [at] is null (none where it is not [within]), else the one
+     * that offset is in besides. A source left out, or that mentions none, is null; the first never is. [next] says the
+     * sources whose bodies the analysis after this one asks for, so the modules of those are made once for both.
+     */
+    @Synchronized
+    internal fun analyseMentions(
+        sources: List<Source>, mentions: KotlinMentions?, at: Int? = null, within: (Int) -> Boolean, next: (Int) -> Boolean = within, stop: () -> Boolean = { false },
+    ): List<Resolved?> = releasedOnFailure {
+        val whole = wholeModules(sources, next)
+        val files = parsedAll(sources, whole)
+        val before = moduleSessions(sources, files, whole, stop)
+        val own = ownModule(sources, files, before, keep = true, stop = stop)
+        for (file in own.files) before.ofFile[file] = own
+        val using = mentions?.let { namesRead(files); if (stop()) throw java.util.concurrent.CancellationException("the analysis was stopped"); it.within(files, others = hasJava) }
+        // Of the modules that can use this one, those whose code asked for may: no other gives a use, but as what those are over.
+        val may = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Module, Boolean>())
+        if (using != null) for (i in sources.indices) sources[i].module?.takeIf { it.use == Module.Use.DEPENDENT && within(i) && it !in may }?.let { module ->
+            if (stop()) throw java.util.concurrent.CancellationException("the analysis was stopped")
+            if (using.inFile(files[i], seesInternals(module))) may += module
+        }
+        val sessions = if (may.isEmpty()) before else moduleSessions(sources, files, whole, stop, before to own.session, may::contains)
+        files.mapIndexed { i, file ->
+            if (i != 0 && (using == null || !within(i))) return@mapIndexed null
+            if (stop()) throw java.util.concurrent.CancellationException("the analysis was stopped")
+            val made = sessions.ofFile[file] ?: return@mapIndexed null
+            val fir = made.firOf(file)
+            if (i == 0 && at == null) {
+                if (within(0)) made.resolution.resolveBodies(fir)
+            } else {
+                val internals = seesInternals(sources[i].module)
+                val any = made.resolution.resolveBodiesOf(fir, stop) { member ->
+                    val range = member.source?.let { org.jetbrains.kotlin.com.intellij.openapi.util.TextRange(it.startOffset, it.endOffset) }
+                    range != null && (i == 0 && at!! in range.startOffset..range.endOffset || using?.inMember(file, range, internals) == true)
+                }
+                if (!any && i != 0 && !using!!.betweenMembers(file, internals)) return@mapIndexed null
+            }
+            Resolved(file, made.session, fir, files - file, made.scope, classpath).also { index(it, made.resolution) }
+        }
+    }
+
+    /** Whether the code of [module] (null, the analysed one) sees the analysed module's `internal` declarations: one compiled over it, or its friend, as its tests are. */
+    private fun seesInternals(module: Module?): Boolean {
+        fun over(of: Module): Boolean = of === Module.OWN || of.dependsOn.any(::over)
+        return module == null || over(module) || module.friends.any(::over) || module.dependsOn.any(::seesInternals)
+    }
+
+    /** Reads the names in [files] side by side ([treeBuilders]), before they are looked through. */
+    private fun namesRead(files: List<KtFile>) {
+        val reading = files.map { file -> java.util.concurrent.CompletableFuture.runAsync({ KotlinMentions.read(file) }, treeBuilders) }
+        // None is left reading the trees, whose environment may be freed once this returns.
+        for (each in reading) runCatching { each.join() }
+    }
+
+    /** Whether one of [sources] that [within] says may use what [mentions] says, by their text: nothing is resolved, and their trees are not kept. */
+    @Synchronized
+    internal fun mayMention(sources: List<Source>, mentions: KotlinMentions, within: (Int) -> Boolean): Boolean {
+        val files = parsedAll(sources, wholeModules(sources, within), keep = false)
+        namesRead(files)
+        val using = mentions.within(files, others = hasJava)
+        return files.indices.any { within(it) && using.inFile(files[it], seesInternals(sources[it].module)) }
+    }
+
+    /** Whether Java code is read with the module's, whose values can be of any of its types. */
+    private val hasJava: Boolean get() = javaDirectories.any { directory -> directory.walk().any { it.extension == "java" } }
 
     /**
      * Checks every one of [sources] but those of modules depended on, as the compiler compiles the module: one session,
@@ -757,44 +1149,72 @@ class KotlinAnalysis(
      */
     @Synchronized
     fun checkModule(sources: List<Source>): List<List<Diagnostic>> {
-        val files = parsedAll(sources)
-        val session = moduleSessions(sources, files, bodies = { false }).session
-        val own = files.filterIndexed { i, _ -> !sources[i].dependency }
-        val firFiles = session.buildFirFromKtFiles(own)
-        val scopeSession = resolve(session, firFiles, firFiles)
+        val whole = wholeModules(sources) { false }
+        val files = parsedAll(sources, whole)
+        if (lastOwn?.isInParts() == true) lastOwn = null
+        val module = ownModule(sources, files, moduleSessions(sources, files, whole), keep = true, stop = { false })
+        val session = module.session
+        val scopeSession = module.scope
+        val firFiles = module.fir
+        firFiles.forEach(module.resolution::resolveBodies)
         val byFile = java.util.IdentityHashMap<org.jetbrains.kotlin.com.intellij.psi.PsiFile, ArrayList<Diagnostic>>()
         // Each file checked on its own, as the editor checks it: one the compiler fails on is that file's failure.
         for (fir in firFiles) {
             val psi = (fir.source as? KtPsiSourceElement)?.psi as? KtFile ?: continue
-            val reporter = DiagnosticReporterFactory.createPendingReporter()
+            val reporter = DiagnosticsCollectorImpl()
             try {
-                session.runCheckers(scopeSession, listOf(fir), reporter, MppCheckerKind.Common)
-                listOf(SingleModuleFrontendOutput(session, scopeSession, listOf(fir))).runPlatformCheckers(reporter)
+                module.resolution.inherited(fir)
+                runAllCheckers(session, scopeSession, fir, reporter)
             } catch (failure: Exception) {
-                if (failure is java.util.concurrent.CancellationException) throw failure
+                if (failure is java.util.concurrent.CancellationException || leaveOutFailed(failure)) throw failure
                 byFile.getOrPut(psi) { ArrayList() } += Diagnostic(FAILED, org.jetbrains.kotlin.diagnostics.Severity.ERROR, emptyList(), "the compiler failed checking it: ${failureText(failure)}")
             }
             for (diagnostic in reporter.diagnostics) {
-                val at = diagnostic as? org.jetbrains.kotlin.diagnostics.KtPsiDiagnostic ?: continue
+                val at = diagnostic as? KtDiagnosticWithSource ?: continue
                 val message = runCatching { diagnostic.renderMessage() }.getOrDefault(diagnostic.factoryName)
-                byFile.getOrPut(at.psiFile) { ArrayList() } += Diagnostic(diagnostic.factoryName, diagnostic.severity, at.textRanges, message)
+                byFile.getOrPut(at.psiFile ?: continue) { ArrayList() } += Diagnostic(diagnostic.factoryName, diagnostic.severity, at.textRanges, message)
             }
         }
         return files.map { byFile[it].orEmpty() }
     }
 
+    /**
+     * [arguments] with the last language and API version they name, as `kotlinc` reads them, without one later than this
+     * compiler's own: code of a later Kotlin is read as the latest it knows.
+     */
+    private fun read(arguments: List<String>): List<String> {
+        val out = ArrayList<String>()
+        val versions = LinkedHashMap<String, String>()
+        var i = 0
+        while (i < arguments.size) {
+            val argument = arguments[i++]
+            if (argument != "-language-version" && argument != "-api-version") { out += argument; continue }
+            versions[argument] = arguments.getOrNull(i++) ?: break
+        }
+        for ((argument, version) in versions) if (LanguageVersion.fromVersionString(version)?.isStable == true) { out += argument; out += version }
+        return out
+    }
+
+    /** The file a diagnostic is in. */
+    private val KtDiagnosticWithSource.psiFile get() = (element as? KtPsiSourceElement)?.psi?.containingFile
+
     // Bodies the analysis skipped have no types: reading them as unresolved is the case being handled, not hidden.
     @OptIn(org.jetbrains.kotlin.fir.expressions.UnresolvedExpressionTypeAccess::class)
-    private fun index(resolved: Resolved) {
+    private fun index(resolved: Resolved, resolution: KotlinLazyResolution) {
+        // Of a member whose body is not resolved, only what is declared outside it: a class in it has no supertypes yet.
+        val unresolved = resolution.unresolved(resolved.fir)
+        var within = false
         // A klib platform's code calls no JDK.
         resolved.jdkNames = if (platform.jvm) jdkNames else null
         // An implicit `invoke`'s reference has the callee's name as its source: the name refers to the variable.
         val invokes = HashSet<FirElement>()
         resolved.fir.accept(object : FirVisitorVoid() {
             override fun visitElement(element: FirElement) {
+                if (within && element is org.jetbrains.kotlin.fir.expressions.FirExpression) return
                 val source = element.source as? KtPsiSourceElement
                 val real = source != null && source.kind == KtRealSourceElementKind
                 if (element is FirImplicitInvokeCall) invokes += element.calleeReference
+                if (element is FirResolvedNamedReference) (element.resolvedSymbol as? org.jetbrains.kotlin.fir.symbols.impl.FirCallableSymbol<*>)?.callableId?.let { if (!it.isLocal) resolved.called += it }
                 if (element is org.jetbrains.kotlin.fir.declarations.FirDeclaration && source != null &&
                     (real || source.kind == KtFakeSourceElementKind.PropertyFromParameter || element is org.jetbrains.kotlin.fir.declarations.FirAnonymousFunction)) {
                     resolved.declarations.getOrPut(source.psi) { ArrayList(2) } += element.symbol
@@ -807,11 +1227,13 @@ class KotlinAnalysis(
                 when (element) {
                     // A name's reference may come from code the compiler writes around it (a name read alone, the
                     // receiver of an implicit `invoke`): the name's own, real one wins where there are both.
-                    is FirResolvedNamedReference -> if (source != null && element !in invokes) {
+                    // Nor is it the variable the compiler makes of what a name read stands for (`<receiver>`, for `a.b += 1`).
+                    is FirResolvedNamedReference -> if (source != null && element !in invokes &&
+                        (element.resolvedSymbol as? org.jetbrains.kotlin.fir.symbols.impl.FirVariableSymbol<*>)?.name?.isSpecial != true) {
                         if (real) resolved.references[source.psi] = element.resolvedSymbol else resolved.references.putIfAbsent(source.psi, element.resolvedSymbol)
                     }
                     is FirResolvedTypeRef -> if (real) (source.psi as? KtTypeReference)?.let { resolved.types.putIfAbsent(it, element.coneType) }
-                    is FirResolvedQualifier -> if (real) element.symbol?.let {
+                    is FirResolvedQualifier -> if (real) element.qualifierSymbol?.let {
                         resolved.references.putIfAbsent(qualifierName(source.psi), it)
                         if (element.resolvedToCompanionObject) resolved.companionQualifiers += qualifierName(source.psi)
                     }
@@ -840,11 +1262,13 @@ class KotlinAnalysis(
                 }
                 // What is read or called of a `this` the code leaves out, by its own PSI.
                 if (element is org.jetbrains.kotlin.fir.expressions.FirQualifiedAccessExpression && source != null) {
-                    for (receiver in listOf(element.dispatchReceiver, element.extensionReceiver)) {
-                        val implicit = (receiver as? FirSmartCastExpression)?.originalExpression ?: receiver
-                        if (implicit is org.jetbrains.kotlin.fir.expressions.FirThisReceiverExpression && implicit.isImplicit) {
-                            resolved.implicitReceivers.getOrPut(source.psi) { ArrayList(1) } += implicit
-                        }
+                    val d = element.dispatchReceiver.let { (it as? FirSmartCastExpression)?.originalExpression ?: it }
+                    if (d is org.jetbrains.kotlin.fir.expressions.FirThisReceiverExpression && d.isImplicit) {
+                        resolved.implicitReceivers.getOrPut(source.psi) { ArrayList(1) } += d
+                    }
+                    val e = element.extensionReceiver.let { (it as? FirSmartCastExpression)?.originalExpression ?: it }
+                    if (e is org.jetbrains.kotlin.fir.expressions.FirThisReceiverExpression && e.isImplicit) {
+                        resolved.implicitReceivers.getOrPut(source.psi) { ArrayList(1) } += e
                     }
                     // A value of a function type with a receiver called on a `this` left out (`block()`): that `this` is invoke's first argument.
                     if (element is FirImplicitInvokeCall) {
@@ -906,7 +1330,10 @@ class KotlinAnalysis(
                     }
                     if (element is FirImplicitInvokeCall) resolved.implicitInvokes += call
                 }
+                val left = !within && element in unresolved
+                if (left) within = true
                 element.acceptChildren(this)
+                if (left) within = false
             }
         })
     }
@@ -942,9 +1369,24 @@ class KotlinAnalysis(
     }
 
     companion object {
+        /** Original unblanked source text attached to declarations-only [KtFile]s ([parseDeclarations]), for on-demand body inspection ([InterfaceInline]). */
+        internal val FULL_SOURCE_TEXT = org.jetbrains.kotlin.com.intellij.openapi.util.Key.create<String>("ditto.ide.fullSourceText")
+
         /** The name of the diagnostic a file the compiler failed on is given. */
         const val FAILED = "ANALYSIS_FAILED"
 
         private const val MODULE = "ditto-editor"
+
+        /** How many klibs are kept open at most, those last read. */
+        private const val KLIBS_OPEN = 64
+
+        private val PROCESSABLE_PHASES = FirResolvePhase.entries.filter { !it.noProcessor }
+
+        /** The threads a module's trees are built on ([buildFir]): a core is left for the interface. Ended once idle. */
+        private val treeBuilders = Runtime.getRuntime().availableProcessors().let { cores ->
+            val threads = (cores - 1).coerceIn(1, 6)
+            java.util.concurrent.ThreadPoolExecutor(threads, threads, 10, java.util.concurrent.TimeUnit.SECONDS, java.util.concurrent.LinkedBlockingQueue(), analysisThreads)
+                .apply { allowCoreThreadTimeOut(true) }
+        }
     }
 }

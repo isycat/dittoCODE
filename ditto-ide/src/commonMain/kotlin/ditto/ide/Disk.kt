@@ -1,6 +1,7 @@
 package ditto.ide
 
 import toolkit.files.FilePath
+import toolkit.text.loc
 
 /**
  * The machine's files, read and written on the calling thread: what the themes and grammars are found and read from (the
@@ -50,6 +51,12 @@ expect object Disk {
     /** [file]'s bytes; null where it is no file that reads. */
     fun bytes(file: FilePath): ByteArray?
 
+    /**
+     * Reads [file] in chunks of up to [chunkSize] bytes, handing the reused buffer and byte count to [onChunk] until
+     * end-of-file or [onChunk] returns false. Returns true if the file was opened and read without error, false otherwise.
+     */
+    fun readChunks(file: FilePath, chunkSize: Int = 1 shl 16, onChunk: (ByteArray, Int) -> Boolean): Boolean
+
     /** Whether [path] is a file (a link to one included). */
     fun isFile(path: FilePath): Boolean
 
@@ -65,9 +72,13 @@ expect object Disk {
     /**
      * Makes [file] hold what [write] writes, whole or not at all: written to a file beside it first, then moved over it
      * in one step, which succeeds even while another program reads the file. A link is written through to the file it
-     * names, and stays a link; the file keeps who may read, write and run it. A [DiskFailure] where it can't be written.
+     * names, and stays a link; the file keeps who may read, write and run it. A [DiskFailure] where it can't be written,
+     * and where it is read-only: replacing it needs only its directory, so the system alone would let it go.
      */
     fun writeWhole(file: FilePath, write: (out: (ByteArray) -> Unit) -> Unit)
+
+    /** [path] with every link on its way followed; [path] itself where nothing is there. */
+    fun realPath(path: FilePath): FilePath
 
     /** Makes the empty file [file], whose directory is there. A [DiskFailure] where it can't, or something is there already. */
     fun createFile(file: FilePath)
@@ -87,6 +98,9 @@ expect object Disk {
 
 /** A file that could not be read or written, as the system said. */
 class DiskFailure(message: String?, cause: Throwable? = null) : Exception(message, cause)
+
+/** Why a read-only file was left as it is. */
+internal fun readOnlyFailure() = DiskFailure("the file is read-only".loc)
 
 /**
  * [path] as shown to the person: full, with [home] (their home directory) redacted to `~` on every platform

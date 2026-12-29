@@ -64,7 +64,40 @@ class TomlSyntax private constructor(
     enum class DateTimeKind { OFFSET_DATE_TIME, LOCAL_DATE_TIME, LOCAL_DATE, LOCAL_TIME }
 
     companion object {
-        fun read(text: CharSequence): TomlSyntax = Reader(text).run { TomlSyntax(text, readDocument(), errors, comments, linedTables) }
+        /**
+         * How deep arrays, inline tables and the parts of dotted keys nest at most: this reader and what reads its tree recurse a
+         * level at a time, which natively ends the program where the stack runs out. Far past any file written.
+         */
+        const val MAX_NESTING = 128
+        private const val TOO_DEEP = "Nested more than $MAX_NESTING levels deep."
+
+        fun read(text: CharSequence): TomlSyntax {
+            val statements = ArrayList<Statement>()
+            return Reader(text).run {
+                readDocument { statements += it }
+                TomlSyntax(text, statements, errors, comments, linedTables)
+            }
+        }
+
+        /** Hands [text]'s statements to [each] as they are read, keeping none: a huge text's tree takes 25 bytes a character. Gives its comments. */
+        fun each(text: CharSequence, each: (Statement) -> Unit): List<Comment> = Reader(text).run {
+            readDocument(each)
+            comments
+        }
+
+        /**
+         * Hands [text]'s statements to [each] as they are read without retaining comments, lined-table offsets, string
+         * contents or scalar array items, returning its syntax errors. An inline table inside an array is kept only
+         * where [keepInlineTable] asks for it.
+         */
+        internal fun stream(
+            text: CharSequence,
+            keepInlineTable: (InlineTable) -> Boolean = { true },
+            each: (Statement) -> Unit,
+        ): List<TomlError> = Reader(text, keepValues = false, keepInlineTable = keepInlineTable).run {
+            readDocument(each)
+            errors
+        }
 
         /** Whether [token] is a value: a quoted string, a number, a boolean, a date or a time. */
         internal fun isValue(token: String): Boolean = token.startsWith('"') || token.startsWith('\'') ||
@@ -75,7 +108,11 @@ class TomlSyntax private constructor(
             }
     }
 
-    private class Reader(val text: CharSequence) {
+    private class Reader(
+        val text: CharSequence,
+        private val keepValues: Boolean = true,
+        private val keepInlineTable: (InlineTable) -> Boolean = { true },
+    ) {
         val errors = ArrayList<TomlError>()
         val comments = ArrayList<Comment>()
         val linedTables = ArrayList<Int>()
@@ -112,7 +149,7 @@ class TomlSyntax private constructor(
                 if (isControl(c) && c != '\t') error(at, at + 1, "A comment cannot hold the control character U+${hex(c.code, 4)}.")
                 at++
             }
-            comments += Comment(start, at)
+            if (keepValues) comments += Comment(start, at)
         }
 
         /** A newline here: `\n` or `\r\n`; false at anything else. */
@@ -134,22 +171,21 @@ class TomlSyntax private constructor(
             }
         }
 
-        fun readDocument(): List<Statement> {
-            val out = ArrayList<Statement>()
+        fun readDocument(each: (Statement) -> Unit) {
             while (true) {
                 val lineStart = at
                 try {
                     skipBlank()
-                    if (ended()) return out
+                    if (ended()) return
                     if (peek() == '[') {
                         val header = at
                         try {
-                            out += readHeader()
+                            each(readHeader())
                         } catch (stopped: Stop) {
-                            out += BrokenHeader(header, lineEnd(at))
+                            each(BrokenHeader(header, lineEnd(at)))
                             throw stopped
                         }
-                    } else out += readPair(inline = false)
+                    } else each(readPair(inline = false))
                     skipSpaces()
                     skipComment()
                     // An array or inline table left open ended before the line that follows it.
@@ -197,14 +233,19 @@ class TomlSyntax private constructor(
             if (peek() != '=') stop(at, at + 1, if (ended() || peek() == '\n' || peek() == '\r') "Expected '=' and a value after the key." else "Expected '=' after the key, found '${peek()}'.")
             at++
             skipSpaces()
-            if (inline) return Pair(key, readValue(inline), start, at)
+            // Each part of a dotted key is a table in the one before.
+            val within = nesting
+            nesting += key.parts.size - 1
             val valueStart = at
             val value = try {
                 readValue(inline)
-            } catch (_: Stop) {
+            } catch (stopped: Stop) {
+                if (inline) throw stopped
                 // The rest of the line goes; the key stays defined, so a second definition of it is still found.
                 at = maxOf(lineEnd(at), valueStart)
                 Invalid(valueStart, at)
+            } finally {
+                nesting = within
             }
             return Pair(key, value, start, at)
         }
@@ -215,6 +256,7 @@ class TomlSyntax private constructor(
                 parts += readKeyPart()
                 skipSpaces()
                 if (peek() != '.') return Key(parts)
+                if (nesting + parts.size > MAX_NESTING) stop(at, at + 1, TOO_DEEP)
                 at++
                 skipSpaces()
             }
@@ -244,8 +286,8 @@ class TomlSyntax private constructor(
         fun readValue(inline: Boolean): Value {
             val start = at
             return when (peek()) {
-                '"' -> if (peek(1) == '"' && peek(2) == '"') StringValue(readMultilineBasic(), StringKind.MULTILINE_BASIC, start, at) else StringValue(readBasic(), StringKind.BASIC, start, at)
-                '\'' -> if (peek(1) == '\'' && peek(2) == '\'') StringValue(readMultilineLiteral(), StringKind.MULTILINE_LITERAL, start, at) else StringValue(readLiteral(), StringKind.LITERAL, start, at)
+                '"' -> if (peek(1) == '"' && peek(2) == '"') StringValue(readMultilineBasic(keepValues), StringKind.MULTILINE_BASIC, start, at) else StringValue(readBasic(keepValues), StringKind.BASIC, start, at)
+                '\'' -> if (peek(1) == '\'' && peek(2) == '\'') StringValue(readMultilineLiteral(keepValues), StringKind.MULTILINE_LITERAL, start, at) else StringValue(readLiteral(keepValues), StringKind.LITERAL, start, at)
                 '[' -> readArray()
                 '{' -> readInlineTable()
                 '\u0000' -> if (ended()) stop(at, at, "Expected a value.") else readScalar()
@@ -254,18 +296,33 @@ class TomlSyntax private constructor(
             }
         }
 
+        // The arrays, inline tables and dotted keys' tables open around [at].
+        var nesting = 0
+
         fun readArray(): ArrayValue {
             val start = at
-            at++
+            enter(start)
             val items = ArrayList<Value>()
-            readItems(start, ']', "array", "value") { items += readValue(inline = true) }
+            readItems(start, ']', "array", "value") {
+                val item = readValue(inline = true)
+                if (keepValues || item is InlineTable && keepInlineTable(item) || item is ArrayValue && item.items.isNotEmpty()) {
+                    items += item
+                }
+            }
             return ArrayValue(items, start, at)
+        }
+
+        /** Into the array or inline table that opens at [at]; one past [MAX_NESTING] is not read, and is passed over as any item that cannot be. */
+        fun enter(start: Int) {
+            if (nesting >= MAX_NESTING) stop(start, start + 1, TOO_DEEP)
+            nesting++
+            at++
         }
 
         /** An inline table: over several lines, with a trailing comma, comments between its pairs (TOML 1.1). */
         fun readInlineTable(): InlineTable {
             val start = at
-            at++
+            enter(start)
             val pairs = ArrayList<Pair>()
             readItems(start, '}', "inline table", "pair") { pairs += readPair(inline = true) }
             return InlineTable(pairs, start, at)
@@ -276,13 +333,23 @@ class TomlSyntax private constructor(
          * passed over to the next ',' or [close] at its depth. Where a line that can only start a statement comes
          * first, the container ends before it, unclosed, and reading goes on from that line.
          */
-        fun readItems(start: Int, close: Char, what: String, item: String, read: () -> Unit) {
+        fun readItems(start: Int, close: Char, what: String, item: String, read: () -> Unit) = try {
+            readOpen(start, close, what, item, read)
+        } finally {
+            nesting--
+        }
+
+        private fun readOpen(start: Int, close: Char, what: String, item: String, read: () -> Unit) {
             val unclosed = "The $what is never closed with '$close'."
             // Whether the error that stopped an item said it is never closed, so it is said once.
             var said = false
             // Whether an inline table has a line break or comment between its pairs, counted once it is closed.
             var lined = false
             fun blank() {
+                if (!keepValues) {
+                    skipBlank()
+                    return
+                }
                 val from = at
                 val counted = comments.size
                 skipBlank()
@@ -377,27 +444,27 @@ class TomlSyntax private constructor(
             return TomlLines.isHeader(line) || close == ']' && TomlLines.isPair(line)
         }
 
-        fun readBasic(): String {
+        fun readBasic(keep: Boolean = true): String {
             val start = at
             at++
-            val out = StringBuilder()
+            val out = if (keep) StringBuilder() else null
             while (true) {
                 if (at >= n || text[at] == '\n' || (text[at] == '\r' && peek(1) == '\n')) stop(start, at, "The string is never closed with '\"' on its line.")
                 val c = text[at]
                 when {
-                    c == '"' -> { at++; return out.toString() }
+                    c == '"' -> { at++; return out?.toString() ?: "" }
                     c == '\\' -> readEscape(out, multiline = false)
-                    isControl(c) && c != '\t' -> { error(at, at + 1, "A string cannot hold the control character U+${hex(c.code, 4)}: write it as an escape."); out.append(c); at++ }
-                    else -> { out.append(c); at++ }
+                    isControl(c) && c != '\t' -> { error(at, at + 1, "A string cannot hold the control character U+${hex(c.code, 4)}: write it as an escape."); out?.append(c); at++ }
+                    else -> { out?.append(c); at++ }
                 }
             }
         }
 
-        fun readMultilineBasic(): String {
+        fun readMultilineBasic(keep: Boolean = true): String {
             val start = at
             at += 3
             newline()
-            val out = StringBuilder()
+            val out = if (keep) StringBuilder() else null
             while (true) {
                 if (at >= n) stop(start, start + 3, "The multi-line string is never closed with '\"\"\"'.")
                 val c = text[at]
@@ -406,9 +473,9 @@ class TomlSyntax private constructor(
                         // Up to two quotes before the closing three are the string's own.
                         var quotes = 3
                         while (quotes < 5 && peek(quotes) == '"') quotes++
-                        repeat(quotes - 3) { out.append('"') }
+                        if (out != null) repeat(quotes - 3) { out.append('"') }
                         at += quotes
-                        return out.toString()
+                        return out?.toString() ?: ""
                     }
                     c == '\\' -> {
                         // A backslash ending its line trims every space and newline after it.
@@ -419,32 +486,32 @@ class TomlSyntax private constructor(
                             while (at < n && (text[at] == ' ' || text[at] == '\t' || text[at] == '\n' || (text[at] == '\r' && peek(1) == '\n'))) at++
                         } else readEscape(out, multiline = true)
                     }
-                    c == '\r' && peek(1) == '\n' -> { out.append('\n'); at += 2 }
-                    c == '\n' -> { out.append('\n'); at++ }
-                    isControl(c) && c != '\t' -> { error(at, at + 1, "A string cannot hold the control character U+${hex(c.code, 4)}: write it as an escape."); out.append(c); at++ }
-                    else -> { out.append(c); at++ }
+                    c == '\r' && peek(1) == '\n' -> { out?.append('\n'); at += 2 }
+                    c == '\n' -> { out?.append('\n'); at++ }
+                    isControl(c) && c != '\t' -> { error(at, at + 1, "A string cannot hold the control character U+${hex(c.code, 4)}: write it as an escape."); out?.append(c); at++ }
+                    else -> { out?.append(c); at++ }
                 }
             }
         }
 
-        fun readLiteral(): String {
+        fun readLiteral(keep: Boolean = true): String {
             val start = at
             at++
             val from = at
             while (true) {
                 if (at >= n || text[at] == '\n' || (text[at] == '\r' && peek(1) == '\n')) stop(start, at, "The string is never closed with \"'\" on its line.")
                 val c = text[at]
-                if (c == '\'') { at++; return text.substring(from, at - 1) }
+                if (c == '\'') { at++; return if (keep) text.substring(from, at - 1) else "" }
                 if (isControl(c) && c != '\t') error(at, at + 1, "A literal string cannot hold the control character U+${hex(c.code, 4)}.")
                 at++
             }
         }
 
-        fun readMultilineLiteral(): String {
+        fun readMultilineLiteral(keep: Boolean = true): String {
             val start = at
             at += 3
             newline()
-            val out = StringBuilder()
+            val out = if (keep) StringBuilder() else null
             while (true) {
                 if (at >= n) stop(start, start + 3, "The multi-line string is never closed with \"'''\".")
                 val c = text[at]
@@ -452,34 +519,34 @@ class TomlSyntax private constructor(
                     c == '\'' && peek(1) == '\'' && peek(2) == '\'' -> {
                         var quotes = 3
                         while (quotes < 5 && peek(quotes) == '\'') quotes++
-                        repeat(quotes - 3) { out.append('\'') }
+                        if (out != null) repeat(quotes - 3) { out.append('\'') }
                         at += quotes
-                        return out.toString()
+                        return out?.toString() ?: ""
                     }
-                    c == '\r' && peek(1) == '\n' -> { out.append('\n'); at += 2 }
-                    c == '\n' -> { out.append('\n'); at++ }
-                    isControl(c) && c != '\t' -> { error(at, at + 1, "A literal string cannot hold the control character U+${hex(c.code, 4)}."); out.append(c); at++ }
-                    else -> { out.append(c); at++ }
+                    c == '\r' && peek(1) == '\n' -> { out?.append('\n'); at += 2 }
+                    c == '\n' -> { out?.append('\n'); at++ }
+                    isControl(c) && c != '\t' -> { error(at, at + 1, "A literal string cannot hold the control character U+${hex(c.code, 4)}."); out?.append(c); at++ }
+                    else -> { out?.append(c); at++ }
                 }
             }
         }
 
-        fun readEscape(out: StringBuilder, multiline: Boolean) {
+        fun readEscape(out: StringBuilder?, multiline: Boolean) {
             val start = at
             val c = peek(1)
             at += 2
             when (c) {
-                'b' -> out.append('\b')
-                't' -> out.append('\t')
-                'n' -> out.append('\n')
-                'f' -> out.append('\u000C')
-                'r' -> out.append('\r')
-                'e' -> out.append('\u001B')
-                '"' -> out.append('"')
-                '\\' -> out.append('\\')
-                'x' -> out.appendCodePointOf(readHex(start, 2))
-                'u' -> out.appendCodePointOf(readHex(start, 4))
-                'U' -> out.appendCodePointOf(readHex(start, 8))
+                'b' -> out?.append('\b')
+                't' -> out?.append('\t')
+                'n' -> out?.append('\n')
+                'f' -> out?.append('\u000C')
+                'r' -> out?.append('\r')
+                'e' -> out?.append('\u001B')
+                '"' -> out?.append('"')
+                '\\' -> out?.append('\\')
+                'x' -> { val cp = readHex(start, 2); out?.appendCodePointOf(cp) }
+                'u' -> { val cp = readHex(start, 4); out?.appendCodePointOf(cp) }
+                'U' -> { val cp = readHex(start, 8); out?.appendCodePointOf(cp) }
                 else -> {
                     if (at > n) stop(start, n, "The string is never closed.")
                     // Reading goes on in the string: an escape it has not is one error, not the end of its value.
@@ -528,28 +595,34 @@ class TomlSyntax private constructor(
                 "-inf" -> return FloatValue(Double.NEGATIVE_INFINITY, start, end)
                 "nan", "+nan", "-nan" -> return FloatValue(Double.NaN, start, end)
             }
-            dateTime(token, start, end)?.let { return it }
-            integer(token, start, end)?.let { return it }
-            if (FLOAT.matches(token)) {
-                val value = token.replace("_", "").toDouble()
+            // A number of digits alone, as most are, asks no pattern; nor does a date or time where neither can be.
+            if (token.all { it in '0'..'9' } && (token.length == 1 || token[0] != '0')) return whole(token, token, 10, start, end)
+            if (':' in token || token.length >= 10 && token[4] == '-') dateTime(token, start, end)?.let { return it }
+            val plain = withoutSeparators(token) ?: return null
+            integer(token, plain, start, end)?.let { return it }
+            if (FLOAT.matches(plain)) {
+                val value = plain.toDouble()
                 if (value.isInfinite()) stop(start, end, "'$token' is too large for a 64-bit float.")
                 return FloatValue(value, start, end)
             }
             return null
         }
 
-        fun integer(token: String, start: Int, end: Int): Value? {
+        /** The whole number [token] is, its underscores taken out in [plain]; null where it is none. */
+        fun integer(token: String, plain: String, start: Int, end: Int): Value? {
             val (digits, radix) = when {
-                HEX.matches(token) -> token.substring(2) to 16
-                OCTAL.matches(token) -> token.substring(2) to 8
-                BINARY.matches(token) -> token.substring(2) to 2
-                DECIMAL.matches(token) -> token.removePrefix("+") to 10
+                HEX.matches(plain) -> plain.substring(2) to 16
+                OCTAL.matches(plain) -> plain.substring(2) to 8
+                BINARY.matches(plain) -> plain.substring(2) to 2
+                DECIMAL.matches(plain) -> plain.removePrefix("+") to 10
                 else -> return null
             }
-            // The token's digits are well formed, so a number that cannot be read is out of range.
-            val value = digits.replace("_", "").toLongOrNull(radix) ?: stop(start, end, "'$token' is beyond a 64-bit integer's range.")
-            return IntegerValue(value, start, end)
+            return whole(token, digits, radix, start, end)
         }
+
+        /** [token]'s [digits], well formed, so a number that cannot be read is out of range. */
+        fun whole(token: String, digits: String, radix: Int, start: Int, end: Int): Value =
+            IntegerValue(digits.toLongOrNull(radix) ?: stop(start, end, "'$token' is beyond a 64-bit integer's range."), start, end)
 
         fun dateTime(token: String, start: Int, end: Int): Value? {
             val m = DATE_TIME.matchEntire(token) ?: return null
@@ -600,8 +673,21 @@ private val DATE = Regex("""\d{4}-\d{2}-\d{2}""")
 // A date, a time, or both apart by T or a space, with an offset; seconds may be left out (TOML 1.1), and with them the fraction.
 private val DATE_TIME = Regex("""(\d{4}-\d{2}-\d{2})?([Tt ])?((\d{2}):(\d{2})(?::(\d{2})(\.\d+)?)?)?([Zz]|[+-]\d{2}:\d{2})?""")
 
-private val DECIMAL = Regex("""[+-]?(0|[1-9](_?\d)*)""")
-private val HEX = Regex("""0x[0-9A-Fa-f](_?[0-9A-Fa-f])*""")
-private val OCTAL = Regex("""0o[0-7](_?[0-7])*""")
-private val BINARY = Regex("""0b[01](_?[01])*""")
-private val FLOAT = Regex("""[+-]?(0|[1-9](_?\d)*)(\.\d(_?\d)*([eE][+-]?\d(_?\d)*)?|[eE][+-]?\d(_?\d)*)""")
+/**
+ * [token] without the underscores between a number's digits, or null where one stands anywhere else. They are taken out
+ * before the patterns below, which then repeat no group: a pattern goes a call deeper for each time it repeats one, and a
+ * number of thousands of digits ended a native program.
+ */
+private fun withoutSeparators(token: String): String? {
+    if ('_' !in token) return token
+    val hex = token.startsWith("0x")
+    fun digit(i: Int): Boolean = i in token.indices && (token[i] in '0'..'9' || hex && i > 1 && (token[i] in 'a'..'f' || token[i] in 'A'..'F'))
+    for (i in token.indices) if (token[i] == '_' && !(digit(i - 1) && digit(i + 1))) return null
+    return token.replace("_", "")
+}
+
+private val DECIMAL = Regex("""[+-]?(0|[1-9]\d*)""")
+private val HEX = Regex("""0x[0-9A-Fa-f]+""")
+private val OCTAL = Regex("""0o[0-7]+""")
+private val BINARY = Regex("""0b[01]+""")
+private val FLOAT = Regex("""[+-]?(0|[1-9]\d*)(\.\d+([eE][+-]?\d+)?|[eE][+-]?\d+)""")

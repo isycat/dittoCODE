@@ -176,10 +176,364 @@ class KotlinUsageCountsTest {
         }
     }
 
+    /** What an assignment changes a member of is used, though the compiler reads it into a variable of its own. */
+    @Test
+    fun whatAMemberIsChangedOfIsCounted() = module { sources ->
+        val text = """
+            package game
+
+            class Box { var value = 0 }
+            val box = Box()
+            fun a() { box.value += 1 }
+            fun b() { box.value++ }
+            fun c() { --box.value }
+            fun d() { box.value = 3 }
+            fun e() { box?.value -= 1 }
+        """.trimIndent() + "\n"
+        val counted = counted(sources.resolve("Box.kt"), text, sources).associate { Regex("""\w+""").find(text, it.name)!!.value to it.count }
+        assertEquals(listOf(1, 5, 5), listOf("Box", "value", "box").map(counted::getValue))
+    }
+
     @Test
     fun aFileWithNothingToCountGivesNoCounts() = module { sources ->
         val text = "package game\n\nfun main() {\n    val x = 1\n}\n"
         val counted = counted(sources.resolve("Main.kt"), text, sources)
         assertEquals(listOf("main" to 0), counted.map { Regex("""\w+""").find(text, it.name)!!.value to it.count })
+    }
+
+    /**
+     * Only the bodies that may use a declaration are read for its count ([ditto.ide.code.kotlin.KotlinMentions]): a use on
+     * a value whose type no word near it names is still found, however the value is come by.
+     */
+    @Test
+    fun usesOfValuesWhoseTypeIsNotNamedAreCounted() {
+        val declared = """
+            package game
+
+            class Point(val x: Int) {
+                operator fun plus(other: Point) = Point(x + other.x)
+                operator fun get(index: Int) = index
+                operator fun contains(value: Int) = value == x
+                override fun equals(other: Any?) = other is Point && other.x == x
+                override fun hashCode() = x
+                fun show() = "point"
+                fun self() = this
+            }
+
+            class Sized(val size: Int) {
+                companion object {
+                    fun ofOne() = Sized(1)
+                }
+            }
+
+            enum class Side(val far: Int) {
+                LEFT(1), RIGHT(2);
+
+                fun turned() = far
+            }
+
+            object Origin {
+                val zero = Point(0)
+                fun reset() {}
+            }
+        """.trimIndent() + "\n"
+        val others = mapOf(
+            "Values.kt" to """
+                package game
+
+                val first = Origin.zero
+                val second get() = first
+                val zero = 0
+                val last = zero + first.x
+                val several = listOf(first)
+                class Holder { val held by lazy { second } }
+                class Limited<T : Point>(val limited: T)
+                fun limited() = Limited(second)
+                data class Pair(val left: Point, val right: Int)
+                fun pairs() = listOf(Pair(second, 1))
+                fun each(action: (Point) -> Unit) { action(second) }
+                fun interface Taker { fun take(taken: Point) }
+                fun taking(taker: Taker) { taker.take(second) }
+                typealias Spot = Point
+                fun spot(): Spot = second
+                open class Base<T>(val value: T)
+                class Derived : Base<Point>(second) {
+                    fun same() = value == null || value.show() == ""
+                }
+                class Given(point: Point) {
+                    val shown = point.show()
+                }
+                fun Point.grown() = this + second
+                interface Named { val label: String }
+                class Label(override val label: String) : Named
+                fun named() = object : Named by Label("one") {}
+            """.trimIndent() + "\n",
+            "Uses.kt" to """
+                package game
+
+                import game.Origin.reset
+                import game.Side.*
+                import game.spot as place
+
+                fun a() = first.show() + second.show() + several[0].show() + Holder().held.show()
+                fun b() { for ((left, _) in pairs()) left.show() }
+                fun c() = each { it.show() }
+                fun d() = taking { it.show() }
+                fun e() = place().show() + place()[0]
+                fun f() = Derived().value.show()
+                fun g() = 1 in first && second == first
+                fun h() = (first + second).show()
+                fun i() = reset()
+                fun j() = first.grown().x
+                fun l() = limited().limited.show()
+                fun m() = Sized.ofOne().size
+                fun n() = LEFT.turned() + RIGHT.far
+                fun k() = "nothing of it" == "other"
+            """.trimIndent() + "\n",
+            // Named in a class's header and a type alias alone.
+            "Headers.kt" to "package game\n\ninterface Points : List<Point>\n\ntypealias Places = Map<Int, Point>\n",
+        )
+        val directory = Files.createTempDirectory("usage-mentions")
+        try {
+            for ((name, text) in others) Files.writeString(directory.resolve(name), text)
+            val file = Files.writeString(directory.resolve("Point.kt"), declared)
+            val counted = counted(file, declared, directory).map { it.name to it.count }
+            val sources = (mapOf("Point.kt" to declared) + others).map { (name, text) -> ditto.ide.code.kotlin.KotlinAnalysis.Source(name, text) }
+            val all = ditto.ide.code.kotlin.SharedTestAnalysis.use(KotlinColouring.classpath().map { it.toAbsolutePath().normalize().toFile() }) { analysis ->
+                ditto.ide.code.kotlin.KotlinUsages.counts(analysis.analyseModule(sources), 0).map { it.name to it.count }
+            }
+            assertEquals(all, counted, "the counts are those of every body read")
+            // Asked again, the bodies are read already.
+            assertEquals(counted, counted(file, declared, directory).map { it.name to it.count }, "the counts the second time")
+            // Files read in part for it are analysed whole when they open: `last` is initialized, though a count read neither.
+            for ((name, text) in others) {
+                val analysed = runBlocking { KotlinColouring.colour(-1, directory.resolve(name), text, directory, emptyMap()) }
+                assertEquals(emptyList(), analysed.problems.filter { it.error }.map { it.message }, name)
+            }
+            KotlinColouring.forget(-1)
+            // Find Usages reads the same bodies, and finds what is counted.
+            for ((name, count) in counted) {
+                val uses = runBlocking { KotlinColouring.uses(file, declared, name, directory, emptyMap(), exact = true, conventions = true) }!!
+                assertEquals(count, uses.byFile.entries.sumOf { (path, ranges) -> ranges.count { it.first !in uses.declared[path].orEmpty() } }, uses.name)
+                assertEquals(0, uses.byFile.entries.sumOf { (path, ranges) -> ranges.count { uses.texts.getValue(path).substring(it) == "this" } }, uses.name)
+                // As renamed, with the members of other classes it overrides or that override it: classes in code left unread have none.
+                runBlocking { KotlinColouring.uses(file, declared, name, directory, emptyMap()) }!!
+            }
+            assertEquals(13, counted.first { it.first == declared.indexOf("show") }.second, "each use of show()")
+        } finally {
+            directory.toFile().deleteRecursively()
+        }
+    }
+
+    private val seen = """
+        package game.shapes
+
+        class Dot(val x: Int) {
+            override fun equals(other: Any?) = other is Dot && other.x == x
+            override fun hashCode() = x
+            fun shown() = hidden()
+            private fun hidden() = "dot"
+        }
+
+        fun made() = Dot(1)
+        operator fun Dot.plus(other: Dot) = Dot(x + other.x)
+        private fun kept() = made()
+        val first = kept()
+        fun unused() = 0
+        class Made private constructor(val given: Int) { companion object { val one = Made(1) } }
+    """.trimIndent() + "\n"
+
+    // Each names what it uses in another way.
+    private val seers = mapOf(
+        "Same.kt" to "package game.shapes\n\nfun same() = made().shown()\n",
+        "Each.kt" to "package game.each\n\nimport game.shapes.made\nimport game.shapes.plus\n\nfun each() = (made() + made()).shown()\n",
+        "Whole.kt" to "package game.whole\n\nimport game.shapes.*\n\nfun whole() = first.shown() == made().shown()\n",
+        "Renamed.kt" to "package game.renamed\n\nimport game.shapes.made as built\nimport game.shapes.Dot as Spot\n\nfun renamed(): Spot = built()\nfun again() = renamed().shown()\n",
+        "Written.kt" to "package game.written\n\nfun written() = game.shapes.made().shown()\n",
+        "Alias.kt" to "package game.alias\n\ntypealias Place = game.shapes.Dot\n\nfun place(of: Place) = of.shown()\n",
+        "Aliased.kt" to "package game.aliased\n\nimport game.alias.Place\n\nfun placed(all: List<Place>) = all.map { it.shown() }\n",
+        "Given.kt" to "package game.given\n\nimport game.shapes.Made\n\nfun given() = Made.one.given\n",
+        // Names of its own, the same.
+        "Other.kt" to "package game.other\n\nfun made() = 1\nval first = made()\nprivate fun kept() = made() == first\nfun unused() = kept()\n",
+    )
+
+    /** A file's own declarations are looked for where they can be seen: every way to name them is found, as when every body is read. */
+    @Test
+    fun usesAreFoundHoweverTheirFileNamesThem() {
+        val directory = Files.createTempDirectory("usage-seen")
+        try {
+            for ((name, text) in seers) Files.writeString(directory.resolve(name), text)
+            val file = Files.writeString(directory.resolve("Dot.kt"), seen)
+            val counted = counted(file, seen, directory).map { it.name to it.count }
+            val sources = (mapOf("Dot.kt" to seen) + seers).map { (name, text) -> ditto.ide.code.kotlin.KotlinAnalysis.Source(name, text) }
+            val all = ditto.ide.code.kotlin.SharedTestAnalysis.use(KotlinColouring.classpath().map { it.toAbsolutePath().normalize().toFile() }) { analysis ->
+                ditto.ide.code.kotlin.KotlinUsages.counts(analysis.analyseModule(sources), 0).map { it.name to it.count }
+            }
+            assertEquals(all, counted, "the counts are those of every body read")
+            val byName = counted.associate { (name, count) -> Regex("""\w+""").find(seen, name)!!.value to count }
+            assertEquals(mapOf("shown" to 8, "kept" to 1, "hidden" to 1, "unused" to 0), byName.filterKeys { it in setOf("shown", "kept", "hidden", "unused") })
+            // A property isn't private because the constructor that declares it is.
+            val given = runBlocking { KotlinColouring.uses(file, seen, seen.indexOf("given"), directory, emptyMap()) }!!
+            assertEquals(1, given.byFile.entries.single { it.key.fileName.toString() == "Given.kt" }.value.size)
+        } finally {
+            directory.toFile().deleteRecursively()
+        }
+    }
+
+    /** Asked for a part of the file, as the window shows one, its counts are the whole file's, and those of what only the file can use come with them. */
+    @Test
+    fun thePartAskedForIsCountedAsTheWholeFile() {
+        val directory = Files.createTempDirectory("usage-part")
+        try {
+            for ((name, text) in seers) Files.writeString(directory.resolve(name), text)
+            val file = Files.writeString(directory.resolve("Dot.kt"), seen)
+            val shown = seen.indexOf("fun made")..seen.indexOf("private fun kept")
+            val part = runBlocking {
+                var part: List<ditto.ide.code.kotlin.KotlinUsageCount>? = null
+                while (part == null) part = KotlinColouring.usageCounts(file, seen, directory, emptyMap(), shown)
+                part.associate { it.name to it.count }
+            }
+            val names = part.keys.map { Regex("""\w+""").find(seen, it)!!.value }
+            assertEquals(listOf("hidden", "made", "plus", "kept"), names)
+            val all = counted(file, seen, directory).associate { it.name to it.count }
+            assertEquals(all.filterKeys { it in part }, part)
+        } finally {
+            directory.toFile().deleteRecursively()
+        }
+    }
+
+    /** What few files name is counted first, without what many do: that takes the longest. */
+    @Test
+    fun whatFewFilesNameIsCountedFirst() = module { sources ->
+        val text = "package game\n\nclass Rare(val often: Int)\n"
+        val file = Files.writeString(sources.resolve("Rare.kt"), text)
+        for (i in 0..64) Files.writeString(sources.resolve("Of$i.kt"), "package game\n\nfun of$i(often: Int) = often\n")
+        Files.writeString(sources.resolve("Use.kt"), "package game\n\nval used = Rare(1).often\n")
+        fun counts(quick: Boolean): Map<String, Int> {
+            var counted: List<ditto.ide.code.kotlin.KotlinUsageCount>? = null
+            while (counted == null) counted = runBlocking { KotlinColouring.usageCounts(file, text, sources, emptyMap(), text.indices, quick) }
+            return counted.associate { text.substring(it.name).takeWhile(Char::isLetter) to it.count }
+        }
+        val all = counts(quick = false)
+        assertEquals(1, all["Rare"])
+        assertEquals(all - "often", counts(quick = true))
+    }
+
+    /** Uses of an `expect` declaration that resolve to its `actual` in a platform source set are counted and found. */
+    @Test
+    fun expectDeclarationsCountAndFindUsesResolvedToTheirActuals() {
+        val commonText = """
+            package mp
+
+            expect fun greet(name: String): String
+            expect val platformId: String
+            expect class Box(value: Int) {
+                val value: Int
+                fun double(): Int
+            }
+            expect object Registry {
+                fun count(): Int
+            }
+
+            fun inCommon(): Int = greet(platformId).length + Box(2).value + Box(3).double() + Registry.count()
+        """.trimIndent() + "\n"
+        val actualText = """
+            package mp
+
+            actual fun greet(name: String): String = "jvm:${'$'}name"
+            actual val platformId: String = "jvm"
+            actual class Box actual constructor(actual val value: Int) {
+                actual fun double(): Int = value * 2
+            }
+            actual object Registry {
+                actual fun count(): Int = 1
+            }
+
+            fun inJvm(): Int = greet(platformId).length + Box(4).value + Box(5).double() + Registry.count()
+        """.trimIndent() + "\n"
+        val testText = """
+            package mp
+
+            fun inJvmTest(): Int = greet("t").length + Box(6).double() + Registry.count()
+        """.trimIndent() + "\n"
+
+        val jvm = ditto.ide.code.kotlin.KotlinAnalysis.Module(
+            "jvmMain", ditto.ide.code.kotlin.KotlinAnalysis.Module.Use.DEPENDENT,
+            dependsOn = listOf(ditto.ide.code.kotlin.KotlinAnalysis.Module.OWN),
+        )
+        val jvmTest = ditto.ide.code.kotlin.KotlinAnalysis.Module(
+            "jvmTest", ditto.ide.code.kotlin.KotlinAnalysis.Module.Use.DEPENDENT,
+            friends = listOf(jvm),
+        )
+        val sources = listOf(
+            ditto.ide.code.kotlin.KotlinAnalysis.Source("Common.kt", commonText),
+            ditto.ide.code.kotlin.KotlinAnalysis.Source("Actual.kt", actualText, jvm),
+            ditto.ide.code.kotlin.KotlinAnalysis.Source("JvmTest.kt", testText, jvmTest),
+        )
+        ditto.ide.code.kotlin.SharedTestAnalysis.use(
+            KotlinColouring.classpath().map { it.toAbsolutePath().normalize().toFile() },
+            features = setOf(org.jetbrains.kotlin.config.LanguageFeature.MultiPlatformProjects),
+        ) { analysis ->
+            val mentions = ditto.ide.code.kotlin.KotlinUsages.countedMentions(analysis.parse("Common.kt", commonText))
+            val module = analysis.analyseMentions(sources, mentions, within = { true })
+            val counted = ditto.ide.code.kotlin.KotlinUsages.counts(module, 0)
+            val byName = counted.associate { Regex("""\w+""").find(commonText, it.name)!!.value to it.count }
+            assertEquals(
+                mapOf(
+                    "greet" to 3, // common + jvm + jvmTest
+                    "platformId" to 2, // common + jvm
+                    "Box" to 5, // 2 in common + 2 in jvm + 1 in jvmTest
+                    "value" to 3, // common + jvm + `value * 2` inside actual Box.double()
+                    "double" to 3, // common + jvm + jvmTest
+                    "Registry" to 3, // common + jvm + jvmTest
+                    "count" to 3, // common + jvm + jvmTest
+                    "inCommon" to 0,
+                ),
+                byName,
+            )
+            // Find Usages from each expect declaration lists the exact same number of non-declared usages AND includes the actual declaration in declared/usages (for Rename).
+            for (declaration in counted) {
+                val targets = ditto.ide.code.kotlin.KotlinUsages.targets(module, 0, declaration.name)
+                val uses = ditto.ide.code.kotlin.KotlinUsages.usages(module, targets, conventions = true)
+                val declared = ditto.ide.code.kotlin.KotlinUsages.declared(module, targets).map { it.file to it.start }.toSet()
+                val nonDeclared = uses.count { (it.file to it.start) !in declared }
+                val name = Regex("""\w+""").find(commonText, declaration.name)!!.value
+                assertEquals(declaration.count, nonDeclared, "Find Usages non-declared count for expect $name")
+                if (name != "inCommon") {
+                    assertEquals(2, declared.size, "expect + actual both marked declared for $name")
+                }
+            }
+            // Starting from an actual declaration (`actual fun greet` in Actual.kt) also finds common + jvm + jvmTest uses.
+            val fromActual = ditto.ide.code.kotlin.KotlinUsages.targets(module, 1, actualText.indexOf("greet"))
+            val actualUses = ditto.ide.code.kotlin.KotlinUsages.usages(module, fromActual)
+            val actualDeclared = ditto.ide.code.kotlin.KotlinUsages.declared(module, fromActual).map { it.file to it.start }.toSet()
+            assertEquals(3, actualUses.count { (it.file to it.start) !in actualDeclared }, "Find Usages from actual fun greet")
+            assertEquals(2, actualDeclared.size, "expect + actual declared from actual fun greet")
+        }
+    }
+
+    /** Incremental passes (visible quick -> visible all -> whole file) reuse own-set counts and invalidate cleanly on edits. */
+    @Test
+    fun incrementalPassesMatchWholeFileAndInvalidateOnEdit() = module { sources ->
+        val file = sources.resolve("Shapes.kt")
+        val shown = 0..shapes.indexOf("val unit")
+        fun runPass(text: String, within: IntRange?, quick: Boolean): Map<Int, Int> {
+            var res: List<ditto.ide.code.kotlin.KotlinUsageCount>? = null
+            while (res == null) res = runBlocking { KotlinColouring.usageCounts(file, text, sources, emptyMap(), within, quick) }
+            return res.associate { it.name to it.count }
+        }
+        val p1 = runPass(shapes, shown, quick = true)
+        val p2 = runPass(shapes, shown, quick = false)
+        val p3 = runPass(shapes, null, quick = false)
+        assertEquals(p1, p2)
+        assertEquals(p1, p3.filterKeys { it in p1 })
+        // Editing another file's call invalidates the cached own-set counts immediately.
+        val editedUse = use.replace("Square(3.0).twice()", "0.0")
+        val afterEdit = runBlocking {
+            var res: List<ditto.ide.code.kotlin.KotlinUsageCount>? = null
+            while (res == null) res = KotlinColouring.usageCounts(file, shapes, sources, mapOf(sources.resolve("Use.kt") to editedUse), null, false)
+            res.associate { Regex("""\w+""").find(shapes, it.name)!!.value to it.count }
+        }
+        assertEquals(0, afterEdit["twice"], "removing the sole call to twice drops its count to 0")
     }
 }

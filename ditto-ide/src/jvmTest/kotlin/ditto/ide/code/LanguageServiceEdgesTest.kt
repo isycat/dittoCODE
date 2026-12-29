@@ -68,4 +68,21 @@ class LanguageServiceEdgesTest {
             assertNull(YamlAnchors.offers(text, star), rest)
         }
     }
+
+    @Test
+    fun yamlAliasesAreFoundWhereTheirLineSaysOneMayBe() {
+        val text = "a: &base 1\nb: *base\nc: [*base, *base ]\nd: {k: *base}\ne: 2 * 3\n*base : x\nf: *no-such&*x\n"
+        val buffer = TextBuffer(text)
+        var found = 0
+        for (offset in 0..text.length) {
+            val place = buffer.placeOf(offset)
+            val may = YamlAnchors.mayBeAt(buffer.line(place.line), place.column)
+            if (YamlAnchors.aliasRange(text, offset) != null) {
+                found++
+                assertTrue(may, "an alias at $place")
+            }
+        }
+        assertTrue(found > 20, "$found")
+        for ((line, column) in listOf("plain text" to 5, "a: b" to 0, "a: 2 * 3" to 8, "x: *base" to 2)) assertFalse(YamlAnchors.mayBeAt(line, column), line)
+    }
 }

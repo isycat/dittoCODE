@@ -22,14 +22,53 @@ class UnicodeTablesTest {
         assertEquals(made, file.readText(), "UnicodeTables.kt is not the JDK's: write it anew with -Pditto.ide.unicode.write")
     }
 
+    /** Every code point is what Java's Character says it is. */
+    @Test
+    fun everyCodePointIsWhatJavaSays() {
+        for (cp in 0..0x10FFFF) {
+            val type = Character.getType(cp)
+            val mark = type == Character.NON_SPACING_MARK.toInt() || type == Character.ENCLOSING_MARK.toInt() || type == Character.COMBINING_SPACING_MARK.toInt()
+            if (Unicode.isMark(cp) != mark) assertEquals(mark, Unicode.isMark(cp), "U+%04X a mark".format(cp))
+            val space = Character.isWhitespace(cp) || Character.isISOControl(cp)
+            if (Unicode.isSpaceOrControl(cp) != space) assertEquals(space, Unicode.isSpaceOrControl(cp), "U+%04X white space".format(cp))
+            val format = type == Character.FORMAT.toInt()
+            if (Unicode.isFormat(cp) != format) assertEquals(format, Unicode.isFormat(cp), "U+%04X a format character".format(cp))
+            val script = Character.UnicodeScript.of(cp)
+            val expectedScript = script.name.takeIf { script != Character.UnicodeScript.COMMON && script != Character.UnicodeScript.INHERITED }
+            if (Unicode.script(cp) != expectedScript) assertEquals(expectedScript, Unicode.script(cp), "U+%04X's script".format(cp))
+            if (cp <= 0xFFFF) {
+                val ident = Character.isJavaIdentifierPart(cp)
+                if (isIdentifierPart(cp.toChar()) != ident) assertEquals(ident, isIdentifierPart(cp.toChar()), "U+%04X in a name".format(cp))
+            }
+        }
+    }
+
+    /** Which way text runs is what Java's Bidi says: words of both ways, digits, brackets, embeddings and isolates mixed. */
+    @Test
+    fun textRunsAsJavaSays() {
+        val parts = listOf("a", "val x", " ", "1", "23", "(", ")", ".", ", ", "\"", "א", "שלום", "ا", "مرحبا", "٣", "\u202B", "\u202C", "\u2067", "\u2069", "\u200F", "é", "尺", "😀", "𐤀")
+        val random = kotlin.random.Random(7)
+        repeat(20_000) {
+            val text = buildString { repeat(random.nextInt(1, 9)) { append(parts.random(random)) } }
+            val bidi = java.text.Bidi(text, java.text.Bidi.DIRECTION_LEFT_TO_RIGHT)
+            val java = List(text.length) { bidi.getLevelAt(it) }.takeIf { levels -> levels.any { it != 0 } }
+            val got = Unicode.bidiLevels(text)?.map { it.toInt() }
+            if (got != java) assertEquals(java, got, text.codePoints().toArray().joinToString { "U+%04X".format(it) })
+        }
+    }
+
     @Test
     fun everyCodePointNormalizesAsJavaDoes() {
         for (cp in 0..0x10FFFF) {
             if (cp in 0xD800..0xDFFF) continue
             val text = String(Character.toChars(cp))
-            assertEquals(Normalizer.normalize(text, Normalizer.Form.NFC), Nfc.normalize(text), "U+%04X".format(cp))
+            val nfc = Normalizer.normalize(text, Normalizer.Form.NFC)
+            val got = Nfc.normalize(text)
+            if (got != nfc) assertEquals(nfc, got, "U+%04X".format(cp))
             val decomposed = Normalizer.normalize(text, Normalizer.Form.NFD)
-            assertEquals(Normalizer.normalize(decomposed, Normalizer.Form.NFC), Nfc.normalize(decomposed), "U+%04X decomposed".format(cp))
+            val nfcDecomposed = Normalizer.normalize(decomposed, Normalizer.Form.NFC)
+            val gotDecomposed = Nfc.normalize(decomposed)
+            if (gotDecomposed != nfcDecomposed) assertEquals(nfcDecomposed, gotDecomposed, "U+%04X decomposed".format(cp))
         }
     }
 
@@ -39,7 +78,9 @@ class UnicodeTablesTest {
         val bases = listOf("a", "e", "o", "u", "A", "α", "ω", "क", "か", "ᄀ", "가", "ا", "", "́")
         for (base in bases) for (first in marks) for (second in marks) {
             val text = base + first + second
-            assertEquals(Normalizer.normalize(text, Normalizer.Form.NFC), Nfc.normalize(text), text.codePoints().toArray().joinToString { "U+%04X".format(it) })
+            val expected = Normalizer.normalize(text, Normalizer.Form.NFC)
+            val got = Nfc.normalize(text)
+            if (got != expected) assertEquals(expected, got, text.codePoints().toArray().joinToString { "U+%04X".format(it) })
         }
         val prose = "Ça va? Ἀθῆναι, 한국어, क़, ẹ́, 𝐀́, plain"
         assertEquals(Normalizer.normalize(prose, Normalizer.Form.NFC), Nfc.normalize(prose))

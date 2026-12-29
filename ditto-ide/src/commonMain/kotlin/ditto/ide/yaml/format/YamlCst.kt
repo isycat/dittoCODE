@@ -81,6 +81,7 @@ internal class DocumentToken(offset: Int) : CstToken(CstType.DOCUMENT, offset, 0
     val start = ArrayList<CstToken>()
     var value: CstToken? = null
     override var end: MutableList<CstToken>? = null
+    var stream: Any? = null
 }
 
 internal class DocEndToken(offset: Int, override val source: String) : CstToken(CstType.DOC_END, offset, 0), OpenEnd {
@@ -95,6 +96,12 @@ internal class BlockScalarToken(offset: Int, indent: Int, header: CstToken) : Cs
 
 /** A block mapping, block sequence or flow collection, and its items. */
 internal sealed class CollectionToken(type: CstType, offset: Int, indent: Int, val items: MutableList<CstItem>) : CstToken(type, offset, indent) {
+    override val source get() = ""
+    var stream: Any? = null
+}
+
+/** Placeholder replacing a streamed collection after its items have been composed and released. */
+internal class StreamDoneToken(offset: Int, val range: IntArray) : CstToken(CstType.SCALAR, offset, 0) {
     override val source get() = ""
 }
 
@@ -114,6 +121,7 @@ internal class CstItem(
     var sep: MutableList<CstToken>? = null,
     var value: CstToken? = null,
     var explicitKey: Boolean = false,
+    var streamed: Boolean = false,
 )
 
 internal object Cst {
@@ -186,7 +194,7 @@ private fun isHexDigit(ch: Char?) = ch != null && (ch in '0'..'9' || ch in 'A'..
 private fun isTagChar(ch: Char) = ch in '0'..'9' || ch in 'A'..'Z' || ch in 'a'..'z' || ch in "-#;/?:@&=+\$_.!~*'()"
 
 /** yaml's lexer over a whole input, so it never waits for more text. Emits each lexeme to [emit]. */
-internal class YamlLexer(private val buffer: String, private val emit: (String) -> Unit) {
+internal class YamlLexer(private val buffer: CharSequence, private val emit: (String) -> Unit) {
     private enum class State { STREAM, LINE_START, BLOCK_START, DOC, FLOW, QUOTED_SCALAR, BLOCK_SCALAR, PLAIN_SCALAR }
 
     private var blockScalarIndent = -1
@@ -204,8 +212,8 @@ internal class YamlLexer(private val buffer: String, private val emit: (String) 
 
     private fun at(i: Int): Char? = if (i >= 0 && i < buffer.length) buffer[i] else null
     private fun charAt(n: Int) = at(pos + n)
-    private fun peek(n: Int) = buffer.substring(pos, minOf(buffer.length, pos + n))
-    private fun substr(from: Int, n: Int) = if (from >= buffer.length) "" else buffer.substring(from, minOf(buffer.length, from + n))
+    private fun peek(n: Int) = buffer.subSequence(pos, minOf(buffer.length, pos + n)).toString()
+    private fun substr(from: Int, n: Int) = if (from >= buffer.length) "" else buffer.subSequence(from, minOf(buffer.length, from + n)).toString()
 
     private fun atLineEnd(): Boolean {
         var i = pos
@@ -248,11 +256,11 @@ internal class YamlLexer(private val buffer: String, private val emit: (String) 
     }
 
     /** [text] from [start] to [end], without a copy. */
-    private class LineRest(private val text: String, private val start: Int, private val end: Int) : CharSequence {
+    private class LineRest(private val text: CharSequence, private val start: Int, private val end: Int) : CharSequence {
         override val length: Int get() = end - start
         override fun get(index: Int): Char = text[start + index]
         override fun subSequence(startIndex: Int, endIndex: Int): CharSequence = LineRest(text, start + startIndex, start + endIndex)
-        override fun toString(): String = text.substring(start, end)
+        override fun toString(): String = text.subSequence(start, end).toString()
     }
 
     private fun parseNext(next: State): State = when (next) {
@@ -588,7 +596,7 @@ internal class YamlLexer(private val buffer: String, private val emit: (String) 
     private fun pushToIndex(i: Int, allowEmpty: Boolean): Int {
         val to = minOf(i, buffer.length)
         if (to > pos) {
-            val s = buffer.substring(pos, to)
+            val s = buffer.subSequence(pos, to).toString()
             emit(s)
             pos += s.length
             return s.length
@@ -663,7 +671,7 @@ internal class YamlLexer(private val buffer: String, private val emit: (String) 
         } while (ch == ' ' || (allowTabs && ch == '\t'))
         val n = i - pos
         if (n > 0) {
-            emit(buffer.substring(pos, i))
+            emit(buffer.subSequence(pos, i).toString())
             pos = i
         }
         return n
@@ -677,8 +685,8 @@ internal class YamlLexer(private val buffer: String, private val emit: (String) 
     }
 }
 
-/** yaml's CST parser: turns lexemes into documents, collections and scalars, recording line starts in [lines]. */
-internal class YamlParser(private val lines: LineCounter) {
+/** yaml's CST parser: turns lexemes into documents, collections and scalars, recording line starts in [lines] when given. */
+internal class YamlParser(private val lines: LineCounter? = null) {
     private var atNewLine = true
     private var atScalar = false
     private var indent = 0
@@ -688,12 +696,42 @@ internal class YamlParser(private val lines: LineCounter) {
     private var source = ""
     private var type = CstType.NEWLINE
     private val out = ArrayList<CstToken>()
+    private var onTop: ((CstToken) -> Unit)? = null
+    private var onFlush: ((List<CstToken>) -> Unit)? = null
+    private var onFinish: ((CollectionToken, CstToken) -> Unit)? = null
+    private var flushAt = Int.MAX_VALUE
 
     fun parse(text: String): List<CstToken> {
-        lines.addNewLine(0)
+        lines?.addNewLine(0)
         YamlLexer(text, ::next).lex()
         while (stack.isNotEmpty()) pop()
         return out
+    }
+
+    /** Streams top-level tokens and completed block-collection items directly to the caller without retaining the full CST. */
+    fun parseStream(
+        text: CharSequence,
+        flushAt: Int = 16,
+        onTop: (CstToken) -> Unit,
+        onFlush: (List<CstToken>) -> Unit,
+        onFinish: (CollectionToken, CstToken) -> Unit,
+    ) {
+        this.onTop = onTop
+        this.onFlush = onFlush
+        this.onFinish = onFinish
+        this.flushAt = maxOf(3, flushAt)
+        lines?.addNewLine(0)
+        YamlLexer(text, ::next).lex()
+        while (stack.isNotEmpty()) pop()
+    }
+
+    private fun emitTop(token: CstToken) {
+        val cb = onTop
+        if (cb != null) cb(token) else out.add(token)
+    }
+
+    private fun maybeFlush(coll: CollectionToken) {
+        if (onFlush != null && coll.items.size >= flushAt) onFlush!!.invoke(stack)
     }
 
     // One copy of each short lexeme that is not a scalar (spaces, line breaks, indicators): a text holds millions of each.
@@ -723,7 +761,7 @@ internal class YamlParser(private val lines: LineCounter) {
                 CstType.NEWLINE -> {
                     atNewLine = true
                     indent = 0
-                    lines.addNewLine(offset + source.length)
+                    lines?.addNewLine(offset + source.length)
                 }
                 CstType.SPACE -> if (atNewLine && source[0] == ' ') indent += source.length
                 CstType.EXPLICIT_KEY_IND, CstType.MAP_VALUE_IND, CstType.SEQ_ITEM_IND -> if (atNewLine) indent += source.length
@@ -756,19 +794,19 @@ internal class YamlParser(private val lines: LineCounter) {
             is BlockSeqToken -> blockSequence(top)
             is FlowCollectionToken -> flowCollection(top)
             is DocEndToken -> documentEnd(top)
-            is SourceToken, is ErrorToken -> pop()
+            is SourceToken, is ErrorToken, is StreamDoneToken -> pop()
         }
     }
 
     private fun pop(error: CstToken? = null) {
         val token = error ?: stack.removeLastOrNull()
         if (token == null) {
-            out.add(ErrorToken(offset, "", "Tried to pop an empty stack"))
+            emitTop(ErrorToken(offset, "", "Tried to pop an empty stack"))
             return
         }
         val top = peek(1)
         if (top == null) {
-            out.add(token)
+            emitTop(token)
             return
         }
         if (token is BlockScalarToken) {
@@ -786,6 +824,7 @@ internal class YamlParser(private val lines: LineCounter) {
                 if (it.value != null) {
                     items.add(CstItem(ArrayList(), token, ArrayList()))
                     onKeyLine = true
+                    maybeFlush(top)
                     return
                 } else if (it.sep != null) {
                     it.value = token
@@ -799,7 +838,10 @@ internal class YamlParser(private val lines: LineCounter) {
             is BlockSeqToken -> {
                 val items = top.items
                 val it = items.last()
-                if (it.value != null) items.add(CstItem(ArrayList(), value = token)) else it.value = token
+                if (it.value != null) {
+                    items.add(CstItem(ArrayList(), value = token))
+                    maybeFlush(top)
+                } else it.value = token
             }
             is FlowCollectionToken -> {
                 val items = top.items
@@ -815,6 +857,7 @@ internal class YamlParser(private val lines: LineCounter) {
             else -> {
                 pop()
                 pop(token)
+                return
             }
         }
         // A block collection's last item holding only comments goes to what holds the collection, at its indent.
@@ -832,17 +875,19 @@ internal class YamlParser(private val lines: LineCounter) {
                 }
                 items.removeAt(items.size - 1)
             }
+            if (token.stream != null) onFinish?.invoke(token, top)
+            if (top is CollectionToken) maybeFlush(top)
         }
     }
 
     private fun stream() {
         when (type) {
             CstType.DIRECTIVE_LINE -> {
-                out.add(SourceToken(CstType.DIRECTIVE, offset, 0, source))
+                emitTop(SourceToken(CstType.DIRECTIVE, offset, 0, source))
                 return
             }
             CstType.BYTE_ORDER_MARK, CstType.SPACE, CstType.COMMENT, CstType.NEWLINE -> {
-                out.add(sourceToken)
+                emitTop(sourceToken)
                 return
             }
             CstType.DOC_MODE, CstType.DOC_START -> {
@@ -853,7 +898,7 @@ internal class YamlParser(private val lines: LineCounter) {
             }
             else -> {}
         }
-        out.add(error("Unexpected $type token in YAML stream"))
+        emitTop(error("Unexpected $type token in YAML stream"))
     }
 
     private fun document(doc: DocumentToken) {
@@ -875,7 +920,7 @@ internal class YamlParser(private val lines: LineCounter) {
             else -> {}
         }
         val bv = startBlockValue(doc)
-        if (bv != null) stack.add(bv) else out.add(error("Unexpected $type token in YAML document"))
+        if (bv != null) stack.add(bv) else emitTop(error("Unexpected $type token in YAML document"))
     }
 
     private fun scalar(scalar: FlowScalarToken) {
@@ -927,7 +972,10 @@ internal class YamlParser(private val lines: LineCounter) {
                 if (value != null) {
                     val end = value.end
                     if (end?.lastOrNull()?.type == CstType.COMMENT) end.add(sourceToken)
-                    else items.add(CstItem(arrayListOf(sourceToken)))
+                    else {
+                        items.add(CstItem(arrayListOf(sourceToken)))
+                        maybeFlush(map)
+                    }
                 } else if (sep != null) {
                     sep.add(sourceToken)
                 } else {
@@ -939,6 +987,7 @@ internal class YamlParser(private val lines: LineCounter) {
                 val sep = it.sep
                 if (it.value != null) {
                     items.add(CstItem(arrayListOf(sourceToken)))
+                    maybeFlush(map)
                 } else if (sep != null) {
                     sep.add(sourceToken)
                 } else {
@@ -986,6 +1035,7 @@ internal class YamlParser(private val lines: LineCounter) {
                         start.add(sourceToken)
                         items.add(CstItem(start))
                         onKeyLine = true
+                        maybeFlush(map)
                     } else if (itemSep != null) {
                         itemSep.add(sourceToken)
                     } else {
@@ -1000,6 +1050,7 @@ internal class YamlParser(private val lines: LineCounter) {
                     } else if (atNextItem || it.value != null) {
                         start.add(sourceToken)
                         items.add(CstItem(start, explicitKey = true))
+                        maybeFlush(map)
                     } else {
                         stack.add(BlockMapToken(offset, indent, arrayListOf(CstItem(arrayListOf(sourceToken), explicitKey = true))))
                     }
@@ -1019,6 +1070,7 @@ internal class YamlParser(private val lines: LineCounter) {
                             }
                         } else if (it.value != null) {
                             items.add(CstItem(ArrayList(), null, arrayListOf(sourceToken)))
+                            maybeFlush(map)
                         } else if (includesToken(itemSep, CstType.MAP_VALUE_IND)) {
                             stack.add(blockMapOf(CstItem(start, null, arrayListOf(sourceToken))))
                         } else if (it.key?.isFlowToken == true && !includesToken(itemSep, CstType.NEWLINE)) {
@@ -1042,6 +1094,7 @@ internal class YamlParser(private val lines: LineCounter) {
                             it.sep = arrayListOf(sourceToken)
                         } else if (it.value != null || atNextItem) {
                             items.add(CstItem(start, null, arrayListOf(sourceToken)))
+                            maybeFlush(map)
                         } else if (includesToken(itemSep, CstType.MAP_VALUE_IND)) {
                             stack.add(blockMapOf(CstItem(ArrayList(), null, arrayListOf(sourceToken))))
                         } else {
@@ -1056,6 +1109,7 @@ internal class YamlParser(private val lines: LineCounter) {
                     if (atNextItem || it.value != null) {
                         items.add(CstItem(start, fs, ArrayList()))
                         onKeyLine = true
+                        maybeFlush(map)
                     } else if (it.sep != null) {
                         stack.add(fs)
                     } else {
@@ -1076,6 +1130,7 @@ internal class YamlParser(private val lines: LineCounter) {
                             }
                         } else if (atMapIndent) {
                             items.add(CstItem(start))
+                            maybeFlush(map)
                         }
                         stack.add(bv)
                         return
@@ -1098,7 +1153,10 @@ internal class YamlParser(private val lines: LineCounter) {
                 if (value != null) {
                     val end = value.end
                     if (end?.lastOrNull()?.type == CstType.COMMENT) end.add(sourceToken)
-                    else items.add(CstItem(arrayListOf(sourceToken)))
+                    else {
+                        items.add(CstItem(arrayListOf(sourceToken)))
+                        maybeFlush(seq)
+                    }
                 } else {
                     it.start.add(sourceToken)
                 }
@@ -1107,6 +1165,7 @@ internal class YamlParser(private val lines: LineCounter) {
             CstType.SPACE, CstType.COMMENT -> {
                 if (it.value != null) {
                     items.add(CstItem(arrayListOf(sourceToken)))
+                    maybeFlush(seq)
                 } else {
                     if (atIndentedComment(it.start, seq.indent)) {
                         val end = items.getOrNull(items.size - 2)?.value?.end
@@ -1126,8 +1185,10 @@ internal class YamlParser(private val lines: LineCounter) {
                 return
             }
             CstType.SEQ_ITEM_IND -> if (indent == seq.indent) {
-                if (it.value != null || includesToken(it.start, CstType.SEQ_ITEM_IND)) items.add(CstItem(arrayListOf(sourceToken)))
-                else it.start.add(sourceToken)
+                if (it.value != null || includesToken(it.start, CstType.SEQ_ITEM_IND)) {
+                    items.add(CstItem(arrayListOf(sourceToken)))
+                    maybeFlush(seq)
+                } else it.start.add(sourceToken)
                 return
             }
             else -> {}
@@ -1223,6 +1284,7 @@ internal class YamlParser(private val lines: LineCounter) {
     }
 
     private fun addNewLines() {
+        val lines = lines ?: return
         var nl = source.indexOf('\n') + 1
         while (nl != 0) {
             lines.addNewLine(offset + nl)

@@ -1,5 +1,6 @@
 package ditto.ide
 
+import com.isycat.compose.ditto.Tone
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.input.key.KeyEvent
@@ -7,9 +8,11 @@ import ditto.ide.code.CheckMemory
 import ditto.ide.code.CodeLayoutInfo
 import ditto.ide.code.LinesText
 import ditto.ide.code.Place
+import ditto.ide.code.Selection
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
+import toolkit.text.loc
 
 /**
  * TOML's problems (its schema's among them, read from the web the first time, as Taplo reads it), completion and hover
@@ -30,13 +33,17 @@ internal class TomlAnalysis(
 
     @Composable
     override fun Run() {
-        RunChecks(document, marks, CheckMemory.TOML) { text ->
-            val schemas = schemas
-            val syntax = ditto.ide.toml.TomlSyntax.read(text)
-            val tables = ditto.ide.toml.TomlTables.of(syntax)
-            // Its schema read on the IO threads, a download stopped once the text changes again.
-            val schema = interruptible { schemas.problems(syntax, tables, document.file) }
-            ditto.ide.toml.TomlChecks.problems(syntax, tables, catalog, schema).map { TextProblem(it.start, it.end, it.error, it.message) }
+        RunChecks(document, marks, CheckMemory.TOML_STREAM) { text ->
+            if (CheckMemory.fits(text.length, CheckMemory.TOML)) {
+                val schemas = schemas
+                val syntax = ditto.ide.toml.TomlSyntax.read(text)
+                val tables = ditto.ide.toml.TomlTables.of(syntax)
+                // Its schema read on the IO threads, a download stopped once the text changes again.
+                val schema = ditto.ide.schema.readingWeb { schemas.problems(syntax, tables, document.file) }
+                ditto.ide.toml.TomlChecks.problems(syntax, tables, catalog, schema).map { TextProblem(it.start, it.end, it.error, it.message) }
+            } else {
+                ditto.ide.toml.TomlChecks.streamProblems(text).map { TextProblem(it.start, it.end, it.error, it.message) }
+            }
         }
         LaunchedEffect(completion) { completion.follow() }
     }
@@ -60,17 +67,17 @@ internal class TomlAnalysis(
         read.definitionAt(offset)?.let { documents.jumpTo(editor, it.start) }
     }
 
-    /** Lists the references to the catalog's alias at a place; a hint says where there are none. */
+    /** Lists the references to the catalog's alias at a place; the person is told where there are none. */
     override val findUsages: ((Place, Boolean) -> Unit)? get() = if (!catalog) null else { place, _ ->
         val (read, offset) = catalogAt(place)
         val found = read.aliasAt(offset)
-        if (found == null) editor.hint = "Nothing here to find the usages of" else {
+        if (found == null) documents.tellAt(editor, "Nothing here to find the usages of".loc, Tone.Quiet) else {
             val (section, alias) = found
             val key = read.aliases(section)[alias]
             val file = document.file
             val ranges = listOfNotNull(key?.let { it.start until it.end }) + read.usages(section, alias).map { it.start + 1 until it.end - 1 }
             val uses = Usages(alias, mapOf(file to ranges), mapOf(file to setOfNotNull(key?.start)), mapOf(file to editor.text))
-            if (!documents.usages.show(uses)) editor.hint = "No usages of $alias found in this catalog"
+            if (!documents.usages.show(uses)) documents.tellAt(editor, "No usages of {name} found in this catalog".loc("name" to alias), Tone.Quiet)
         }
     }
 
@@ -86,12 +93,12 @@ internal class TomlAnalysis(
     }
 
     // The key's or value's description from the file's JSON Schema, read off the interface's thread from a snapshot of the lines.
-    override val documentation: (suspend (Place) -> String?)? get() = if (catalog) null else { place ->
+    override val inspect: (suspend (Selection, Boolean) -> Inspection?)? get() = if (catalog) null else { at, _ ->
         val lines = editor.buffer.snapshot()
         val length = editor.buffer.length
-        val offset = editor.buffer.offsetOf(place)
+        val offset = editor.buffer.offsetOf(at.start)
         withContext(Dispatchers.Default) {
-            schemas.hover(LinesText(lines, length, coroutineContext[Job]), offset, document.file)
+            schemas.hover(LinesText(lines, length, coroutineContext[Job]), offset, document.file)?.let { Inspection(documentation = it) }
         }
     }
 }

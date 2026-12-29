@@ -3,6 +3,7 @@ package ditto.ide
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.graphics.Color
@@ -12,9 +13,9 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.unit.IntOffset
 import ditto.ide.code.CodeEditor
 import ditto.ide.code.CodeLayoutInfo
 import ditto.ide.code.EditKind
@@ -23,7 +24,6 @@ import ditto.ide.code.Place
 import ditto.ide.code.Selection
 import ditto.ide.toml.TomlCatalog
 import ditto.ide.toml.TomlSchema
-import toolkit.ui.EditorPopup
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
@@ -35,7 +35,7 @@ import kotlinx.coroutines.withContext
  * Completion in TOML, working as Kotlin's and Rust's do, from [find]: in a Gradle version catalog ([catalog]) in a
  * `version.ref` string the versions' aliases, in a bundle the libraries', in a library's, plugin's or version's table
  * its keys, in a header the sections not there yet ([TomlCatalog.offers]); in a file with a JSON Schema the keys and
- * values it names ([TomlSchema.offers]). It opens as such a word is typed, or with Ctrl+Space; ↑↓ choose, Enter or Tab
+ * values it names ([TomlSchema.offers]). It opens as such a word is typed, or with Ctrl+Shift+Space; ↑↓ choose, Enter or Tab
  * completes, Esc closes. The word typed picks out the offers it matches (its letters in order, case ignored).
  *
  * [find] reads the text off the interface's thread, from a snapshot of its lines (no copy), and a key typed meanwhile
@@ -46,7 +46,7 @@ class TomlCompletion(private val editor: CodeEditor, private val find: (CharSequ
     class Found(val from: Int, val offers: List<TomlSchema.Offer>, val letter: String, val tint: Color)
 
     /** Completion open at the caret: the offers that match, the one chosen, where the word starts, and the text and caret it is for. */
-    class Open(val offers: List<TomlSchema.Offer>, val letter: String, val tint: Color, val starts: Place, val revision: Long, val caret: Place, val chosen: Int = 0)
+    class Open(val offers: List<TomlSchema.Offer>, val letter: String, val tint: Color, val starts: Place, val revision: Long, val caret: Place, val chosen: Int = 0, val moved: Boolean = false)
 
     var open by mutableStateOf<Open?>(null)
         private set
@@ -82,8 +82,9 @@ class TomlCompletion(private val editor: CodeEditor, private val find: (CharSequ
         val (found, typed) = read ?: return close()
         val offers = found.offers.filter { ditto.ide.code.completionMatches(it.label, typed) && it.insert != typed }
         if (offers.isEmpty()) return close()
-        val chosen = open?.let { old -> offers.indexOfFirst { it.label == old.offers.getOrNull(old.chosen)?.label } }?.takeIf { it >= 0 } ?: 0
-        open = Open(offers, found.letter, found.tint, buffer.placeOf(found.from), ask.revision, ask.caret, chosen)
+        // The offer a person moved to stays chosen where it is still offered; else the best is.
+        val moved = open?.takeIf { it.moved }?.let { old -> offers.indexOfFirst { it.label == old.offers.getOrNull(old.chosen)?.label } }?.takeIf { it >= 0 }
+        open = Open(offers, found.letter, found.tint, buffer.placeOf(found.from), ask.revision, ask.caret, moved ?: 0, moved != null)
     }
 
     /** Puts [offer] in place of the word, up to its end with [wholeWord]. */
@@ -125,21 +126,21 @@ class TomlCompletion(private val editor: CodeEditor, private val find: (CharSequ
         return before.isNotEmpty() && before.last() in "=,{["
     }
 
-    /** The keys completion takes: choosing, completing and closing while open; Ctrl+Space to open. */
+    /** The keys completion takes: choosing, completing and closing while open; Ctrl+Shift+Space to open. */
     fun key(event: KeyEvent): Boolean {
         if (event.type != KeyEventType.KeyDown) return false
         val control = (event.isCtrlPressed && !event.isAltPressed) || event.isMetaPressed
         val now = open
         if (now != null) {
-            val step = when (event.key) {
-                Key.DirectionDown -> 1
-                Key.DirectionUp -> -1
-                Key.PageDown -> COMPLETION_ROWS
-                Key.PageUp -> -COMPLETION_ROWS
-                else -> 0
+            val nextChosen = when (event.key) {
+                Key.DirectionDown -> (now.chosen + 1) % now.offers.size
+                Key.DirectionUp -> (now.chosen - 1 + now.offers.size) % now.offers.size
+                Key.PageDown -> (now.chosen + COMPLETION_ROWS).coerceIn(0, now.offers.lastIndex)
+                Key.PageUp -> (now.chosen - COMPLETION_ROWS).coerceIn(0, now.offers.lastIndex)
+                else -> -1
             }
-            if (step != 0) {
-                open = Open(now.offers, now.letter, now.tint, now.starts, now.revision, now.caret, (now.chosen + step).coerceIn(0, now.offers.lastIndex))
+            if (nextChosen >= 0) {
+                open = Open(now.offers, now.letter, now.tint, now.starts, now.revision, now.caret, nextChosen, moved = true)
                 return true
             }
             when (event.key) {
@@ -149,7 +150,7 @@ class TomlCompletion(private val editor: CodeEditor, private val find: (CharSequ
                 Key.DirectionLeft, Key.DirectionRight, Key.MoveHome, Key.MoveEnd -> close()
             }
         }
-        if (control && event.key == Key.Spacebar && CodeEditor.COMPLETE !in editor.keymapCommands) {
+        if (control && event.isShiftPressed && event.key == Key.Spacebar && CodeEditor.COMPLETE !in editor.keymapCommands) {
             offer()
             return true
         }
@@ -160,9 +161,9 @@ class TomlCompletion(private val editor: CodeEditor, private val find: (CharSequ
     @Composable
     fun Popup(layout: CodeLayoutInfo) {
         val now = open ?: return
-        val under = layout.caretRect(now.starts)
-        EditorPopup(offset = IntOffset(under.left.toInt(), (under.bottom + 2).toInt())) {
-            CompletionList(now.offers.map { CompletionItem(it.label, now.letter, now.tint, it.detail) }, now.chosen) { accept(now.offers[it]) }
+        val items = remember(now.offers) { now.offers.map { CompletionItem(it.label, now.letter, now.tint, it.detail) } }
+        PopupAt(layout, now.starts) {
+            CompletionList(items, now.chosen, editor.typedFrom(now.starts)) { accept(now.offers[it]) }
         }
     }
 

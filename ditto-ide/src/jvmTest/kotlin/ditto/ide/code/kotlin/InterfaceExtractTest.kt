@@ -82,7 +82,7 @@ class InterfaceExtractTest {
         val wanted = Regex("""(kotlin-stdlib|runtime-desktop|ui-desktop|ui-graphics-desktop|ui-unit-desktop|foundation-layout-desktop)-\d.*\.jar""")
         val libraries = System.getProperty("java.class.path").split(java.io.File.pathSeparator).map(Path::of)
             .filter { jar -> jar.fileName.toString().matches(wanted) }.map { it.toFile() }
-        return KotlinAnalysis(libraries).use { analysis ->
+        return SharedTestAnalysis.use(libraries) { analysis ->
             val before = analysis.analyse(KotlinAnalysis.Source("Hud.kt", hud)) ?: error("no tree")
             assertEquals(emptyList(), before.diagnostics.filter { it.severity == org.jetbrains.kotlin.diagnostics.Severity.ERROR }.map { it.message }, "the code as it stands builds")
             val written = assertNotNull(InterfaceExtract.extract(before, hud.indexOf(at).also { check(it >= 0) }, at.length, name))

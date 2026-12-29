@@ -47,6 +47,26 @@ class CellFilter private constructor(private val any: List<List<Condition>>) {
             }
         }
 
+        /** [typed] in words, as a column's name and a chip show it: `>=20` as "≥ 20", `!ABS` as "not ABS"; null where it does not read. */
+        fun said(typed: String): String? {
+            if (typed.isBlank() || read(typed).filter == null) return null
+            return split(typed, '|').joinToString(" or ".loc) { part -> split(part, '&').joinToString(" and ".loc) { sayCondition(it.trim()) } }
+        }
+
+        private fun sayCondition(typed: String): String {
+            if (typed.startsWith("!") && !typed.startsWith("!=")) return "not {what}".loc("what" to sayCondition(typed.substring(1).trim()))
+            val op = OPS.firstOrNull { typed.startsWith(it) }
+            if (op != null) {
+                val operand = typed.substring(op.length).trim()
+                if (operand.isEmpty()) return if (op == "=") "empty".loc else "not empty".loc
+                return (SIGNS[op] ?: op) + " " + operand
+            }
+            if (typed.startsWith("/") || typed.startsWith("\"") || between(typed) == null) return typed
+            return "{low} to {high}".loc("low" to typed.substringBefore("..").trim(), "high" to typed.substringAfter("..").trim())
+        }
+
+        private val SIGNS = mapOf(">=" to "≥", "<=" to "≤", "!=" to "≠")
+
         private class FilterSyntax(val description: String) : Exception(description)
 
         /** [text] split at each [at] outside quotes and a regular expression's slashes. */
@@ -207,6 +227,12 @@ data class ValueFilter(val values: Set<String>, val keep: Boolean) {
 
     /** With every one of [these] let through where [shown], else held back. */
     fun withAll(these: Collection<String>, shown: Boolean): ValueFilter = if (shown == keep) copy(values = values + these) else copy(values = values - these.toSet())
+
+    /** In words, as a column's name and a chip show it: the values themselves where they are few, else how many. */
+    val said: String get() {
+        val some = if (values.size > 3) "{count} values".loc("count" to values.size) else values.joinToString(", ") { it.ifEmpty { "(empty)".loc }.replace('\n', '⏎') }
+        return if (keep) some else "not {what}".loc("what" to some)
+    }
 
     companion object {
         val ALL = ValueFilter(emptySet(), keep = false)

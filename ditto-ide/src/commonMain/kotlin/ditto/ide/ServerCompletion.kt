@@ -3,6 +3,7 @@ package ditto.ide
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.graphics.Color
@@ -12,9 +13,9 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.unit.IntOffset
 import ditto.ide.code.CodeEditor
 import ditto.ide.code.CodeLayoutInfo
 import ditto.ide.code.EditKind
@@ -24,26 +25,27 @@ import ditto.ide.code.TextChange
 import ditto.ide.lsp.LanguageServerClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import toolkit.ui.EditorPopup
 
 /**
  * Completion from a document's language server, working as Kotlin's does ([KotlinCompletion]): it opens as a name is
- * typed (two characters), after `.` or `::`, or with Ctrl+Space; ↑↓ and Page Up/Down choose, Enter completes (Tab
+ * typed (two characters), after `.` or `::`, or with Ctrl+Shift+Space; ↑↓ and Page Up/Down choose, Enter completes (Tab
  * replaces the rest of the word too), Esc closes. The server offers everything that fits the place; the word typed
  * picks out those it matches (its letters in order, case ignored), in the server's own order, as VS Code filters them.
  * A function's parentheses go in with it, the caret between them where it takes arguments.
  */
 class ServerCompletion(private val editor: CodeEditor, private val document: CodeDocument, private val scope: CoroutineScope, private val server: () -> LanguageServerClient?) {
-    /** Completion open at the caret: the offers that match the word, the one chosen, where the word starts, and the text and caret it is for. */
-    class Open(val offers: List<ditto.ide.lsp.Completion>, val starts: Place, val revision: Long, val caret: Place, val chosen: Int = 0)
+    /** Completion open at the caret: the offers that match the word, the one chosen (by the person, where they [moved] to it), where the word starts, and the text and caret it is for. */
+    class Open(val offers: List<ditto.ide.lsp.Completion>, val starts: Place, val revision: Long, val caret: Place, val chosen: Int = 0, val asked: Boolean = false, val moved: Boolean = false)
 
     var open by mutableStateOf<Open?>(null)
         private set
 
     private var asking: Job? = null
+    private val awaited = OffersAwaited()
 
-    /** Opens completion for the word the caret ends, or closes it where there is nothing to offer; [asked] by Ctrl+Space. */
+    /** Opens completion for the word the caret ends, or closes it where there is nothing to offer; [asked] by Ctrl+Shift+Space. */
     fun offer(asked: Boolean): Job? {
         val primary = editor.primary
         val caret = primary.caret
@@ -59,12 +61,24 @@ class ServerCompletion(private val editor: CodeEditor, private val document: Cod
         val revision = editor.revision
         val typed = line.substring(start, caret.column)
         asking?.cancel()
+        val starts = Place(caret.line, start)
+        // The offers for the word before a dot are none for the word after it: Enter would put one there.
+        if (open?.starts != starts) open = null
         return scope.launch {
             val server = server() ?: return@launch
-            val offers = server.completion(document.file, caret).filter { matches(it.label, typed) }
-            if (editor.revision != revision || editor.primary.caret != caret) return@launch
-            val chosen = open?.let { old -> offers.indexOfFirst { it.label == old.offers.getOrNull(old.chosen)?.label } }?.takeIf { it >= 0 } ?: 0
-            open = if (offers.isEmpty()) null else Open(offers, Place(caret.line, start), revision, caret, chosen)
+            awaited.during(starts) {
+                // While it still reads the project it may have nothing to offer: asked again once it has read it.
+                val loaded = server.loaded.value
+                var offers = server.completion(document.file, caret).filter { matches(it.label, typed) }
+                if (offers.isEmpty() && !loaded) {
+                    server.loaded.first { it }
+                    if (editor.revision != revision || editor.primary.caret != caret) return@during
+                    offers = server.completion(document.file, caret).filter { matches(it.label, typed) }
+                }
+                if (editor.revision != revision || editor.primary.caret != caret) return@during
+                val moved = open?.takeIf { it.moved }?.let { old -> offers.indexOfFirst { it.label == old.offers.getOrNull(old.chosen)?.label } }?.takeIf { it >= 0 }
+                open = if (offers.isEmpty()) null else Open(offers, starts, revision, caret, moved ?: 0, asked, moved != null)
+            }
         }.also { asking = it }
     }
 
@@ -131,7 +145,10 @@ class ServerCompletion(private val editor: CodeEditor, private val document: Cod
             val now = open ?: return@collect
             if (now.revision == revision && now.caret == primary.caret && primary.empty) return@collect
             val caret = primary.caret
-            if (primary.empty && editor.selections.size == 1 && caret.line == now.starts.line && caret.column >= now.starts.column && revision != now.revision) offer(asked = true) else close()
+            if (primary.empty && editor.selections.size == 1 && caret.line == now.starts.line && caret.column >= now.starts.column && revision != now.revision) {
+                val shrankToStart = caret.column == now.starts.column && now.caret.column > now.starts.column
+                if (shrankToStart) offer(asked = false) else offer(asked = now.asked)
+            } else close()
         }
     }
 
@@ -144,21 +161,21 @@ class ServerCompletion(private val editor: CodeEditor, private val document: Cod
         }
     }
 
-    /** The keys completion takes: choosing, completing and closing while open; Ctrl+Space to open. */
+    /** The keys completion takes: choosing, completing and closing while open; Ctrl+Shift+Space to open. */
     fun key(event: KeyEvent): Boolean {
         if (event.type != KeyEventType.KeyDown) return false
         val control = (event.isCtrlPressed && !event.isAltPressed) || event.isMetaPressed
         val now = open
         if (now != null) {
-            val step = when (event.key) {
-                Key.DirectionDown -> 1
-                Key.DirectionUp -> -1
-                Key.PageDown -> COMPLETION_ROWS
-                Key.PageUp -> -COMPLETION_ROWS
-                else -> 0
+            val nextChosen = when (event.key) {
+                Key.DirectionDown -> (now.chosen + 1) % now.offers.size
+                Key.DirectionUp -> (now.chosen - 1 + now.offers.size) % now.offers.size
+                Key.PageDown -> (now.chosen + COMPLETION_ROWS).coerceIn(0, now.offers.lastIndex)
+                Key.PageUp -> (now.chosen - COMPLETION_ROWS).coerceIn(0, now.offers.lastIndex)
+                else -> -1
             }
-            if (step != 0) {
-                open = Open(now.offers, now.starts, now.revision, now.caret, (now.chosen + step).coerceIn(0, now.offers.lastIndex))
+            if (nextChosen >= 0) {
+                open = Open(now.offers, now.starts, now.revision, now.caret, nextChosen, now.asked, moved = true)
                 return true
             }
             when (event.key) {
@@ -177,7 +194,7 @@ class ServerCompletion(private val editor: CodeEditor, private val document: Cod
                 Key.DirectionLeft, Key.DirectionRight, Key.MoveHome, Key.MoveEnd -> close()
             }
         }
-        if (control && event.key == Key.Spacebar && CodeEditor.COMPLETE !in editor.keymapCommands) {
+        if (control && event.isShiftPressed && event.key == Key.Spacebar && CodeEditor.COMPLETE !in editor.keymapCommands) {
             offer(asked = true)
             return true
         }
@@ -187,11 +204,13 @@ class ServerCompletion(private val editor: CodeEditor, private val document: Cod
     /** The list under the word it completes. */
     @Composable
     fun Popup(layout: CodeLayoutInfo) {
-        val now = open ?: return
-        val under = layout.caretRect(now.starts)
-        EditorPopup(offset = IntOffset(under.left.toInt(), (under.bottom + 2).toInt())) {
-            CompletionList(now.offers.map { offer -> mark(offer.kind).let { (letter, tint) -> CompletionItem(offer.label, letter, tint, offer.detail) } }, now.chosen) { accept(now.offers[it]) }
-        }
+        val now = open
+        val items = remember(now?.offers) { now?.offers.orEmpty().map { offer -> mark(offer.kind).let { (letter, tint) -> CompletionItem(offer.label, letter, tint, offer.detail) } } }
+        CompletionPopup(layout, now?.starts ?: awaited.starts ?: return, now?.let {
+            {
+                CompletionList(items, now.chosen, editor.typedFrom(now.starts)) { accept(now.offers[it]) }
+            }
+        })
     }
 
     companion object {

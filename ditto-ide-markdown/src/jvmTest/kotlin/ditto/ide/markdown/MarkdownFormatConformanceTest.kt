@@ -14,7 +14,7 @@ import kotlin.test.assertEquals
 /**
  * Markdown formatted as Markdown All in One 3.6.3 formats it for VS Code (`md-format.js` running the installed
  * extension's own formatter, kept in `conformance/markdown-all-in-one/format.json.gz`, or the dump named by
- * `ditto.ide.markdown.format`): dittoCODE's documents and edge cases (alignment, escaped pipes, CJK, emoji and
+ * `ditto.ide.markdown.format`): documents of placeholder words and edge cases (alignment, escaped pipes, CJK, emoji and
  * combining marks, indents, rows longer and shorter than the delimiter row).
  */
 class MarkdownFormatConformanceTest {

@@ -1,0 +1,12 @@
+{
+  "name": "dittocode-mermaid-bundle",
+  "private": true,
+  "type": "module",
+  "description": "Makes the Mermaid dittoCODE ships: npm ci --ignore-scripts, npm rebuild esbuild, node bundle.mjs",
+  "dependencies": {
+    "mermaid": "13.0.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}

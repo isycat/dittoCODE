@@ -7,8 +7,8 @@ import com.isycat.editormodule.services.ServiceCodec
 import com.isycat.editormodule.services.call
 
 /**
- * The formatters that run on the JVM (ktlint, rustfmt, clang-format, Taplo), as a service: the native program has them
- * from the JVM it starts inside itself (the module bridge), the same formatters as the JVM program's.
+ * The formatters that run on the JVM (ktlint), as a service: the native program has them from the JVM it starts inside
+ * itself (the module bridge), the same as the JVM program's.
  */
 interface LanguageFormats {
     /** [text] of [file] in the language [language] (its [Language.id]) formatted where the editor indents with [indent]. */
@@ -24,7 +24,7 @@ interface LanguageFormats {
 /** A format's [text], or why it left the text as it was ([reason], as the formatter says it). */
 class Formatted(val text: String?, val reason: String?)
 
-/** The names of the formatters [LanguageFormats] runs, to say: the same in both programs. */
+/** The names of the formatters that are other programs or libraries, to say: the same in both programs. */
 object FormatterNames {
     const val KTLINT = "ktlint"
     const val RUSTFMT = "rustfmt"

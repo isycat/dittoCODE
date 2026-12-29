@@ -42,7 +42,7 @@ class TomlFormatTest {
             // A rule for sub/** with keys: only [dependencies] there takes its indent.
             assertEquals(resource("messy.sub.formatted.toml"), TomlFormat.format(messy, sub.filePath, "  ").getOrThrow())
             assertEquals(resource("messy.top.formatted.toml"), TomlFormat.format(messy, top.filePath, "  ").getOrThrow())
-            assertEquals(dir.resolve(".taplo.toml"), TomlFormat.config(sub))
+            assertEquals(dir.resolve(".taplo.toml").filePath, TomlFormat.config(sub.filePath))
         } finally {
             dir.toFile().deleteRecursively()
         }

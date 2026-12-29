@@ -53,9 +53,24 @@ class JsonChecksConformanceTest {
     @Test
     fun everyCasesProblemsAreVsCodes() {
         for (case in cases) {
+            val expected = case.problems.map { it.toString() }
             val found = JsonChecks.problems(case.text, comments = case.jsonc).map { P(it.start, it.end, it.error, it.message).toString() }
-            assertEquals(case.problems.map { it.toString() }, found, "problems of ${case.text}${if (case.jsonc) " (jsonc)" else ""}")
+            assertEquals(expected, found, "problems of ${case.text}${if (case.jsonc) " (jsonc)" else ""}")
+            val lines = ditto.ide.code.LinesText(case.text.split('\n'), case.text.length)
+            val streamed = JsonChecks.problems(lines, comments = case.jsonc).map { P(it.start, it.end, it.error, it.message).toString() }
+            assertEquals(expected, streamed, "streamed LinesText problems of ${case.text}${if (case.jsonc) " (jsonc)" else ""}")
         }
+    }
+
+    @Test
+    fun escapedKeysAndCancelledLinesTextWork() {
+        val dupEscaped = "{\"a\\u0062\": 1, \"ab\": 2}"
+        val problems = JsonChecks.problems(ditto.ide.code.LinesText(dupEscaped.split('\n'), dupEscaped.length))
+        assertEquals(2, problems.size, "escaped \\u0062 equals literal 'b': $problems")
+        val job = kotlinx.coroutines.Job().apply { cancel() }
+        val big = "{\n" + (1..2000).joinToString(",\n") { "  \"k$it\": true" } + "\n}"
+        val lines = ditto.ide.code.LinesText(big.split('\n'), big.length, job)
+        kotlin.test.assertFailsWith<kotlinx.coroutines.CancellationException> { JsonChecks.problems(lines) }
     }
 
     @Test
@@ -67,6 +82,27 @@ class JsonChecksConformanceTest {
         )) assertTrue(JsonChecks.allowsComments(path), path)
         for (path in listOf("p/package.json", "p/data.json", "p/composer.lock", "p/my-settings.json", "p/.github/data.json"))
             assertFalse(JsonChecks.allowsComments(path), path)
+    }
+
+    @Test
+    fun largeAndNestedObjectsDetectDuplicatesAcrossTablePromotion() {
+        val entries = (1..100).map { "\"k$it\": {\"inner\": $it, \"other\": $it}" }.toMutableList()
+        entries += "\"k\\u00342\": 999" // escaped "k42"
+        entries += "\"k42\": 1000"
+        entries += "\"//\": 1"
+        entries += "\"//\": 2"
+        entries += "\"nested\": {" + (1..40).joinToString(", ") { "\"n$it\": $it" } + ", \"n10\": 0}"
+        val text = "{" + entries.joinToString(", ") + "}"
+        val problems = JsonChecks.problems(text)
+        assertEquals(
+            listOf(
+                "Duplicate object key", "Duplicate object key", "Duplicate object key",
+                "Duplicate object key", "Duplicate object key",
+            ),
+            problems.map { it.message },
+            "expected 3 marks for k42 + 2 marks for nested n10: $problems",
+        )
+        assertTrue(problems.all { !it.error })
     }
 
     @Test

@@ -12,19 +12,25 @@ import java.nio.file.Path
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
+import org.jetbrains.kotlin.lexer.KtTokens
+import org.jetbrains.kotlin.psi.KtNamedDeclaration
+import org.jetbrains.kotlin.psi.KtPsiUtil
 import kotlin.io.path.extension
 import kotlin.io.path.isDirectory
+import toolkit.files.filePath
 import toolkit.text.loc
 
 /**
  * Makes the analysis' thread, at normal priority, as every Java thread must be: a safepoint or handshake waits for each
  * thread, and one at the lowest priority, passed over while the machine was busy as it started, held the interface
- * for 2.5 s as a code view opened. Set, not taken from the thread that starts it.
+ * for 2.5 s as a code view opened. Set, not taken from the thread that starts it; and so is its class loader, which the
+ * compiler loads its scripts' definitions by: a thread of the native program has none, and every analysis failed.
  */
 internal val analysisThreads = java.util.concurrent.ThreadFactory { task ->
     Thread(task, "ditto Kotlin analysis").apply {
         isDaemon = true
         priority = Thread.NORM_PRIORITY
+        contextClassLoader = KotlinColouring::class.java.classLoader
     }
 }
 
@@ -47,6 +53,10 @@ object KotlinColouring {
         KotlinStandardLibrary.of(System.getProperty("java.class.path").split(java.io.File.pathSeparator)).map(Path::of)
     }
 
+    /** What code no build says the target of is compiled for, whose libraries [classpath] then are: the JVM, but in a page, which has no Java. */
+    @Volatile
+    var platform: ditto.ide.gradle.GradleModel.Platform = ditto.ide.gradle.GradleModel.Platform.JVM
+
     /**
      * Whether a Gradle source set's code is analysed against [classpath] too, ahead of what its build gives: on in the
      * editor, which compiles game code against the engine's runtime itself. Off, the build's classpath alone, as Gradle
@@ -55,16 +65,39 @@ object KotlinColouring {
     @Volatile
     var hostUnderBuild = false
 
+    /**
+     * The compiler arguments, as `kotlinc` takes them, the host compiles [file][Path] with where it compiles it itself, so
+     * the file is analysed in the same Kotlin (`-language-version`, `-api-version`): none by default. They come after the
+     * arguments its build gives, if any, so they win over the same ones there. Not asked for a Gradle build script, which
+     * Gradle compiles. Asked at each analysis, on any thread, so it answers from what it knows already. A host whose
+     * answer changes says so ([hostArgumentsChanged]).
+     */
+    @Volatile
+    var hostArguments: (file: Path) -> List<String> = { emptyList() }
+
+    /** Analyses each open file again whose [hostArguments] differ from those its last analysis was made with. On any thread. */
+    fun hostArgumentsChanged() {
+        executor.execute {
+            beyond.clear()
+            ownCounts.clear()
+        }
+        ditto.ide.gradle.GradleBuilds.changed()
+    }
+
+    private fun hostArgumentsOf(file: Path): List<String> = if (ditto.ide.gradle.GradleBuilds.scriptOf(file) != null) emptyList() else hostArguments(file)
+
     /** What a file is analysed against: its libraries, and for a Gradle build script, the Kotlin DSL's imports. */
     private data class Environment(
         val classpath: List<java.io.File>, val gradleScripts: List<String>? = null, val multiplatform: Boolean = false, val javaSources: List<java.io.File> = emptyList(),
-        val compilerPlugins: List<String> = emptyList(),
+        val compilerPlugins: KotlinAnalysis.Plugins = KotlinAnalysis.Plugins.NONE,
         /** What the analysed code compiles against, where [classpath] also holds its modules' own libraries. */
         val moduleClasspath: List<java.io.File>? = null,
         /** What the code is compiled for: the JVM, else a Kotlin/Native target or wasm, whose [classpath] is klibs. */
         val platform: ditto.ide.gradle.GradleModel.Platform = ditto.ide.gradle.GradleModel.Platform.JVM,
         /** The opt-in requirements the code is compiled with. */
         val optIns: List<String> = emptyList(),
+        /** The compiler arguments the code is compiled with: its build's ([ditto.ide.gradle.GradleModel.SourceSet.arguments]), then the host's ([hostArguments]). */
+        val arguments: List<String> = emptyList(),
         /** How many times its build made the files of [classpath] its tasks make (GradleBuilds.madeFor): read again after each. */
         val made: Long = 0,
         /** Whether a Kotlin script is analysed: its definitions are read from [classpath] ([ScriptTemplates]). */
@@ -82,20 +115,19 @@ object KotlinColouring {
     /**
      * What [file] is analysed against with [sources], the module's others: a Gradle build script, the classpath Gradle
      * compiles it with; a Gradle source set's code, its classpath ([GradleBuilds]); else [classpath]; with a
-     * [KotlinDialect]'s library where its files are among them, or its project uses it.
+     * [KotlinDialect]'s library where its files are among them, or its project uses it. [set]: as [moduleSources]'.
      */
-    private fun libraries(file: Path, sources: List<KotlinAnalysis.Source>): Environment {
-        ditto.ide.gradle.GradleBuilds.scriptOf(file)?.let { script -> return Environment(script.classpath.map { java.io.File(it) }, script.imports) }
-        val set = sourceSetOf(file)
+    private fun libraries(file: Path, sources: List<KotlinAnalysis.Source>, set: ditto.ide.gradle.GradleModel.SourceSet? = sourceSetOf(file)): Environment {
+        ditto.ide.gradle.GradleBuilds.scriptOf(file)?.let { script ->
+            return Environment(script.classpath.map { java.io.File(it) }, script.imports, made = ditto.ide.gradle.GradleBuilds.madeFor(file)?.second ?: 0)
+        }
         val model = set?.let { ditto.ide.gradle.GradleBuilds.modelOf(file) }
-        val platform = set?.platform ?: ditto.ide.gradle.GradleModel.Platform.JVM
+        val platform = set?.platform ?: platform
         // The editor's own classes are JVM classes: klib code is not read against them.
-        val host = if ((set == null || hostUnderBuild) && platform.jvm) classpath().map { it.toAbsolutePath().normalize().toFile() } else emptyList()
-        // Friends' code read as the set's own is read with what it is compiled against too (main's `compileOnly` libraries).
-        val friends = if (set != null && mergesFriends(set, model)) set.friendsClasspath else emptyList()
+        val host = if (set == null || hostUnderBuild && platform.jvm) classpath().map { it.toAbsolutePath().normalize().toFile() } else emptyList()
         // Files another build makes (an included build's classes) are read from its sources (gradleModules), not as built.
         val elsewhere = set?.let { producedElsewhere(it, model).keys }.orEmpty()
-        val built = host + (set?.classpath.orEmpty().filter { it !in elsewhere } + friends).map { java.io.File(it) }
+        val built = host + set?.classpath.orEmpty().filter { it !in elsewhere }.map { java.io.File(it) }
         // A dialect's library where the project uses it, or has its files; a carried library's source is read against its library.
         val dialects = if (!platform.jvm) emptyList() else KotlinDialects.all.filter { dialect ->
             KotlinDialects.of(file.fileName.toString()) === dialect || sources.any { KotlinDialects.of(it.name) === dialect } ||
@@ -104,8 +136,12 @@ object KotlinColouring {
         val own = (built + dialects.flatMap { dialect -> dialect.library.map { it.absoluteFile.normalize() } }).distinct()
         // The projects it uses are read with their libraries too, which its own code does not see (KotlinAnalysis.Module.classpath).
         val modules = sources.mapNotNull { it.module?.classpath }.flatten().map { it.absoluteFile.normalize() }.distinct()
-        val all = (own + modules).distinct()
-        return Environment(all, moduleClasspath = own.takeIf { all.size > it.size }, multiplatform = set != null && multiplatform(set, model), javaSources = set?.let { javaSources(it, model) }.orEmpty(), compilerPlugins = set?.compilerPlugins.orEmpty(), platform = platform, optIns = set?.optIns.orEmpty(), made = ditto.ide.gradle.GradleBuilds.madeFor(file)?.second ?: 0, scripts = platform.jvm && ScriptTemplates.isScript(file.fileName.toString()))
+        // So are those that use its set, where its uses are looked for: one environment for its analysis and for that.
+        val dependents = set?.let { dependentsOf(it, model) }.orEmpty()
+        val used = dependents.flatMap { of -> of.classpath - producedElsewhere(of, model).keys }.map { java.io.File(it).absoluteFile.normalize() }
+        val all = (own + modules + used).distinct()
+        val plugins = set?.let(CompilerPlugins::of) ?: KotlinAnalysis.Plugins.NONE
+        return Environment(all, moduleClasspath = own.takeIf { all.size > it.size }, multiplatform = set != null && multiplatform(set, model), javaSources = set?.let { javaSources(it, model) }.orEmpty(), compilerPlugins = plugins, platform = platform, optIns = set?.optIns.orEmpty(), arguments = set?.arguments.orEmpty() + hostArgumentsOf(file), made = ditto.ide.gradle.GradleBuilds.madeFor(file)?.second ?: 0, scripts = platform.jvm && ScriptTemplates.isScript(file.fileName.toString()))
     }
 
     /**
@@ -120,7 +156,7 @@ object KotlinColouring {
         // Its kept marks, looked up beside the compiler's making, so its editor has them for its first frame.
         val prepared = file.toAbsolutePath().normalize()
         early = prepared to java.util.concurrent.CompletableFuture.supplyAsync({
-            runCatching { fromDisk(prepared)?.let { text -> Early(text, sourceDirectory, storedMarks(prepared, text, sourceDirectory, emptyMap())) } }.getOrNull()
+            runCatching { fileText(prepared)?.let { text -> text to storedNow(prepared, text) } }.getOrNull()
         }, kotlinx.coroutines.Dispatchers.IO.asExecutor())
         executor.execute {
             val target = file.toAbsolutePath().normalize()
@@ -133,35 +169,131 @@ object KotlinColouring {
         }
     }
 
+    /**
+     * As the project at [root] opens with no Kotlin file yet: makes ready what its file analysed last ([StoredMarks.last])
+     * is analysed with, its module's declarations too, and analyses it, as IntelliJ reads a project as it opens. The
+     * compiler's code is warm then, and a file of that module waits for its own code only. It gives way to a file opened
+     * meanwhile: at once where that is of another module, else once the module is ready, which that file needs as well.
+     */
+    suspend fun ready(root: Path, sourceDirectory: Path?) = withContext(dispatcher) {
+        if (documents.isNotEmpty() || colouringWaits.get() > 0) return@withContext
+        val target = StoredMarks.last(root)?.toAbsolutePath()?.normalize() ?: return@withContext
+        val text = fileText(target) ?: return@withContext
+        // Its build unread, it is not known what it is analysed with.
+        if (awaitsModel(target)) return@withContext
+        release?.cancel(false)
+        try {
+            val sources = moduleSources(target, sourceDirectory, emptyMap()).first
+            val analysis = analysisFor(target, sources)
+            val source = KotlinAnalysis.Source(target.fileName.toString(), text)
+            val set = sourceSetOf(target)
+            analysis.declare(listOf(source) + sources) { !isActive || waiting?.let { colouringWaits.get() > 0 && sourceSetOf(it) !== set } == true }
+            analysis.analyse(source, sources, checkDialects = false) { !isActive || colouringWaits.get() > 0 }
+        } catch (stopped: java.util.concurrent.CancellationException) {
+            if (!isActive) throw stopped
+        } finally {
+            if (documents.isEmpty()) release = executor.schedule(::releaseAll, READY_SECONDS, TimeUnit.SECONDS)
+        }
+    }
+
+    /** Called whenever compiler environments are released, so [ditto.ide.library.AnalysisServer] can reclaim the freed heap once quiet. */
+    @Volatile
+    internal var onReleased: () -> Unit = {}
+
+    /** Frees all that is held, for a program that asks no more here. */
+    internal fun release() {
+        executor.execute(::releaseAll)
+    }
+
     /** Frees the compiler's environments and what was kept of their analyses. On the analysis thread. */
     private fun releaseAll() {
+        val had = analyses.isNotEmpty() || kept.isNotEmpty() || latest.isNotEmpty() || beyond.isNotEmpty() || ownCounts.isNotEmpty()
         kept.clear()
         KotlinOccurrences.forget()
         analyses.values.forEach(KotlinAnalysis::close)
         analyses.clear()
-        stamps.clear()
+        latest.clear()
+        beyond.clear()
+        ownCounts.clear()
         read.clear()
+        if (had) onReleased()
     }
 
     /** The analysis over what [file] is analysed against, made the first time one is needed. */
-    private fun analysisFor(file: Path, sources: List<KotlinAnalysis.Source>): KotlinAnalysis = analysisFor(libraries(file, sources))
+    private fun analysisFor(file: Path, sources: List<KotlinAnalysis.Source>): KotlinAnalysis =
+        analysisFor(libraries(file, sources)).also { latest[file] = it }
 
     /** The analysis over [environment], made the first time one is needed. */
     private fun analysisFor(environment: Environment): KotlinAnalysis = environment.let { environment ->
-        analyses.getOrPut(environment) {
-            // What it reads its libraries and Java from as it is made, which its marks are kept under ([StoredMarks]).
-            stamps[environment] = stampsOf(environment)
-            // A multiplatform source set's code is compiled as part of a multiplatform project: `expect` and `actual` are its.
-            val features = if (environment.multiplatform) setOf(org.jetbrains.kotlin.config.LanguageFeature.MultiPlatformProjects) else emptySet()
-            KotlinAnalysis(environment.classpath, features, environment.gradleScripts, environment.javaSources, environment.compilerPlugins, environment.moduleClasspath, environment.platform, environment.optIns, environment.scripts)
-        }.also { used ->
+        analyses.getOrPut(environment) { freeOthers(); newAnalysis(environment) }.also { used ->
             // The modules the others keep are freed: those of one source set's projects can be hundreds of megabytes.
             for (analysis in analyses.values) if (analysis !== used) analysis.releaseModules()
         }
     }
 
+    /**
+     * Frees the environments no open file's analysis is of, but [used]'s, where memory is short: another takes hundreds of
+     * megabytes beside them, as does the code that can use a file. A file analysed against one of them has it made again.
+     */
+    private fun freeOthers(used: KotlinAnalysis? = null) {
+        if (!shortOfMemory()) return
+        val freed = analyses.values.filter { one -> one !== used && kept.values.none { it.analysis === one } }
+        free(freed)
+    }
+
+    /**
+     * Whether heap occupancy has passed [SHORT_OF_MEMORY]: reads the long-lived memory pool where the runtime exposes
+     * one (HotSpot), else falls back to [Runtime] (GraalVM native image, where no pool supports usage thresholds).
+     */
+    internal fun shortOfMemory(): Boolean {
+        val usage = memory?.usage
+        if (usage != null && usage.max > 0) return usage.used >= usage.max * SHORT_OF_MEMORY
+        val runtime = Runtime.getRuntime()
+        val max = runtime.maxMemory()
+        if (max <= 0 || max == Long.MAX_VALUE) return false
+        val used = runtime.totalMemory() - runtime.freeMemory()
+        return used >= max * SHORT_OF_MEMORY
+    }
+
+    /**
+     * Frees the environments every file has left for another, as its build's model came or changed: none is analysed
+     * against them again, and each holds its libraries, up to 160 MB. Those of files closed since are kept.
+     */
+    private fun freeLeft() = free(analyses.values.filter { one -> latest.values.none { it === one } && kept.values.none { it.analysis === one } })
+
+    private fun free(freed: List<KotlinAnalysis>) {
+        if (freed.isEmpty()) return
+        val all = freed.toSet()
+        analyses.values.removeAll(all)
+        latest.values.removeAll(all)
+        KotlinOccurrences.forget()
+        freed.forEach(KotlinAnalysis::close)
+        onReleased()
+    }
+
+    // What each file was last analysed against ([freeLeft]). On the analysis thread.
+    private val latest = HashMap<Path, KotlinAnalysis>()
+
+    /** How many compiler environments are held now, for tests. */
+    internal fun environments(): Int = executor.submit<Int> { analyses.size }.get()
+
+    /** The part of the heap that holds what lives long: the rest is mostly garbage, whatever is kept. */
+    private val memory = java.lang.management.ManagementFactory.getMemoryPoolMXBeans().firstOrNull { it.type == java.lang.management.MemoryType.HEAP && it.isUsageThresholdSupported }
+
+    /** How much of the most the heap may hold is short of memory. */
+    private const val SHORT_OF_MEMORY = 0.6
+
+    private fun newAnalysis(environment: Environment): KotlinAnalysis {
+        // A multiplatform source set's code is compiled as part of a multiplatform project: `expect` and `actual` are its.
+        val features = if (environment.multiplatform) setOf(org.jetbrains.kotlin.config.LanguageFeature.MultiPlatformProjects) else emptySet()
+        return KotlinAnalysis(environment.classpath, features, environment.gradleScripts, environment.javaSources, environment.compilerPlugins, environment.moduleClasspath, environment.platform, environment.optIns, environment.scripts, environment.arguments)
+    }
+
     /** How long the environment is kept once no Kotlin file is open, in seconds. */
     const val RELEASE_SECONDS = 60L
+
+    /** How long what was made ready for a project as it opened ([ready]) is kept while no Kotlin file opens, in seconds. */
+    private const val READY_SECONDS = 600L
 
     private val executor = Executors.newSingleThreadScheduledExecutor(analysisThreads)
     private val dispatcher = executor.asCoroutineDispatcher()
@@ -173,15 +305,16 @@ object KotlinColouring {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Environment, KotlinAnalysis>): Boolean {
             if (size <= MOST_ENVIRONMENTS) return false
             val freed = eldest.value
-            stamps.remove(eldest.key)
             kept.values.removeIf { it.analysis === freed }
+            latest.values.removeIf { it === freed }
             KotlinOccurrences.forget()
-                freed.close()
+            freed.close()
+            onReleased()
             return true
         }
     }
 
-    /** How many compiler environments are kept at once: each holds its libraries' sessions, tens of megabytes. */
+    /** How many compiler environments are kept at once, where memory is not short ([freeOthers]): each holds its libraries' sessions, up to 160 MB. */
     private const val MOST_ENVIRONMENTS = 4
 
     /**
@@ -193,23 +326,13 @@ object KotlinColouring {
     private var release: ScheduledFuture<*>? = null
 
     // The module's files read from disk, by path, with when they were read, so unchanged files are not read again.
-    // Read off the analysis thread too, by the stored marks' look-up ([storedMarks]).
+    // Read off the analysis thread too, as what is kept of a file is looked up ([prepare]).
     private val read = java.util.concurrent.ConcurrentHashMap<Path, Pair<Long, String>>()
 
-    /** A file's kept marks ([StoredMarks]) looked up as it is made ready ([prepare]), for [text] as its file held it. */
-    private class Early(val text: String, val sourceDirectory: Path?, val lines: List<IntArray?>?)
-
-    // The file made ready last and its kept marks' look-up, taken by the first editor to follow it with nothing else open.
+    // The file made ready last ([prepare]) and what is kept of it ([StoredMarks]) for the text it held, taken by the
+    // first editor to follow it.
     @Volatile
-    private var early: Pair<Path, java.util.concurrent.CompletableFuture<Early?>>? = null
-
-    // The stamps of what each analysis in [analyses] read its libraries and Java from as it was made ([StoredMarks.stamps]).
-    // On the analysis thread.
-    private val stamps = HashMap<Environment, ByteArray>()
-
-    // The key each file's marks were last kept under ([StoredMarks]), so marks kept already are not written again.
-    // On the analysis thread.
-    private val keptKeys = HashMap<Path, ByteArray>()
+    private var early: Pair<Path, java.util.concurrent.CompletableFuture<Pair<String, KotlinStored?>?>>? = null
 
     /** Each followed document's last analysis: the text it read, the analysis, and the path of each other source's tree. */
     private class Kept(val text: String, val resolved: KotlinAnalysis.Resolved, val paths: Map<org.jetbrains.kotlin.psi.KtFile, Path>, val analysis: KotlinAnalysis)
@@ -228,6 +351,12 @@ object KotlinColouring {
         val lines: List<IntArray?>, val problems: List<Problem>, val hints: List<KotlinParameterHints.Hint> = emptyList(),
         /** What was read of the file's build as it was analysed ([ditto.ide.gradle.GradleBuilds.readOf]). */
         val read: Pair<ditto.ide.gradle.GradleModel?, String?>? = null,
+        /** The arguments the host gave for it ([hostArguments]). */
+        val hostArguments: List<String> = emptyList(),
+        /** Which change of the sources given from memory it was analysed with ([givenTo]). */
+        val given: Long = 0,
+        /** How many compiler plugins were left out as it was analysed ([CompilerPlugins.leftOutCount]). */
+        val pluginsLeftOut: Int = 0,
     )
 
     /**
@@ -262,13 +391,53 @@ object KotlinColouring {
     /** How many colourings wait for the analysis' thread: usages being counted stop for them. */
     private val colouringWaits = java.util.concurrent.atomic.AtomicInteger()
 
+    /**
+     * How many other questions of someone at the keyboard wait for it (completion, a name's documentation): usages being
+     * counted stop for them too, and go on after.
+     */
+    private val questions = java.util.concurrent.atomic.AtomicInteger()
+
+    /** [answer] on the analysis' thread, before the usages being counted there. */
+    private suspend fun <T> ahead(answer: suspend kotlinx.coroutines.CoroutineScope.() -> T): T {
+        waitsIn(questions)
+        return withContext(dispatcher) { answer() }
+    }
+
+    /**
+     * Counts what is given to the analysis' thread next as waiting in [waits] until its turn there, when [turn] is run. The
+     * thread's own queue says when that is: a caller cancelled with its window is never resumed, and could not.
+     */
+    private fun waitsIn(waits: java.util.concurrent.atomic.AtomicInteger, turn: () -> Unit = {}) {
+        waits.incrementAndGet()
+        executor.execute { waits.decrementAndGet(); turn() }
+    }
+
+    /** How many colourings wait or are at work: Gradle's run for a build waits for them ([ditto.ide.gradle.GradleBuilds.analysing]). */
+    private val colourings = java.util.concurrent.atomic.AtomicInteger()
+
+    init {
+        ditto.ide.gradle.GradleBuilds.analysing = { colourings.get() > 0 }
+        ditto.ide.HeapRest.start()
+        ditto.ide.GivenSources.listen { ditto.ide.gradle.GradleBuilds.changed() }
+    }
+
+    /** The file whose colouring waited last. */
+    @Volatile
+    private var waiting: Path? = null
+
     /** How long the last analysis took, in milliseconds, for measures. */
     @Volatile
     var lastMillis = 0L
         private set
 
-    /** Each document followed ([KotlinAnalyses]): its file, and what was read of its build as its last analysis was made. */
-    private class Followed(val file: Path, @Volatile var read: java.util.Optional<Pair<ditto.ide.gradle.GradleModel?, String?>>? = null)
+    /** Each document followed ([KotlinAnalyses]): its file, and what was read of its build and the host's arguments as its last analysis was made. */
+    private class Followed(
+        val file: Path, @Volatile var read: java.util.Optional<Pair<ditto.ide.gradle.GradleModel?, String?>>? = null,
+        @Volatile var hostArguments: List<String> = emptyList(),
+        @Volatile var given: Long = 0,
+        /** How many compiler plugins were left out ([CompilerPlugins.leftOutCount]). */
+        @Volatile var pluginsLeftOut: Int = 0,
+    )
 
     // The documents followed, by their id; the environments are freed [RELEASE_SECONDS] after the last is forgotten.
     private val documents = java.util.concurrent.ConcurrentHashMap<Long, Followed>()
@@ -282,19 +451,17 @@ object KotlinColouring {
         val target = file.toAbsolutePath().normalize()
         if (documents.putIfAbsent(document, Followed(target)) == null) executor.execute { release?.cancel(false) }
         // Usages being counted give way to it ([usageCounts]).
-        colouringWaits.incrementAndGet()
-        var started = false
-        val colouring = try {
-            withContext(dispatcher) {
-                started = true
-                colouringWaits.decrementAndGet()
-                colour(document, file, text, sourceDirectory, open, stop = { !isActive })
-            }
-        } finally {
-            // Cancelled before it ran, it waits no longer.
-            if (!started) colouringWaits.decrementAndGet()
+        waiting = target
+        colourings.incrementAndGet()
+        // Queued behind it at its turn, this is run once it is done, or was cancelled before it began.
+        waitsIn(colouringWaits) { executor.execute { colourings.decrementAndGet() } }
+        val colouring = withContext(dispatcher) { colour(document, file, text, sourceDirectory, open, stop = { !isActive }) }
+        documents[document]?.let {
+            it.hostArguments = colouring.hostArguments
+            it.given = colouring.given
+            it.pluginsLeftOut = colouring.pluginsLeftOut
+            it.read = java.util.Optional.ofNullable(colouring.read)
         }
-        documents[document]?.read = java.util.Optional.ofNullable(colouring.read)
         return KotlinAnalysed(
             KotlinLines(colouring.lines),
             colouring.problems.map { KotlinProblem(it.start, it.end, it.error, it.message, it.key) },
@@ -303,23 +470,31 @@ object KotlinColouring {
     }
 
     /**
-     * The marks kept ([StoredMarks]) of [file] as [text], with these inputs, where they are: those [prepare] looked up
-     * as the program opened with the file, else read now, off the analysis' thread.
+     * What is kept ([StoredMarks]) of [file] as [text], where it is: what [prepare] looked up as the program opened with
+     * the file, else read now, off the analysis' thread.
      */
-    suspend fun storedLines(file: Path, text: String, sourceDirectory: Path?, open: Map<Path, String>): List<IntArray?>? {
+    suspend fun stored(file: Path, text: String): KotlinStored? {
         val target = file.toAbsolutePath().normalize()
-        val prepared = early?.takeIf { (path, _) -> path == target && open.keys.all { it.toAbsolutePath().normalize() == target } }?.second
+        val prepared = early?.takeIf { (path, _) -> path == target }?.second
         if (prepared != null) early = null
-        val looked = prepared?.await()?.takeIf { it.text == text && it.sourceDirectory == sourceDirectory }
-        return looked?.lines ?: withContext(kotlinx.coroutines.Dispatchers.IO) { storedMarks(file, text, sourceDirectory, open) }
+        prepared?.await()?.let { (held, stored) -> if (held == text) return stored }
+        return withContext(kotlinx.coroutines.Dispatchers.IO) { storedNow(target, text) }
     }
 
-    /** Whether what is read of document [document]'s build now differs from what its last analysis was made with. */
+    /** Whether what is read of document [document]'s build now, the host's arguments for it or the sources a program gives it differ from what its last analysis was made with. */
     suspend fun buildChanged(document: Long): Boolean {
         val followed = documents[document] ?: return true
-        val read = withContext(kotlinx.coroutines.Dispatchers.IO) { ditto.ide.gradle.GradleBuilds.readOf(followed.file) }
-        return followed.read != java.util.Optional.ofNullable(read)
+        return withContext(kotlinx.coroutines.Dispatchers.IO) {
+            followed.read != java.util.Optional.ofNullable(ditto.ide.gradle.GradleBuilds.readOf(followed.file)) || followed.hostArguments != hostArgumentsOf(followed.file) || followed.given != givenTo(followed.file) ||
+                followed.pluginsLeftOut != CompilerPlugins.leftOutCount
+        }
     }
+
+    /**
+     * The number of the last change of the sources a program gives from memory ([ditto.ide.GivenSources]), for a file that
+     * can be analysed with them: one of a dialect of declarations ([KotlinDialect.loneModule]); 0 for any other.
+     */
+    private fun givenTo(file: Path): Long = if (KotlinDialects.isDeclarations(file.fileName.toString())) ditto.ide.GivenSources.changes else 0
 
     /** Returns once any build was read anew after [revision]: the revision read then. */
     suspend fun buildRead(revision: Long): Long = ditto.ide.gradle.GradleBuilds.revisions.first { it > revision }
@@ -342,21 +517,29 @@ object KotlinColouring {
      * goes beyond Kotlin (a binding to code in another language), where it says. Null where it refers to nothing found.
      */
     suspend fun definition(document: Long, file: Path, text: String, offset: Int, sourceDirectory: Path?, open: Map<Path, String>): Location? =
-        withContext(dispatcher) {
+        ahead {
             val current = kept[document]?.takeIf { it.text == text } ?: run {
                 colour(document, file, text, sourceDirectory, open)
                 kept[document]
-            } ?: return@withContext null
-            definitionIn(current, file, offset, fetch = true)
+            } ?: return@ahead null
+            atName(text, offset) { definitionIn(current, file, it, fetch = true) }
         }
+
+    /** What [find] finds at [offset], or where that is nothing and a name ends there, on that name: the caret just after a name is on it. */
+    private inline fun <T : Any> atName(text: String, offset: Int, find: (Int) -> T?): T? = find(offset) ?: endedName(text, offset)?.let { find(it) }
+
+    /** Within the name that ends at [offset], where one does. */
+    private fun endedName(text: String, offset: Int): Int? = (offset - 1).takeIf {
+        it in text.indices && Character.isJavaIdentifierPart(text[it]) && (offset == text.length || !Character.isJavaIdentifierPart(text[offset]))
+    }
 
     /**
      * Whether the name at [offset] of document [document]'s text, [text], has a definition to go to, from the last analysis of that
      * text alone (none is made for it): false where that analysis was of other text. For the link Ctrl shows.
      */
-    suspend fun hasDefinition(document: Long, file: Path, text: String, offset: Int): Boolean = withContext(dispatcher) {
-        val current = kept[document]?.takeIf { it.text == text } ?: return@withContext false
-        runCatching { definitionIn(current, file, offset, fetch = false) }.getOrNull() != null
+    suspend fun hasDefinition(document: Long, file: Path, text: String, offset: Int): Boolean = ahead {
+        val current = kept[document]?.takeIf { it.text == text } ?: return@ahead false
+        runCatching { atName(text, offset) { definitionIn(current, file, it, fetch = false) } }.getOrNull() != null
     }
 
     private fun definitionIn(current: Kept, file: Path, offset: Int, fetch: Boolean): Location? {
@@ -378,35 +561,47 @@ object KotlinColouring {
     }
 
     /**
-     * The documentation of what the name at [offset] of document [document]'s text, [text], stands for, from the last analysis of
-     * that text ([KotlinDocumentation]); null where that analysis was of other text, or the name has no declaration
-     * in the module's sources or a carried library's.
+     * What is from [start] to [end] of document [document]'s text, [text] ([KotlinInspection]). Resting on it, only a name,
+     * and from the last analysis of that text alone; [asked] for, an expression too, the text analysed first where the last
+     * analysis was of other text.
      */
-    suspend fun documentation(document: Long, text: String, offset: Int): String? = withContext(dispatcher) {
-        val current = kept[document]?.takeIf { it.text == text } ?: return@withContext null
-        val symbol = KotlinColours.symbolAt(current.resolved, offset) ?: return@withContext null
-        val own = (symbol.source as? org.jetbrains.kotlin.KtPsiSourceElement)?.psi as? org.jetbrains.kotlin.psi.KtDeclaration
-        // A module source's tree is named as its file is.
-        val (name, declaration) = if (own != null) own.containingFile.name to own else {
-            val (path, found) = libraryDeclaration(current, symbol, fetch = false) ?: return@withContext null
-            path.fileName.toString() to found
+    suspend fun inspect(document: Long, file: Path, text: String, start: Int, end: Int, asked: Boolean, sourceDirectory: Path?, open: Map<Path, String>): ditto.ide.Inspection? =
+        ahead {
+            val current = kept[document]?.takeIf { it.text == text } ?: if (asked) {
+                colour(document, file, text, sourceDirectory, open)
+                kept[document]
+            } else null
+            if (current == null) return@ahead null
+            val classpath = sourceSetOf(file.toAbsolutePath().normalize())?.classpath as? ditto.ide.gradle.LaterClasspath
+            val inspection = KotlinInspection(current.resolved, { symbol ->
+                libraryDeclaration(current, symbol, fetch = false)?.let { (path, found) -> path.fileName.toString() to found }
+            }) { classpath?.otherVersion(it) }
+            if (asked) inspection.of(start, end) else inspection.ofName(start)
         }
-        KotlinDocumentation.of(declaration, symbol, name, (declaration.containingFile as? org.jetbrains.kotlin.psi.KtFile)?.packageFqName?.asString().orEmpty())
-    }
 
     /**
      * The completion offers for the word typed before [offset] of [text] ([prefix], from [wordStart]): the text is
      * analysed with [KotlinCompletions.PLACEHOLDER] in the word's place, as IntelliJ completes.
      */
     suspend fun complete(file: Path, text: String, wordStart: Int, offset: Int, sourceDirectory: Path?, open: Map<Path, String>): List<KotlinOffer> =
-        withContext(dispatcher) {
+        ahead {
             val placed = text.substring(0, wordStart) + KotlinCompletions.PLACEHOLDER + text.substring(offset)
             val target = file.toAbsolutePath().normalize()
             val sources = moduleSources(target, sourceDirectory, open).first
             // Resolved only: what is offered comes from the resolution, and no diagnostic of the placeholder's text shows.
-            val resolved = analysisFor(target, sources).analyse(KotlinAnalysis.Source(target.fileName.toString(), placed), sources, checks = false)
-                ?: return@withContext emptyList()
-            KotlinCompletions.at(resolved, wordStart, text.substring(wordStart, offset))
+            val analysis = analysisFor(target, sources)
+            fun resolve(text: String, at: Int) = analysis.analyse(KotlinAnalysis.Source(target.fileName.toString(), text), sources, checks = false, passing = true, at = at)
+            val resolved = resolve(placed, wordStart) ?: return@ahead emptyList()
+            val prefix = text.substring(wordStart, offset)
+            val missing = KotlinCompletions.missing(resolved, wordStart)
+            if (missing.isEmpty()) return@ahead KotlinCompletions.at(resolved, wordStart, prefix)
+            // A name before the dot is not imported: what it has is found in the text with its import.
+            KotlinCompletions.merged(prefix, missing.mapNotNull { name ->
+                val imports = KotlinIntentions.importEdits(resolved.file, listOf(name))
+                val at = wordStart + imports.sumOf { it.text.length }
+                resolve(imports.asReversed().fold(placed) { with, edit -> with.replaceRange(edit.start, edit.end, edit.text) }, at)
+                    ?.let { KotlinCompletions.at(it, at, prefix, name, resolved.file) }
+            })
         }
 
     /**
@@ -414,7 +609,7 @@ object KotlinColouring {
      * that analysis was not of this text, or the caret is on no such name.
      */
     suspend fun occurrences(document: Long, text: String, offset: Int): List<KotlinOccurrence>? =
-        withContext(dispatcher) { kept[document]?.takeIf { it.text == text }?.let { KotlinOccurrences.at(it.resolved, offset) } }
+        ahead { kept[document]?.takeIf { it.text == text }?.let { KotlinOccurrences.at(it.resolved, offset) } }
 
     /**
      * The Alt+Enter actions for the caret at [offset] of document [document]'s text, [text], from the last analysis; where that was
@@ -423,7 +618,7 @@ object KotlinColouring {
      */
     suspend fun intentions(
         document: Long, text: String, offset: Int, file: Path? = null, sourceDirectory: Path? = null, open: Map<Path, String> = emptyMap(),
-    ): List<KotlinIntentions.Action>? = withContext(dispatcher) {
+    ): List<KotlinIntentions.Action>? = ahead {
         val current = kept[document]?.takeIf { it.text == text } ?: if (file != null) {
             colour(document, file, text, sourceDirectory, open)
             kept[document]
@@ -432,7 +627,7 @@ object KotlinColouring {
     }
 
     /** [action]'s edits, worked out on the analysis' thread, as its tree is read there. */
-    suspend fun change(action: KotlinIntentions.Action): KotlinChange = withContext(dispatcher) { action.change() }
+    suspend fun change(action: KotlinIntentions.Action): KotlinChange = ahead { action.change() }
 
     /** What making a component came to: the [written] edits to make, or [why] it cannot be made of that. */
     class Extracted(val written: InterfaceEdits.Written?, val why: String?)
@@ -444,15 +639,15 @@ object KotlinColouring {
      * as when the call reads what only its surroundings can, nothing is to be written and the error says why.
      */
     suspend fun extractComponent(file: Path, text: String, start: Int, length: Int, name: String, sourceDirectory: Path?, open: Map<Path, String>): Extracted =
-        withContext(dispatcher) {
+        ahead {
             val target = file.toAbsolutePath().normalize()
             val (others, _) = moduleSources(target, sourceDirectory, open)
             val analysis = analysisFor(target, others)
             val source = target.fileName.toString()
-            val before = analysis.analyse(KotlinAnalysis.Source(source, text), others, checkDialects = false) ?: return@withContext Extracted(null, "the code could not be read")
-            val written = InterfaceExtract.extract(before, start, length, name) ?: return@withContext Extracted(null, "no call is written there")
+            val before = analysis.analyse(KotlinAnalysis.Source(source, text), others, checkDialects = false) ?: return@ahead Extracted(null, "the code could not be read")
+            val written = InterfaceExtract.extract(before, start, length, name) ?: return@ahead Extracted(null, "no call is written there")
             val after = analysis.analyse(KotlinAnalysis.Source(source, KotlinChanges.apply(text, written.change)), others, checkDialects = false)
-                ?: return@withContext Extracted(null, "the code it makes could not be read")
+                ?: return@ahead Extracted(null, "the code it makes could not be read")
             InterfaceExtract.broken(before, after)?.let { Extracted(null, it) } ?: Extracted(written, null)
         }
 
@@ -462,11 +657,11 @@ object KotlinColouring {
      * sources as [extractComponent] is. Only ranges and text come back: the analysis stays on its thread.
      */
     suspend fun introduceCandidates(file: Path, text: String, start: Int, end: Int, sourceDirectory: Path?, open: Map<Path, String>): KotlinIntroduceCandidates =
-        withContext(dispatcher) {
+        ahead {
             val target = file.toAbsolutePath().normalize()
             val (others, _) = moduleSources(target, sourceDirectory, open)
             val resolved = analysisFor(target, others).analyse(KotlinAnalysis.Source(target.fileName.toString(), text), others, checkDialects = false)
-                ?: return@withContext KotlinIntroduceCandidates(emptyList(), "the code could not be read")
+                ?: return@ahead KotlinIntroduceCandidates(emptyList(), "the code could not be read")
             val ranges = if (start == end) KotlinExtractFunction.atCaret(resolved, start) else listOf(start until end)
             var why: String? = if (ranges.isEmpty()) KotlinIntroduceVariable.NO_EXPRESSION else null
             val candidates = ranges.mapNotNull { range ->
@@ -487,7 +682,7 @@ object KotlinColouring {
      */
     suspend fun introduceVariable(
         file: Path, text: String, range: IntRange, scope: Int, options: KotlinIntroduceOptions, sourceDirectory: Path?, open: Map<Path, String>,
-    ): KotlinIntroducedVariable = withContext(dispatcher) {
+    ): KotlinIntroducedVariable = ahead {
         when (val made = made(file, text, range, scope, options, null, sourceDirectory, open, check = true)) {
             is Made.Not -> KotlinIntroducedVariable(null, made.why)
             is Made.Done -> KotlinIntroducedVariable(made.introduced, null, placeIn(made.text, made.introduced.caret))
@@ -502,15 +697,15 @@ object KotlinColouring {
     suspend fun introducedTypeWriting(
         file: Path, text: String, range: IntRange, scope: Int, options: KotlinIntroduceOptions, introduced: KotlinIntroduced,
         sourceDirectory: Path?, open: Map<Path, String>,
-    ): KotlinTypeWriting? = withContext(dispatcher) {
-        if (introduced.names.size != 1 || introduced.declared.isEmpty()) return@withContext null
+    ): KotlinTypeWriting? = ahead {
+        if (introduced.names.size != 1 || introduced.declared.isEmpty()) return@ahead null
         val name = introduced.names.single()
         val madeText = KotlinChanges.apply(text, introduced.change)
         val flipped = KotlinIntroduceOptions(options.all, options.isVar, !options.explicitType, options.destructure)
-        val other = made(file, text, range, scope, flipped, name, sourceDirectory, open, check = false) as? Made.Done ?: return@withContext null
+        val other = made(file, text, range, scope, flipped, name, sourceDirectory, open, check = false) as? Made.Done ?: return@ahead null
         val without = if (options.explicitType) other else Made.Done(introduced, madeText)
         // Where the type must be written, it is in both.
-        if (without.text.startsWith(":", without.introduced.declared.last + 1)) return@withContext null
+        if (without.text.startsWith(":", without.introduced.declared.last + 1)) return@ahead null
         fun firstUse(made: KotlinIntroduced) = made.uses.minOfOrNull { it.first } ?: Int.MAX_VALUE
         fun shifts(from: String, fromMade: KotlinIntroduced, to: String, toMade: KotlinIntroduced): Pair<KotlinShift?, KotlinShift?>? {
             val before = difference(from, 0, fromMade.declared.first, to, 0, toMade.declared.first, 0)
@@ -520,9 +715,9 @@ object KotlinColouring {
             if (after != null && nameEnd + after.end > firstUse(fromMade)) return null
             return before to after
         }
-        val there = shifts(madeText, introduced, other.text, other.introduced) ?: return@withContext null
-        val back = shifts(other.text, other.introduced, madeText, introduced) ?: return@withContext null
-        if (there.first == null && there.second == null) return@withContext null
+        val there = shifts(madeText, introduced, other.text, other.introduced) ?: return@ahead null
+        val back = shifts(other.text, other.introduced, madeText, introduced) ?: return@ahead null
+        if (there.first == null && there.second == null) return@ahead null
         KotlinTypeWriting(options.explicitType, there.first, there.second, KotlinTypeWriting(!options.explicitType, back.first, back.second, null))
     }
 
@@ -576,11 +771,11 @@ object KotlinColouring {
      * or, where they are one, what the caret there offers ([KotlinExtractFunction.atCaret]); analysed as [introduceCandidates] is.
      */
     suspend fun extractCandidates(file: Path, text: String, start: Int, end: Int, sourceDirectory: Path?, open: Map<Path, String>): KotlinExtractCandidates =
-        withContext(dispatcher) {
+        ahead {
             val target = file.toAbsolutePath().normalize()
             val (others, _) = moduleSources(target, sourceDirectory, open)
             val resolved = analysisFor(target, others).analyse(KotlinAnalysis.Source(target.fileName.toString(), text), others, checkDialects = false)
-                ?: return@withContext KotlinExtractCandidates(emptyList(), "the code could not be read")
+                ?: return@ahead KotlinExtractCandidates(emptyList(), "the code could not be read")
             val ranges = if (start == end) KotlinExtractFunction.atCaret(resolved, start) else listOf(start until end)
             var why: String? = if (ranges.isEmpty()) KotlinExtractFunction.NO_EXPRESSION else null
             val candidates = ranges.mapNotNull { range ->
@@ -597,75 +792,160 @@ object KotlinColouring {
      * conflicts, as IntelliJ's are, which the person may extract anyway.
      */
     suspend fun extractFunction(file: Path, text: String, range: IntRange, target: Int, sourceDirectory: Path?, open: Map<Path, String>): KotlinExtractedFunction =
-        withContext(dispatcher) {
+        ahead {
             val path = file.toAbsolutePath().normalize()
             val (others, _) = moduleSources(path, sourceDirectory, open)
             val analysis = analysisFor(path, others)
             val source = path.fileName.toString()
             fun analyse(t: String) = analysis.analyse(KotlinAnalysis.Source(source, t), others, checkDialects = false)
-            val before = analyse(text) ?: return@withContext KotlinExtractedFunction(null, "the code could not be read")
+            val before = analyse(text) ?: return@ahead KotlinExtractedFunction(null, "the code could not be read")
             val found = KotlinExtractFunction.find(before, range.first, range.last + 1, target = target)
-            val selection = found.selection ?: return@withContext KotlinExtractedFunction(null, found.why)
+            val selection = found.selection ?: return@ahead KotlinExtractedFunction(null, found.why)
             val result = KotlinExtractFunction.extract(before, selection, ::analyse)
-            val extracted = result.extracted ?: return@withContext KotlinExtractedFunction(null, result.why.joinToString("; ").ifEmpty { "it could not be worked out".loc })
-            val after = result.made ?: return@withContext KotlinExtractedFunction(null, "the code it makes could not be read")
+            val extracted = result.extracted ?: return@ahead KotlinExtractedFunction(null, result.why.joinToString("; ").ifEmpty { "it could not be worked out".loc })
+            val after = result.made ?: return@ahead KotlinExtractedFunction(null, "the code it makes could not be read")
             KotlinExtractedFunction(extracted, null, extracted.conflicts + listOfNotNull(InterfaceExtract.broken(before, after)?.takeIf { extracted.conflicts.isEmpty() }?.let { "The code made has an error: $it" }))
         }
 
     suspend fun inlineOffer(file: Path, text: String, offset: Int, sourceDirectory: Path?, open: Map<Path, String>): KotlinInlineOffer? =
-        withContext(dispatcher) {
+        ahead {
             val sources = InlineModule(file, text, sourceDirectory, open)
-            val module = sources.analysed
-            val found = KotlinInline.find(module, 0, offset, sources.analysis::librarySource)
-            val target = found.target ?: return@withContext found.why?.let { KotlinInlineOffer("Inline".loc, emptyList(), emptyList(), it) }
-            val offer = KotlinInline.offer(module, target)
-            val here = offer.uses.filter { it.first == 0 }.map { it.second }
-            val declared = offer.declared?.takeIf { it.first == 0 }?.second
-            val asked = here.filter { use -> offset in use.first..use.last + 1 }.ifEmpty { here.take(1) }
-            val marks = if (offer.choices.isEmpty()) listOf(here + listOfNotNull(declared))
-            else offer.choices.map { (_, options) -> if (options.only) asked else here + listOfNotNull(declared.takeIf { !options.keep }) }
-            KotlinInlineOffer(target.title, offer.choices.map { it.first }, marks, null)
+            try {
+                val (module, found) = sources.find(offset)
+                val target = found.target ?: return@ahead found.why?.let { KotlinInlineOffer("Inline".loc, emptyList(), emptyList(), it) }
+                val offer = KotlinInline.offer(module, target)
+                val here = offer.uses.filter { it.first == sources.current }.map { it.second }
+                val declared = offer.declared?.takeIf { it.first == sources.current }?.second
+                val asked = here.filter { use -> offset in use.first..use.last + 1 }.ifEmpty { here.take(1) }
+                val marks = if (offer.choices.isEmpty()) listOf(here + listOfNotNull(declared))
+                else offer.choices.map { (_, options) -> if (options.only) asked else here + listOfNotNull(declared.takeIf { !options.keep }) }
+                KotlinInlineOffer(target.title, offer.choices.map { it.first }, marks, null)
+            } finally {
+                sources.release()
+            }
         }
 
     suspend fun inline(file: Path, text: String, offset: Int, choice: Int, sourceDirectory: Path?, open: Map<Path, String>): KotlinInlined =
-        withContext(dispatcher) {
+        ahead {
             val sources = InlineModule(file, text, sourceDirectory, open)
-            val module = sources.analysed
-            val found = KotlinInline.find(module, 0, offset, sources.analysis::librarySource)
-            val target = found.target ?: return@withContext KotlinInlined("Inline".loc, emptyMap(), found.why ?: "nothing here can be inlined".loc)
-            val options = KotlinInline.offer(module, target).choices.getOrNull(choice)?.second ?: KotlinInline.Options()
-            val result = KotlinInline.inline(module, target, options, sources::analyse)
-            val changes = result.changes ?: return@withContext KotlinInlined(target.title, emptyMap(), result.why ?: "it could not be worked out".loc)
-            val files = LinkedHashMap<String, Pair<String, List<KotlinEdit>>>()
-            for ((i, change) in changes.withIndex()) if (change != null) files[sources.paths[i].toString()] = sources.texts[i] to change.edits
-            // Each file changed checked, before and after, as it is checked open.
-            val made = result.texts ?: sources.texts
-            val conflict = changes.indices.firstNotNullOfOrNull { i ->
-                if (changes[i] == null) return@firstNotNullOfOrNull null
-                val before = sources.checked(i, sources.texts) ?: return@firstNotNullOfOrNull null
-                val after = sources.checked(i, made) ?: return@firstNotNullOfOrNull "the code made could not be read"
-                InterfaceExtract.broken(before, after)
+            try {
+                val (module, found) = sources.find(offset)
+                val target = found.target ?: return@ahead KotlinInlined("Inline".loc, emptyMap(), found.why ?: "nothing here can be inlined".loc)
+                val options = KotlinInline.offer(module, target).choices.getOrNull(choice)?.second ?: KotlinInline.Options()
+                val result = KotlinInline.inline(module, target, options, sources::analyse)
+                val changes = result.changes ?: return@ahead KotlinInlined(target.title, emptyMap(), result.why ?: "it could not be worked out".loc)
+                val files = LinkedHashMap<String, Pair<String, List<KotlinEdit>>>()
+                for ((i, change) in changes.withIndex()) if (change != null) files[sources.paths[i].toString()] = sources.texts[i] to change.edits
+                // Each file changed checked, before and after, as it is checked open.
+                val made = result.texts ?: sources.texts
+                val conflict = changes.indices.firstNotNullOfOrNull { i ->
+                    if (changes[i] == null) return@firstNotNullOfOrNull null
+                    val before = sources.checked(i, sources.texts) ?: return@firstNotNullOfOrNull null
+                    val after = sources.checked(i, made) ?: return@firstNotNullOfOrNull "the code made could not be read"
+                    InterfaceExtract.broken(before, after)
+                }
+                KotlinInlined(target.title, files, null, conflict?.let { "The code made has an error: $it" })
+            } finally {
+                sources.release()
             }
-            KotlinInlined(target.title, files, null, conflict?.let { "The code made has an error: $it" })
         }
 
-    /** The module [file] is in, [file] holding [text] first: its files' [paths] and [texts], [analysed] together. */
-    private class InlineModule(file: Path, text: String, sourceDirectory: Path?, open: Map<Path, String>) {
+    /**
+     * The module [file] is in, [file] holding [text] first, with those it is compiled with and uses, and (once the
+     * declaration is found) the dependent source sets that may use it: its files' [paths] and [texts]. Only the files
+     * that may use what is inlined ([find]) are resolved in full, as the rest of a project's code takes more memory
+     * than there is.
+     */
+    private class InlineModule(file: Path, text: String, private val sourceDirectory: Path?, private val open: Map<Path, String>) {
         private val target = file.toAbsolutePath().normalize()
+        private val openWithTarget = open + (target to text)
         private val others = moduleSources(target, sourceDirectory, open)
-        val analysis = analysisFor(target, others.first)
-        private val names = listOf(target.fileName.toString()) + others.first.map { it.name }
-        val paths = listOf(target) + others.second
-        val texts = listOf(text) + others.first.map { it.text }
+        private var sources = listOf(KotlinAnalysis.Source(target.fileName.toString(), text)) + others.first
+        private var analysis = analysisFor(target, others.first)
+        var paths = listOf(target) + others.second
+            private set
+        var texts = sources.map { it.text }
+            private set
+        /** Index of [file] in [paths] and [texts]. */
+        var current = 0
+            private set
+
+        /** The files whose bodies are resolved. */
+        private var using = setOf(0)
+
+        private fun holding(texts: List<String>) = sources.indices.map { KotlinAnalysis.Source(sources[it].name, texts[it], sources[it].module) }
 
         /** The module with its files holding [texts]. */
-        fun analyse(texts: List<String>): List<KotlinAnalysis.Resolved> = analysis.analyseModule(texts.indices.map { KotlinAnalysis.Source(names[it], texts[it]) })
+        fun analyse(texts: List<String>): List<KotlinAnalysis.Resolved> = analysis.analyseModule(holding(texts), bodies = using::contains)
 
-        val analysed = analyse(texts)
+        /** Frees any dependent modules built to inline across source sets. */
+        fun release() = analysis.releaseDependents()
+
+        /** What there is to inline at [offset] of the file, and the module with each file that may use it resolved. */
+        fun find(offset: Int): Pair<List<KotlinAnalysis.Resolved>, KotlinInline.Found> {
+            fun found() = analyse(texts).let { it to KotlinInline.find(it, current, offset, analysis::librarySource) }
+            using = setOf(0)
+            val first = found()
+            val chosen = first.second.target ?: return first
+            if (expandDependents(chosen)) return found()
+            using = usersOf(chosen)
+            return if (using.size == 1) first else found()
+        }
+
+        /**
+         * Where [chosen] is a non-private, non-local declaration of a Gradle source set whose dependent source sets
+         * (tests, other projects) may mention it, rebuilds the module list around the declaring file with those
+         * dependents included so every caller across the build is updated together.
+         */
+        private fun expandDependents(chosen: KotlinInline.Target): Boolean {
+            if (chosen.library != null) return false
+            val declaration = chosen.declaration as? KtNamedDeclaration ?: return false
+            if (declaration.name == null || KtPsiUtil.isLocal(declaration) || KotlinUsages.isWithin(declaration, KtTokens.PRIVATE_KEYWORD)) return false
+            val declPath = paths[chosen.file]
+            if (sourceSetOf(declPath) == null) return false
+            val mentions = KotlinUsages.mentionsOf(declaration)
+            val (expandedOthers, expandedPaths) = moduleSources(declPath, sourceDirectory, openWithTarget, withKotlin = true, usedIn = mentions::mayBeIn)
+            if (expandedOthers.none { it.module?.use == KotlinAnalysis.Module.Use.DEPENDENT }) return false
+            val allPaths = listOf(declPath) + expandedPaths
+            val newCurrent = allPaths.indexOf(target)
+            if (newCurrent < 0) return false
+            val allSources = listOf(KotlinAnalysis.Source(declPath.fileName.toString(), texts[chosen.file])) + expandedOthers
+            sources = allSources
+            paths = allPaths
+            texts = allSources.map { it.text }
+            current = newCurrent
+            analysis = analysisFor(declPath, expandedOthers)
+            using = setOf(0, current) + sources.indices.filter { i ->
+                val use = sources[i].module?.use
+                (use == null || use == KotlinAnalysis.Module.Use.DEPENDENT) && mentions.mayBeIn(sources[i].name, sources[i].text, internals = true, unimported = false)
+            }
+            return true
+        }
+
+        /** The files that may use [target], and its own. */
+        private fun usersOf(target: KotlinInline.Target): Set<Int> {
+            val library = target.library != null
+            val own = if (library) setOf(0) else setOf(0, target.file)
+            val declaration = target.declaration as? KtNamedDeclaration
+            // One declared in a body, or a private one, no other file sees.
+            if (declaration?.name == null || !library && (KtPsiUtil.isLocal(declaration) || KotlinUsages.isWithin(declaration, KtTokens.PRIVATE_KEYWORD))) return own
+            val mentions = KotlinUsages.mentionsOf(declaration)
+            val module = if (library) null else sources[target.file].module
+            return own + sources.indices.filter { i ->
+                val use = sources[i].module?.use
+                // The projects a module uses don't use it, and a library is inlined in the file's own module.
+                (module != null || use != KotlinAnalysis.Module.Use.DEPENDENCY) && mentions.mayBeIn(sources[i].name, sources[i].text, internals = true, unimported = library)
+            }
+        }
 
         /** The file [index] holding its text of [texts], checked as an editor checks it: its diagnostics found. */
-        fun checked(index: Int, texts: List<String>): KotlinAnalysis.Resolved? =
-            analysis.analyse(KotlinAnalysis.Source(names[index], texts[index]), texts.indices.filter { it != index }.map { KotlinAnalysis.Source(names[it], texts[it]) }, checkDialects = false)
+        fun checked(index: Int, texts: List<String>): KotlinAnalysis.Resolved? {
+            val all = holding(texts)
+            if (all[index].module == null) return analysis.analyse(all[index], all.filterIndexed { i, s -> i != index && s.module?.use != KotlinAnalysis.Module.Use.DEPENDENT }, checkDialects = false)
+            // Of another module, which sees what that is compiled with.
+            val there = moduleSources(paths[index], sourceDirectory, open + paths.zip(texts)).first
+            return analysisFor(libraries(paths[index], there)).analyse(KotlinAnalysis.Source(all[index].name, all[index].text), there, checkDialects = false)
+        }
     }
 
     private fun placeIn(text: String, offset: Int): ditto.ide.code.Place {
@@ -697,16 +977,16 @@ object KotlinColouring {
      * text they make has an error the text had not, nothing is to be written and the error says why.
      */
     suspend fun inlineComponent(file: Path, text: String, start: Int, length: Int, sourceDirectory: Path?, open: Map<Path, String>): Extracted =
-        withContext(dispatcher) {
+        ahead {
             val target = file.toAbsolutePath().normalize()
             val (others, _) = moduleSources(target, sourceDirectory, open)
             val analysis = analysisFor(target, others)
             val source = target.fileName.toString()
-            val before = analysis.analyse(KotlinAnalysis.Source(source, text), others, checkDialects = false) ?: return@withContext Extracted(null, "the code could not be read")
+            val before = analysis.analyse(KotlinAnalysis.Source(source, text), others, checkDialects = false) ?: return@ahead Extracted(null, "the code could not be read")
             val inlined = InterfaceInline.inline(before, start, length)
-            val written = inlined.written ?: return@withContext Extracted(null, inlined.why)
+            val written = inlined.written ?: return@ahead Extracted(null, inlined.why)
             val after = analysis.analyse(KotlinAnalysis.Source(source, KotlinChanges.apply(text, written.change)), others, checkDialects = false)
-                ?: return@withContext Extracted(null, "the code it makes could not be read")
+                ?: return@ahead Extracted(null, "the code it makes could not be read")
             InterfaceExtract.broken(before, after)?.let { Extracted(null, it) } ?: Extracted(written, null)
         }
 
@@ -725,10 +1005,10 @@ object KotlinColouring {
      * file analysed once with the module's sources as [extractComponent] does.
      */
     suspend fun interfaceCall(file: Path, text: String, start: Int, length: Int, sourceDirectory: Path?, open: Map<Path, String>): InterfaceCall? =
-        withContext(dispatcher) {
+        ahead {
             val target = file.toAbsolutePath().normalize()
             val (others, _) = moduleSources(target, sourceDirectory, open)
-            val resolved = analysisFor(target, others).analyse(KotlinAnalysis.Source(target.fileName.toString(), text), others, checkDialects = false) ?: return@withContext null
+            val resolved = analysisFor(target, others).analyse(KotlinAnalysis.Source(target.fileName.toString(), text), others, checkDialects = false) ?: return@ahead null
             InterfaceCall(InterfaceSignature.parameters(resolved, start, length), InterfaceSignature.reads(resolved, start, length), InterfaceSignature.links(resolved, start, length))
         }
 
@@ -744,38 +1024,183 @@ object KotlinColouring {
      * referred to), its declaration's own name among them; null where it stands for nothing the module declares.
      */
     suspend fun uses(file: Path, text: String, offset: Int, sourceDirectory: Path?, open: Map<Path, String>, exact: Boolean = false, conventions: Boolean = false): Uses? =
-        withContext(dispatcher) {
+        ahead {
             val target = file.toAbsolutePath().normalize()
             // A dialect file's uses include the Kotlin's, which builds against it.
-            val (others, paths) = moduleSources(target, sourceDirectory, open, withKotlin = true)
-            val analysis = analysisFor(target, others)
-            val module = analysis.analyseModule(listOf(KotlinAnalysis.Source(target.fileName.toString(), text)) + others)
+            val (seen, seenPaths) = moduleSources(target, sourceDirectory, open, withKotlin = true)
+            val analysis = analysisFor(target, seen)
+            // What the name stands for says which bodies may use it: those of the rest of the module are not resolved.
+            val here = analysis.analyseMentions(listOf(KotlinAnalysis.Source(target.fileName.toString(), text)) + seen, null, at = offset, within = { false }, next = { !exact })
+            val named = KotlinUsages.symbolsAt(here, 0, offset, ownOnly = true).ifEmpty {
+                return@ahead endedName(text, offset)?.let { uses(file, text, it, sourceDirectory, open, exact, conventions) }
+            }
+            // Another source set's declaration is used wherever that set's code can be: its uses are looked for from there.
+            val declaration = KotlinUsages.declarationOf(here.first()!!, named)
+            declaration?.takeIf { (other, _) -> other >= 0 }?.let { (other, at) ->
+                val path = seenPaths[other]
+                if (sourceSetOf(path)?.id != sourceSetOf(target)?.id) return@ahead uses(path, seen[other].text, at, sourceDirectory, open + (target to text), exact, conventions)
+            }
+            val mentions = KotlinUsages.mentionsOf(named, overrides = !exact)
+            val (others, paths) = moduleSources(target, sourceDirectory, open, withKotlin = true, usedIn = { name, code, internals -> mentions?.mayBeIn(name, code, internals) != false })
+            val sources = listOf(KotlinAnalysis.Source(target.fileName.toString(), text)) + others
+            // What its own source set declares, no project it uses can use; a declaration there it overrides, one can.
+            fun mayUse(source: Int) = !exact || declaration == null ||
+                sources[source].module?.use.let { it != KotlinAnalysis.Module.Use.DEPENDENCY && it != KotlinAnalysis.Module.Use.FRIEND }
+            val module = if (mentions == null) analysis.analyseModule(sources) else analysis.analyseMentions(sources, mentions, at = offset, within = ::mayUse)
+            analysis.releaseDependents()
             // Exactly what is declared there, as its usages are counted ([usageCounts]); else with its overrides, as renamed.
-            val targets = (if (exact) KotlinUsages.symbolsAt(module, 0, offset, ownOnly = true) else KotlinUsages.targets(module, 0, offset)).ifEmpty { return@withContext null }
+            val targets = (if (exact) KotlinUsages.symbolsAt(module, 0, offset, ownOnly = true) else KotlinUsages.targets(module, 0, offset)).ifEmpty { return@ahead null }
             val allPaths = listOf(target) + paths
             val found = KotlinUsages.usages(module, targets, conventions)
-            val byFile = found.groupBy({ allPaths[it.file] }, { it.start until it.end })
-            // The name, from a use by it: an operator's sign is not.
-            val named = found.filter { !it.convention }.ifEmpty { return@withContext null }
-            val at = named.firstOrNull { it.file == 0 && offset in it.start..it.end } ?: named.first()
-            val name = module[at.file].file.text.substring(at.start, at.end)
+            val byFile = HashMap(found.groupBy({ allPaths[it.file] }, { it.start until it.end }))
             val declared = HashMap<Path, MutableSet<Int>>()
             for (own in KotlinUsages.declared(module, targets)) declared.getOrPut(allPaths[own.file]) { HashSet() } += own.start
             val texts = HashMap<Path, String>()
+            // A common set's, in the code of each other platform too.
+            val set = sourceSetOf(target)
+            val model = ditto.ide.gradle.GradleBuilds.modelOf(target)
+            if (mentions != null && set != null && model != null) for (seen in seenBy(set, model)) {
+                val (all, seenPaths) = moduleSources(target, sourceDirectory, open, withKotlin = true, usedIn = mentions::mayBeIn, set = seen)
+                val uses = usesOwn(all, seenPaths, seen)
+                if (true !in uses) continue
+                newAnalysis(libraries(target, all, seen)).use { by ->
+                    val there = by.analyseMentions(listOf(KotlinAnalysis.Source(target.fileName.toString(), text)) + all, mentions, at = offset, within = uses::get)
+                    val asSeen = if (exact) KotlinUsages.symbolsAt(there, 0, offset, ownOnly = true) else KotlinUsages.targets(there, 0, offset)
+                    for ((i, found) in KotlinUsages.usages(there, asSeen, conventions).filter { uses[it.file] }.groupBy { it.file }) {
+                        byFile[seenPaths[i - 1]] = found.map { it.start until it.end }
+                        texts[seenPaths[i - 1]] = all[i - 1].text
+                    }
+                    for (own in KotlinUsages.declared(there, asSeen)) if (uses[own.file]) declared.getOrPut(seenPaths[own.file - 1]) { HashSet() } += own.start
+                }
+            }
+            // The name, from a use by it: an operator's sign is not.
+            val byName = found.filter { !it.convention }.ifEmpty { return@ahead null }
+            val at = byName.firstOrNull { it.file == 0 && offset in it.start..it.end } ?: byName.first()
+            val name = module[at.file]!!.file.text.substring(at.start, at.end)
             texts[target] = text
             for ((i, path) in paths.withIndex()) if (path in byFile) texts[path] = others[i].text
             Uses(name, byFile, declared, texts)
         }
 
     /**
+     * The uses across the project's Kotlin files of the Java declaration ([packageName], [className], [member], [arity]),
+     * starting from [file]; null where no Kotlin file uses it.
+     */
+    suspend fun javaUses(
+        file: Path, packageName: String, className: String, member: String?, arity: Int, sourceDirectory: Path?, open: Map<Path, String>,
+    ): Uses? = ahead {
+        val target = file.toAbsolutePath().normalize()
+        val simple = if (member == null || member == "<init>") className.substringAfterLast('.') else member
+        val words = javaCandidateWords(simple, member, arity)
+        if (words.isEmpty()) return@ahead null
+        fun mentionsTarget(text: String): Boolean = words.any { it in text }
+
+        val model = ditto.ide.gradle.GradleBuilds.modelOf(target)
+        val set = model?.let { m ->
+            m.sourceSetOf(target) ?: m.sourceSets.firstOrNull { s -> javaBeside(s).any { target.startsWith(it) } }
+        }
+        val byFile = LinkedHashMap<Path, MutableList<IntRange>>()
+        val texts = LinkedHashMap<Path, String>()
+
+        if (set != null) {
+            val sets = (listOf(set) + dependentsOf(set, model!!)).filter { it.platform.jvm }
+            // Find one Kotlin file per candidate set (starting with the first mentioning the symbol) to analyse its module.
+            val matching = LinkedHashMap<ditto.ide.gradle.GradleModel.SourceSet, MutableList<Path>>()
+            for (s in sets) {
+                for (root in s.roots) for (kt in sourceFiles(Path.of(root))) {
+                    val normal = kt.toAbsolutePath().normalize()
+                    if (normal.extension != "kt" || !s.holds(normal)) continue
+                    val content = open[normal] ?: fileText(normal) ?: continue
+                    if (mentionsTarget(content)) matching.getOrPut(s) { ArrayList() }.add(normal)
+                }
+            }
+            if (matching.isEmpty()) return@ahead null
+            val seenFiles = HashSet<Path>()
+            for ((s, ktFiles) in matching) {
+                val anchor = ktFiles.first()
+                val anchorText = open[anchor] ?: fileText(anchor) ?: continue
+                val (others, otherPaths) = moduleSources(anchor, sourceDirectory, open, withKotlin = true, set = s)
+                val analysis = analysisFor(libraries(anchor, others, s))
+                val all = listOf(KotlinAnalysis.Source(anchor.fileName.toString(), anchorText)) + others
+                val allPaths = listOf(anchor) + otherPaths
+                val resolved = analysis.analyseModule(all)
+                analysis.releaseDependents()
+                for (usage in KotlinUsages.javaUsages(resolved, packageName, className, member, arity)) {
+                    val path = allPaths[usage.file]
+                    if (seenFiles.add(path) || path in byFile) {
+                        val range = usage.start until usage.end
+                        val list = byFile.getOrPut(path) { ArrayList() }
+                        if (range !in list) list += range
+                        texts.putIfAbsent(path, all[usage.file].text)
+                    }
+                }
+            }
+        } else {
+            val javaRoot = javaPackageRoot(target, packageName, sourceDirectory)
+            val searchDirs = listOfNotNull(sourceDirectory?.toAbsolutePath()?.normalize(), javaRoot).distinct()
+            val ktPaths = searchDirs.flatMap { sourceFiles(it) }.map { it.toAbsolutePath().normalize() }.filter { it.extension == "kt" }.distinct()
+            val ktTexts = ktPaths.mapNotNull { path -> (open[path] ?: fileText(path))?.let { path to it } }
+            if (ktTexts.none { (_, text) -> mentionsTarget(text) }) return@ahead null
+            val all = ktTexts.map { (path, text) -> KotlinAnalysis.Source(path.fileName.toString(), text) }
+            val javaDirs = listOfNotNull(javaRoot?.toFile()?.takeIf { it.isDirectory }, sourceDirectory?.toAbsolutePath()?.normalize()?.toFile()?.takeIf { it.isDirectory }).distinct()
+            val env = libraries(ktTexts.first().first, all, set = null).let {
+                Environment(it.classpath, it.gradleScripts, it.multiplatform, (it.javaSources + javaDirs).distinct(), it.compilerPlugins, it.moduleClasspath, it.platform, it.optIns, it.arguments, it.made, it.scripts)
+            }
+            val analysis = analysisFor(env)
+            val resolved = analysis.analyseModule(all)
+            for (usage in KotlinUsages.javaUsages(resolved, packageName, className, member, arity)) {
+                val (path, text) = ktTexts[usage.file]
+                val range = usage.start until usage.end
+                val list = byFile.getOrPut(path) { ArrayList() }
+                if (range !in list) list += range
+                texts.putIfAbsent(path, text)
+            }
+        }
+
+        if (byFile.isEmpty()) null else Uses(simple, byFile.mapValues { (_, list) -> list.sortedBy { it.first } }, emptyMap(), texts)
+    }
+
+    private fun javaCandidateWords(simple: String, member: String?, arity: Int): Set<String> {
+        val out = LinkedHashSet<String>()
+        if (simple.isNotEmpty()) out += simple
+        if (member != null && member != "<init>") {
+            if (member.startsWith("get") && member.length > 3 && member[3].isUpperCase() && (arity < 0 || arity == 0)) {
+                out += member[3].lowercaseChar() + member.substring(4)
+            } else if (member.startsWith("is") && member.length > 2 && member[2].isUpperCase() && (arity < 0 || arity == 0)) {
+                out += member
+                out += member[2].lowercaseChar() + member.substring(3)
+            } else if (member.startsWith("set") && member.length > 3 && member[3].isUpperCase() && (arity < 0 || arity == 1)) {
+                out += member[3].lowercaseChar() + member.substring(4)
+            }
+        }
+        return out
+    }
+
+    private fun javaPackageRoot(file: Path, packageName: String, sourceDirectory: Path?): Path? {
+        var root: Path? = file.parent
+        if (packageName.isNotEmpty()) {
+            for (segment in packageName.split('.').asReversed()) {
+                root = root?.takeIf { it.fileName?.toString() == segment }?.parent
+            }
+        }
+        return root ?: sourceDirectory?.toAbsolutePath()?.normalize()
+    }
+
+    private fun javaBeside(set: ditto.ide.gradle.GradleModel.SourceSet): List<Path> {
+        val name = set.id.substringAfterLast(':')
+        val java = Path.of(set.directory, "src", name, "java")
+        return if (set.multiplatform && java.isDirectory()) listOf(java) else emptyList()
+    }
+
+    /**
      * What the call round [offset] of [file] holding [text] can be given ([KotlinParameterInfo]), the file analysed with
      * its module's sources; null where the offset is in no call.
      */
     suspend fun parameterInfo(file: Path, text: String, offset: Int, sourceDirectory: Path?, open: Map<Path, String>): ditto.ide.ParameterInfo? =
-        withContext(dispatcher) {
+        ahead {
             val target = file.toAbsolutePath().normalize()
             val (others, _) = moduleSources(target, sourceDirectory, open)
-            val resolved = analysisFor(target, others).analyse(KotlinAnalysis.Source(target.fileName.toString(), text), others, checkDialects = false) ?: return@withContext null
+            val resolved = analysisFor(target, others).analyse(KotlinAnalysis.Source(target.fileName.toString(), text), others, checkDialects = false) ?: return@ahead null
             KotlinParameterInfo.of(resolved, offset)
         }
 
@@ -785,13 +1210,14 @@ object KotlinColouring {
      * so the list shows each); null where it is nothing that can be implemented, or nothing implements it.
      */
     suspend fun implementations(file: Path, text: String, offset: Int, sourceDirectory: Path?, open: Map<Path, String>): Uses? =
-        withContext(dispatcher) {
+        ahead {
             val target = file.toAbsolutePath().normalize()
             val (others, paths) = moduleSources(target, sourceDirectory, open, withKotlin = true)
             val module = analysisFor(target, others).analyseModule(listOf(KotlinAnalysis.Source(target.fileName.toString(), text)) + others)
-            val found = KotlinUsages.implementations(module, 0, offset).ifEmpty { return@withContext null }
+            var on = offset
+            val found = atName(text, offset) { on = it; KotlinUsages.implementations(module, 0, it).ifEmpty { null } } ?: return@ahead null
             val allPaths = listOf(target) + paths
-            val leaf = module[0].file.findElementAt(offset)
+            val leaf = module[0].file.findElementAt(on)
             val name = (leaf?.text?.takeIf { leaf.node.elementType == org.jetbrains.kotlin.lexer.KtTokens.IDENTIFIER } ?: "").removeSurrounding("`")
             val texts = HashMap<Path, String>()
             texts[target] = text
@@ -801,43 +1227,316 @@ object KotlinColouring {
 
     /**
      * The declarations of [file] holding [text] that IntelliJ counts the usages of, each with its count across the
-     * module, as Find Usages of it alone ([uses] with exact) lists them ([KotlinUsages.counts]). Only the module's sources
-     * that hold one of their names as text are resolved in full, as IntelliJ's word index finds where a name may be used.
+     * module, as Find Usages of it alone ([uses] with exact) lists them ([KotlinUsages.counts]). Only the module's bodies
+     * that mention one of them are resolved ([KotlinMentions]), as IntelliJ's word index finds where a name may be used.
+     * With [within], only of those named there, and of those that code outside the file cannot use, which need nothing
+     * more: what the window shows, before the rest of a large file.
      * It gives way to colouring: null where a colouring came to wait for the analysis' thread, or it was cancelled,
-     * before it was done.
+     * before it was done; and while the build's model is awaited, without which neither the code that can use the file nor
+     * its libraries are known: a count then would be wrong. To any other question ([ahead]) it gives way too, and goes on
+     * once that is answered, with the modules and bodies resolved so far.
      */
-    suspend fun usageCounts(file: Path, text: String, sourceDirectory: Path?, open: Map<Path, String>): List<KotlinUsageCount>? =
+    suspend fun usageCounts(file: Path, text: String, sourceDirectory: Path?, open: Map<Path, String>, within: IntRange? = null, quick: Boolean = false): List<KotlinUsageCount>? {
+        val counting = Counting()
+        try {
+            while (true) {
+                val counted = usageCounts(file, text, sourceDirectory, open, within, quick, counting) ?: continue
+                return counted.orElse(null)
+            }
+        } finally {
+            counting.elsewhere.values.forEach { it.ended = true }
+        }
+    }
+
+    /** 32-byte SHA-256 digest of a sequence of source texts, so usage caches do not pin full module sources in memory. */
+    private class TextsDigest(private val bytes: ByteArray) {
+        override fun equals(other: Any?): Boolean = other is TextsDigest && bytes.contentEquals(other.bytes)
+        override fun hashCode(): Int = bytes.contentHashCode()
+    }
+
+    private fun digestOf(vararg groups: List<String>): TextsDigest {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        val header = ByteArray(4)
+        fun feedInt(value: Int) {
+            header[0] = (value ushr 24).toByte()
+            header[1] = (value ushr 16).toByte()
+            header[2] = (value ushr 8).toByte()
+            header[3] = value.toByte()
+            digest.update(header)
+        }
+        val chunk = ByteArray(4096)
+        for (group in groups) {
+            feedInt(group.size)
+            for (text in group) {
+                feedInt(text.length)
+                var i = 0
+                while (i < text.length) {
+                    val count = minOf(chunk.size / 2, text.length - i)
+                    for (j in 0 until count) {
+                        val c = text[i + j].code
+                        chunk[j * 2] = (c ushr 8).toByte()
+                        chunk[j * 2 + 1] = c.toByte()
+                    }
+                    digest.update(chunk, 0, count * 2)
+                    i += count
+                }
+            }
+        }
+        return TextsDigest(digest.digest())
+    }
+
+    /** What a count that gave way to a question goes on with. */
+    private class Counting {
+        /** Digest of the texts it counts in, of the file and its module; the rest is of these. */
+        var texts: TextsDigest? = null
+
+        /** The uses in the file's own source set, once counted. */
+        var own: List<KotlinUsageCount>? = null
+
+        /** What the texts declare ([KotlinAnalysis.declaredText]), once read. */
+        var declared: List<String>? = null
+
+        /** The counts being made in other platforms' code. */
+        val elsewhere = HashMap<ditto.ide.gradle.GradleModel.Platform, Elsewhere>()
+    }
+
+    /**
+     * A count in another platform's code, whose uses are [from] these texts: by a compiler of its own, on a thread of its
+     * own ([elsewhereThread]), beside the analysis' thread and without a hold on it. Once [ended] it stops, its count of no use.
+     */
+    private class Elsewhere(val from: TextsDigest, count: (stop: () -> Boolean) -> List<KotlinUsageCount>) {
+        @Volatile
+        var ended = false
+
+        private val counted = java.util.concurrent.CompletableFuture.supplyAsync({ count { ended } }, elsewhereThread)
+
+        /** Its counts, waited for until [stop]. */
+        fun await(stop: () -> Boolean): List<KotlinUsageCount> {
+            while (true) {
+                if (stop()) throw java.util.concurrent.CancellationException("the count was stopped")
+                try {
+                    return counted.get(WAIT_MILLIS, java.util.concurrent.TimeUnit.MILLISECONDS)
+                } catch (_: java.util.concurrent.TimeoutException) {
+                } catch (failed: java.util.concurrent.ExecutionException) {
+                    throw failed.cause ?: failed
+                }
+            }
+        }
+    }
+
+    /** How long a wait for another platform's count goes on before it looks whether to stop. */
+    private const val WAIT_MILLIS = 20L
+
+    /** The thread other platforms' code is counted on, one platform after the other: each has a compiler's libraries in memory. Ended once idle. */
+    private val elsewhereThread = java.util.concurrent.ThreadPoolExecutor(1, 1, 10, java.util.concurrent.TimeUnit.SECONDS, java.util.concurrent.LinkedBlockingQueue(), analysisThreads)
+        .apply { allowCoreThreadTimeOut(true) }
+
+    /** Whether few of [sources] hold the name of [declaration], and nothing else calls it: the code that may use it is soon resolved. */
+    private fun isQuick(declaration: org.jetbrains.kotlin.psi.KtNamedDeclaration, sources: List<KotlinAnalysis.Source>): Boolean {
+        val name = declaration.name!!
+        var left = QUICK_FILES
+        return !KotlinMentions.isConvention(name) && sources.none { name in it.text && --left < 0 }
+    }
+
+    /** How many files at most hold a name whose uses are counted before the others'. */
+    private const val QUICK_FILES = 64
+
+    /**
+     * Uses of a file's counted declarations in its own source set (and what it depends on), each declaration's in order,
+     * null for one not counted yet, and [from] what they were counted. Reused across the incremental passes (visible
+     * quick -> visible all -> whole file) so no declaration is counted twice for the same source texts.
+     */
+    private class OwnCounted(val from: TextsDigest, val counts: Array<Int?>)
+
+    // Those of the files last counted, by target file. On the analysis' thread.
+    private val ownCounts = object : LinkedHashMap<Path, OwnCounted>(8, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Path, OwnCounted>): Boolean = size > MOST_COUNTED
+    }
+
+    /** The counts of [usageCounts], empty where it gives none, null where it gave way to a question, to go on with [counting]. */
+    private suspend fun usageCounts(
+        file: Path, text: String, sourceDirectory: Path?, open: Map<Path, String>, within: IntRange?, quick: Boolean, counting: Counting,
+    ): java.util.Optional<List<KotlinUsageCount>>? =
         withContext(dispatcher) {
             val job = coroutineContext[kotlinx.coroutines.Job]
             val target = file.toAbsolutePath().normalize()
+            if (awaitsModel(target)) return@withContext java.util.Optional.empty()
             val (others, _) = moduleSources(target, sourceDirectory, open, withKotlin = true)
             val analysis = analysisFor(target, others)
             val source = KotlinAnalysis.Source(target.fileName.toString(), text)
             val parsed = analysis.parse(source.name, text)
-            val names = KotlinUsages.countedNames(parsed)
-            if (names.isEmpty()) return@withContext emptyList()
-            val conventions = KotlinUsages.countsConventions(parsed)
-            val sources = listOf(source) + others
+            val declarations = KotlinUsages.counted(parsed).ifEmpty { return@withContext java.util.Optional.of(emptyList()) }
+            val outside = BooleanArray(declarations.size) { KotlinUsages.isSeenOutside(declarations[it]) }
+            val asked = BooleanArray(declarations.size) { outside[it] && (within == null || declarations[it].nameIdentifier!!.textRange.startOffset in within) }
+            if (quick) for (i in asked.indices) if (asked[i] && !isQuick(declarations[i], others)) asked[i] = false
+            val stop = { job?.isActive == false || colouringWaits.get() > 0 || questions.get() > 0 }
             try {
                 // Only the module's own code, and the multiplatform code it gives the `actual`s of, can use its declarations:
                 // the projects it uses and its friends cannot, so their bodies are not resolved.
-                fun mayUse(source: KotlinAnalysis.Source) = source.module.let { it == null || it.use == KotlinAnalysis.Module.Use.DEPENDS_ON }
-                val read = BooleanArray(sources.size) { i -> i == 0 || mayUse(sources[i]) && (conventions || names.any { it in sources[i].text }) }
-                val module = analysis.analyseModule(sources, bodies = read::get, stop = { job?.isActive == false || colouringWaits.get() > 0 })
-                KotlinUsages.counts(module, 0, within = read::get)
+                val sources = listOf(source) + others
+                val ownSources = sources.filter { it.module?.use != KotlinAnalysis.Module.Use.DEPENDENT }
+                val ownFrom = digestOf(ownSources.map { it.text })
+                val keptOwn = ownCounts[target]?.takeIf { it.from == ownFrom && it.counts.size == declarations.size }
+                    ?: OwnCounted(ownFrom, arrayOfNulls(declarations.size)).also { ownCounts[target] = it }
+                val texts = digestOf(sources.map { it.text })
+                if (texts != counting.texts) { counting.texts = texts; counting.own = null; counting.declared = null }
+
+                val missingOutside = BooleanArray(declarations.size) { asked[it] && keptOwn.counts[it] == null }
+                val missingPrivate = declarations.indices.any { !outside[it] && keptOwn.counts[it] == null }
+                if (missingPrivate || true in missingOutside) {
+                    val ownMentions = KotlinUsages.countedMentions(parsed, missingOutside::get)
+                    val ownWithin: (Int) -> Boolean = if (ownMentions == null) { i -> i == 0 }
+                    else { i -> sources[i].module.let { it == null || it.use == KotlinAnalysis.Module.Use.DEPENDS_ON } }
+                    val computed = KotlinUsages.counts(analysis.analyseMentions(sources, ownMentions, within = ownWithin, stop = stop), 0)
+                    for (i in declarations.indices) {
+                        if (missingOutside[i] || (!outside[i] && keptOwn.counts[i] == null)) keptOwn.counts[i] = computed[i].count
+                    }
+                    freeOthers(analysis)
+                }
+
+                val mentions = KotlinUsages.countedMentions(parsed, asked::get)
+                val beyond = if (mentions == null) null else countedBeyond(target, source, parsed, outside, asked, sources, analysis, counting, sourceDirectory, open, stop)
+                val counts = declarations.indices.filter { asked[it] || !outside[it] }.map { i ->
+                    val decl = declarations[i]
+                    val start = generateSequence(decl.firstChild) { it.nextSibling }
+                        .firstOrNull { it !is org.jetbrains.kotlin.com.intellij.psi.PsiComment && it !is org.jetbrains.kotlin.com.intellij.psi.PsiWhiteSpace }
+                        ?.textRange?.startOffset ?: decl.textRange.startOffset
+                    KotlinUsageCount(start, decl.nameIdentifier!!.textRange.startOffset, (keptOwn.counts[i] ?: 0) + (beyond?.get(i) ?: 0))
+                }
+                if (within == null) {
+                    analysis.releaseDependents()
+                    if (!awaitsModel(target)) runCatching { keep(target, text) { kept -> kept?.let { KotlinStored(it.lines, it.hints, counts) } } }
+                }
+                java.util.Optional.of(counts)
             } catch (stopped: java.util.concurrent.CancellationException) {
-                if (job?.isActive == false) throw stopped
-                null
+                if (job?.isActive == false) {
+                    analysis.releaseDependents()
+                    throw stopped
+                }
+                if (colouringWaits.get() > 0) {
+                    analysis.releaseDependents()
+                    java.util.Optional.empty()
+                } else null
+            } catch (failure: Throwable) {
+                // Counted again without the compiler plugin it failed in.
+                if (analysis.leaveOutFailed(failure)) null else throw failure
             }
         }
+
+    /**
+     * Uses of a file's counted declarations in the source sets of a platform that use its own, each declaration's in
+     * order, null for one not counted yet, and [from] what they were counted.
+     */
+    private class Beyond(val from: TextsDigest, val counts: Array<Int?>)
+
+    // Those of the files last counted, by platform. On the analysis' thread.
+    private val beyond = object : LinkedHashMap<Pair<Path, ditto.ide.gradle.GradleModel.Platform>, Beyond>(8, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Pair<Path, ditto.ide.gradle.GradleModel.Platform>, Beyond>): Boolean = size > MOST_COUNTED
+    }
+
+    /** How many files' uses beyond their source sets are kept: a number for each declaration. */
+    private const val MOST_COUNTED = 64
+
+    /**
+     * How often each of [source]'s counted declarations that is [asked] for ([target]'s, parsed as [parsed], analysed with
+     * [sources] by [analysis]) is used in the source sets that use its own: those of its platform, then a common set's of
+     * each other. Counted again only where their code changed, or what the set's files declare did: resolving the code of
+     * every project that uses a file's takes many times what its own takes, and an edit in a function's body, as most are,
+     * changes none of it.
+     */
+    private fun countedBeyond(
+        target: Path, source: KotlinAnalysis.Source, parsed: org.jetbrains.kotlin.psi.KtFile, outside: BooleanArray, asked: BooleanArray, sources: List<KotlinAnalysis.Source>, analysis: KotlinAnalysis,
+        counting: Counting, sourceDirectory: Path?, open: Map<Path, String>, stop: () -> Boolean,
+    ): IntArray? {
+        val set = sourceSetOf(target) ?: return null
+        val model = ditto.ide.gradle.GradleBuilds.modelOf(target) ?: return null
+        // The code that can use any of them, whichever are asked for: what a count is kept with is the same for all.
+        val all = KotlinUsages.countedMentions(parsed) ?: return null
+        val declared = counting.declared ?: sources.map { if (it.module == null) analysis.declaredText(it) else it.text }.also { counting.declared = it }
+        val elsewhere = counting.elsewhere
+        val sum = IntArray(asked.size)
+        // Those of the other platforms are begun first, and go on beside the count on this thread.
+        val counted = ArrayList<() -> Beyond>()
+        for (seen in seenBy(set, model) + set) {
+            if (stop()) throw java.util.concurrent.CancellationException("the count was stopped")
+            val (others, paths) = moduleSources(target, sourceDirectory, open, withKotlin = true, usedIn = all::mayBeIn, set = seen)
+            val uses = usesOwn(others, paths, seen)
+            if (true !in uses) continue
+            val with = listOf(source) + others
+            val from = digestOf(declared, with.filterIndexed { i, _ -> uses[i] }.map { it.text })
+            val kept = beyond[target to seen.platform]?.takeIf { it.from == from } ?: Beyond(from, arrayOfNulls<Int>(asked.size)).also { beyond[target to seen.platform] = it }
+            fun left(of: BooleanArray) = asked.indices.filterTo(HashSet()) { of[it] && kept.counts[it] == null }
+            fun count(by: KotlinAnalysis, mentions: KotlinMentions, stop: () -> Boolean) = KotlinUsages.counts(by.analyseMentions(with, mentions, within = uses::get, stop = stop), 0, uses::get)
+            val of = left(asked)
+            val mentions = KotlinUsages.countedMentions(parsed, of::contains)
+            if (mentions == null) { for (i in of) kept.counts[i] = 0; counted += { kept }; continue }
+            if (seen === set) {
+                val counts = count(analysis, mentions, stop)
+                for (i in of) kept.counts[i] = counts[i].count
+                counted += { kept }
+                continue
+            }
+            // Another platform's compiler is made for the count alone, where its code may use them, and then counts all
+            // the file's: making it is most of the work. The file's own analysis stays as it is, with what it keeps.
+            val begun = elsewhere[seen.platform]?.takeIf { it.from == from } ?: if (!analysis.mayMention(with, mentions, uses::get)) null else {
+                elsewhere[seen.platform]?.ended = true
+                val every = KotlinUsages.countedMentions(parsed, left(outside)::contains)!!
+                val environment = libraries(target, others, seen)
+                Elsewhere(from) { ended ->
+                    if (ended()) throw java.util.concurrent.CancellationException("the count was stopped")
+                    newAnalysis(environment).use { count(it, every, ended) }
+                }.also { elsewhere[seen.platform] = it }
+            }
+            if (begun == null) { for (i in of) kept.counts[i] = 0; counted += { kept }; continue }
+            counted += {
+                val counts = begun.await(stop)
+                for (i in left(outside)) kept.counts[i] = counts[i].count
+                elsewhere.remove(seen.platform, begun)
+                kept
+            }
+        }
+        for (one in counted) one().let { kept -> for (i in asked.indices) sum[i] += kept.counts[i] ?: 0 }
+        return sum
+    }
+
+    /**
+     * Which of a target and the [sources] it is read with ([paths]) are of sets that use its own, [seen], and of that platform:
+     * a common set's, read for other platforms too, are looked in once, for its own.
+     */
+    private fun usesOwn(sources: List<KotlinAnalysis.Source>, paths: List<Path>, seen: ditto.ide.gradle.GradleModel.SourceSet): BooleanArray =
+        BooleanArray(sources.size + 1) { i -> i > 0 && sources[i - 1].module?.use == KotlinAnalysis.Module.Use.DEPENDENT && sourceSetOf(paths[i - 1])?.platform == seen.platform }
+
+    /**
+     * [set], code several platforms' sets are over (`commonMain`), as those of each other platform are compiled with it:
+     * with the libraries and the projects of the first over it of that platform.
+     */
+    private fun seenBy(set: ditto.ide.gradle.GradleModel.SourceSet, model: ditto.ide.gradle.GradleModel): List<ditto.ide.gradle.GradleModel.SourceSet> =
+        over(set, model).filter { it.platform != set.platform }.distinctBy { it.platform }.map { by ->
+            ditto.ide.gradle.GradleModel.SourceSet(
+                set.id, set.module, set.multiplatform, set.roots, set.resources, by.classpath, by.friendsClasspath, set.friends, by.sees, set.dependsOn,
+                set.filters, set.directory, by.compilerPlugins, by.platform, set.optIns, set.test, set.makes, by.arguments, pluginClasspath = by.pluginClasspath,
+            )
+        }
+
+    /** The sets of [model]'s build that depend on [set], each naming only those it depends on itself. */
+    private fun over(set: ditto.ide.gradle.GradleModel.SourceSet, model: ditto.ide.gradle.GradleModel): List<ditto.ide.gradle.GradleModel.SourceSet> {
+        val found = LinkedHashMap<String, ditto.ide.gradle.GradleModel.SourceSet>()
+        do {
+            val before = found.size
+            for (each in model.sourceSets) if (each.dependsOn.any { it == set.id || it in found }) found.putIfAbsent(each.id, each)
+        } while (found.size != before)
+        return found.values.toList()
+    }
 
     /**
      * The module's other sources, and their paths, besides [target]: open texts first, else as on disk. A `.kt` file is
      * built with the module's Kotlin and its files of dialects of declarations ([KotlinDialect]), whose classes are on
      * its classpath; a dialect's file is built with the module's other files of it alone, as its compiler compiles them
-     * before the Kotlin, unless [withKotlin] (its uses, which the Kotlin has too).
+     * before the Kotlin, unless [withKotlin] (its uses, which the Kotlin has too). With [usedIn], the source sets that can
+     * use the target's too ([dependentsOf]), those one of whose files' texts it takes (told whether it sees the target's `internal` declarations), with what they are compiled with. [set]
+     * is the target's, or that as another platform's sets are compiled with it ([seenBy]).
      */
-    private fun moduleSources(target: Path, sourceDirectory: Path?, open: Map<Path, String>, withKotlin: Boolean = false): Pair<List<KotlinAnalysis.Source>, List<Path>> {
+    private fun moduleSources(target: Path, sourceDirectory: Path?, open: Map<Path, String>, withKotlin: Boolean = false, usedIn: ((name: String, text: String, internals: Boolean) -> Boolean)? = null, set: ditto.ide.gradle.GradleModel.SourceSet? = sourceSetOf(target)): Pair<List<KotlinAnalysis.Source>, List<Path>> {
         val sources = ArrayList<KotlinAnalysis.Source>()
         val paths = ArrayList<Path>()
         // A file of a dialect of declarations is built with the module's other files of that dialect alone, as its
@@ -846,10 +1545,20 @@ object KotlinColouring {
         val alone = dialect != null && !withKotlin
         // A Gradle source set's code, with the code compiled with it as its own (main's, for test) and, as modules of
         // their own, the projects it depends on; else the directory the host names.
-        // A Gradle build script is compiled alone, as Gradle compiles each: no other file is its module's.
-        if (target.fileName.toString().endsWith(".gradle.kts")) return sources to paths
-        val set = sourceSetOf(target)
-        val roots = if (set != null) gradleModules(set, ditto.ide.gradle.GradleBuilds.modelOf(target))
+        // A Gradle build script is compiled alone, as Gradle compiles each: no other file is its module's. A script
+        // that is a plugin (`src/main/kotlin/library.gradle.kts`) is its source set's code: compiled with the set's
+        // Kotlin, which Gradle's accessors for it are generated among.
+        if (set == null && target.fileName.toString().endsWith(".gradle.kts")) return sources to paths
+        val model = set?.let { ditto.ide.gradle.GradleBuilds.modelOf(target) }
+        fun textOf(path: Path) = open[path] ?: fileText(path)
+        val dependents = if (usedIn == null || set == null || model == null) emptyList() else {
+            val over = over(set, model).mapTo(HashSet()) { it.id }
+            dependentsOf(set, model).filter { of ->
+                val internals = of.id in over || set.id in of.friends || of.friends.any(over::contains)
+                of.roots.any { root -> sourceFiles(Path.of(root)).any { file -> file.toAbsolutePath().normalize().let { of.holds(it) && textOf(it)?.let { text -> usedIn(it.fileName.toString(), text, internals) } == true } } }
+            }
+        }
+        val roots = if (set != null) gradleModules(set, model, dependents)
         else directoriesOf(target, sourceDirectory).map { Triple(it, null, null) }
         if (roots.isNotEmpty()) {
             val seen = HashSet<Path>()
@@ -859,7 +1568,7 @@ object KotlinColouring {
                 if (of != null && normal.extension == "kt" && !of.holds(normal)) continue
                 if (!seen.add(normal)) continue
                 if (normal == target || (alone && KotlinDialects.of(normal.fileName.toString()) !== dialect)) continue
-                val content = open[normal] ?: fromDisk(normal) ?: continue
+                val content = textOf(normal) ?: continue
                 sources += KotlinAnalysis.Source(normal.fileName.toString(), content, module)
                 paths.add(normal)
             }
@@ -868,7 +1577,7 @@ object KotlinColouring {
             for (path in dialect.loneModule(target)) {
                 val normal = path.toAbsolutePath().normalize()
                 if (normal == target) continue
-                val content = open[normal] ?: fromDisk(normal) ?: continue
+                val content = open[normal] ?: fileText(normal) ?: continue
                 sources += KotlinAnalysis.Source(normal.fileName.toString(), content)
                 paths.add(normal)
             }
@@ -898,19 +1607,29 @@ object KotlinColouring {
             for ((key, members) in modules) {
                 val started = System.nanoTime()
                 val target = members.first()
-                // A module the compiler fails on is counted as failing, each of its files with the failure; the rest go on.
-                try {
-                    val text = fromDisk(target) ?: continue
+                val text = fileText(target) ?: continue
+                fun check() {
                     val (sources, paths) = moduleSources(target, sourceDirectory, emptyMap())
                     val analysis = analysisFor(target, sources)
-                    if (key == target && members.size == 1) {
-                        val resolved = analysis.analyse(KotlinAnalysis.Source(target.fileName.toString(), text), sources, checkDialects = false)
-                        result[target] = problems(resolved?.diagnostics.orEmpty())
-                    } else {
-                        val all = listOf(KotlinAnalysis.Source(target.fileName.toString(), text)) + sources
-                        val wanted = members.toHashSet()
-                        analysis.checkModule(all).zip(listOf(target) + paths).forEach { (diagnostics, path) -> if (path in wanted) result[path] = problems(diagnostics) }
+                    try {
+                        if (key == target && members.size == 1) {
+                            val resolved = analysis.analyse(KotlinAnalysis.Source(target.fileName.toString(), text), sources, checkDialects = false)
+                            result[target] = problems(resolved?.diagnostics.orEmpty())
+                        } else {
+                            val all = listOf(KotlinAnalysis.Source(target.fileName.toString(), text)) + sources
+                            val wanted = members.toHashSet()
+                            analysis.checkModule(all).zip(listOf(target) + paths).forEach { (diagnostics, path) -> if (path in wanted) result[path] = problems(diagnostics) }
+                            // Each module is checked once: its trees would be held beside the next one's.
+                            analysis.releaseModules(own = true)
+                        }
+                    } catch (failure: Throwable) {
+                        // Checked again without the compiler plugin it failed in.
+                        if (analysis.leaveOutFailed(failure)) check() else throw failure
                     }
+                }
+                // A module the compiler fails on is counted as failing, each of its files with the failure; the rest go on.
+                try {
+                    check()
                 } catch (failure: Exception) {
                     // With where it failed, as a check's report is read to find why.
                     val cause = generateSequence(failure as Throwable) { it.cause }.last()
@@ -930,25 +1649,43 @@ object KotlinColouring {
      * The code directories [set]'s code is analysed with, each with the module it is code of (null: the set's own), as the
      * compiler compiles the set: its own directories; those of the source sets it depends on (a multiplatform `commonMain`,
      * for `jvmMain`), each a module of its own whose `expect`s its `actual`s match; its friends' (main's, for a test),
-     * whose `internal` declarations it sees, compiled with it where no set involved is multiplatform, else each a
-     * module of its own; and the source sets of the projects it uses, together where none is multiplatform, else each a
-     * module of its own over those it depends on, their libraries on the analysis' classpath.
+     * whose `internal` declarations it sees, each a module of its own, so a test's class may have the name of one of
+     * main's; and the source sets of the projects it uses, each a module of its own over those it depends on, their
+     * libraries on the analysis' classpath. Then the [dependents], each a module of its own over the set's and what else
+     * it is compiled with.
      */
-    private fun gradleModules(set: ditto.ide.gradle.GradleModel.SourceSet, model: ditto.ide.gradle.GradleModel?): List<Triple<Path, ditto.ide.gradle.GradleModel.SourceSet, KotlinAnalysis.Module?>> {
-        // Sets by id: the build's own by their ids, those of the builds whose code it compiles against ([builtElsewhere])
+    private fun gradleModules(
+        set: ditto.ide.gradle.GradleModel.SourceSet, model: ditto.ide.gradle.GradleModel?, dependents: List<ditto.ide.gradle.GradleModel.SourceSet> = emptyList(),
+    ): List<Triple<Path, ditto.ide.gradle.GradleModel.SourceSet, KotlinAnalysis.Module?>> {
+        // Sets by id: the build's own by their ids, those of the builds whose code it compiles against ([producedElsewhere])
         // by their build's root and id, so an included build's `:core:jvmMain` is none of this build's.
-        val elsewhere = builtElsewhere(set, model)
-        val byId = model?.sourceSets?.associateBy { it.id }.orEmpty() + elsewhere.flatMap { (other, _) -> other.sourceSets.map { "${other.root}|${it.id}" to it.inBuild(other.root) } }
+        val byId = model?.sourceSets?.associateByTo(HashMap()) { it.id } ?: HashMap()
+        val modelOf = model?.sourceSets?.associateTo(HashMap<String, ditto.ide.gradle.GradleModel>()) { it.id to model } ?: HashMap()
+        // The sets of other builds that make files [of] is compiled against, whose code it is read with in place of them.
+        fun elsewhere(of: ditto.ide.gradle.GradleModel.SourceSet): List<String> = producedElsewhere(of, modelOf[of.id] ?: model).values.distinctBy { it.second }.map { (other, produced) ->
+            if (other === model) return@map produced.id
+            val id = "${other.root}|${produced.id}"
+            if (id !in byId) for (each in other.sourceSets) {
+                byId["${other.root}|${each.id}"] = each.inBuild(other.root)
+                modelOf["${other.root}|${each.id}"] = other
+            }
+            id
+        }
         val modules = LinkedHashMap<String, KotlinAnalysis.Module>()
+        // What the set's own code sees: the sets of its classpath, and those they are compiled with.
+        val seen = HashSet<String>()
+        fun see(id: String) { if (seen.add(id)) byId[id]?.dependsOn?.forEach(::see) }
+        (set.sees + (listOf(set) + set.friends.mapNotNull(byId::get)).flatMap(::elsewhere)).forEach(::see)
         // A source set's own libraries where it is read for the platform it is analysed for itself; else, as a set of
         // several targets (`commonMain`) read for [set]'s, the libraries [set] is compiled with, which are that platform's.
-        fun classpathOf(of: ditto.ide.gradle.GradleModel.SourceSet) = of.classpath.takeIf { of.platform == set.platform }
+        // Without the files other builds make, which are read from their sources.
+        fun classpathOf(of: ditto.ide.gradle.GradleModel.SourceSet) = of.classpath.takeIf { of.platform.compilesAs(set.platform) }?.let { it - producedElsewhere(of, modelOf[of.id] ?: model).keys }
         // The sets of other projects a source set sees: where it is read for another platform than its own, the sets of
         // the same projects that [set] sees, which are that platform's (a JVM `commonMain`'s `jvmMain`s are not).
         fun seesOf(of: ditto.ide.gradle.GradleModel.SourceSet): List<String> {
-            if (of.platform == set.platform) return of.sees
+            if (of.platform.compilesAs(set.platform)) return of.sees + elsewhere(of)
             val projects = of.sees.mapNotNullTo(HashSet()) { byId[it]?.module }
-            return set.sees.filter { byId[it]?.module in projects }
+            return set.sees.filter { byId[it]?.module in projects } + elsewhere(set)
         }
         // A source set's module, over those of the sets it depends on, the projects it uses and its friends, its own
         // libraries on the analysis' classpath. One of [set]'s friends is its friend however it is first met: through a
@@ -963,6 +1700,8 @@ object KotlinColouring {
             KotlinAnalysis.Module(
                 id, use, modules(of?.dependsOn, use), modules(compiledWith?.let(::seesOf), KotlinAnalysis.Module.Use.DEPENDENCY),
                 modules(compiledWith?.friends, KotlinAnalysis.Module.Use.FRIEND), of?.let(::classpathOf)?.map(::File),
+                seen = use != KotlinAnalysis.Module.Use.DEPENDENCY || id in seen,
+                compilerPlugins = if (use == KotlinAnalysis.Module.Use.DEPENDS_ON) null else of?.let(CompilerPlugins::of),
             ).also { modules[id] = it }
         }
         val roots = ArrayList<Triple<Path, ditto.ide.gradle.GradleModel.SourceSet, KotlinAnalysis.Module?>>()
@@ -970,37 +1709,44 @@ object KotlinColouring {
         add(set, null)
         set.dependsOn.forEach { module(it, KotlinAnalysis.Module.Use.DEPENDS_ON) }
         val friends = set.friends.mapNotNull(byId::get)
-        if (mergesFriends(set, model)) friends.forEach { add(it, null) }
-        else friends.forEach { module(it.id, KotlinAnalysis.Module.Use.FRIEND) }
-        val sees = set.sees.mapNotNull(byId::get).filter { it.id != set.id && it.id !in set.friends }
-        if (sees.none { it.multiplatform }) {
-            // Together, their libraries on the analysis' classpath, which the set's own code does not see.
-            val used = KotlinAnalysis.Module(
-                "dependencies", KotlinAnalysis.Module.Use.DEPENDENCY,
-                classpath = sees.map(::classpathOf).takeIf { all -> all.none { it == null } }?.flatMap { it.orEmpty() }?.distinct()?.map(::File),
-            )
-            sees.forEach { add(it, used) }
-        } else sees.forEach { module(it.id, KotlinAnalysis.Module.Use.DEPENDENCY) }
-        for ((id, module) in modules) byId[id]?.let { add(it, module) }
+        friends.forEach { module(it.id, KotlinAnalysis.Module.Use.FRIEND) }
+        set.sees.filter { it != set.id && it !in set.friends && it in byId }.forEach { module(it, KotlinAnalysis.Module.Use.DEPENDENCY) }
         // Another build's code it compiles against as built (an included build's classes), read from that build's
-        // sources, each set a module of its own over those it depends on and sees, its libraries on the analysis' classpath ([builtElsewhere]).
-        val before = modules.keys.toSet()
-        for ((other, produced) in elsewhere) module("${other.root}|${produced.id}", KotlinAnalysis.Module.Use.DEPENDENCY)
-        for ((id, module) in modules) if (id !in before) byId[id]?.let { add(it, module) }
+        // sources, each set a module of its own over those it depends on and sees, its libraries on the analysis' classpath.
+        for (of in listOf(set) + friends) for (id in elsewhere(of)) module(id, KotlinAnalysis.Module.Use.DEPENDENCY)
+        for ((id, module) in modules) byId[id]?.let { add(it, module) }
+        // What uses the set, and what else that is compiled with: as [module], but over the set's own module.
+        val using = LinkedHashMap<String, KotlinAnalysis.Module>()
+        fun using(id: String, compiledWith: ditto.ide.gradle.GradleModel.SourceSet?, path: Set<String>): KotlinAnalysis.Module = if (id == set.id) KotlinAnalysis.Module.OWN else modules[id] ?: using[id] ?: run {
+            val of = byId[id]
+            val with = compiledWith ?: of
+            fun modules(ids: List<String>?, with: ditto.ide.gradle.GradleModel.SourceSet?) = ids.orEmpty().filter { it !in path && it != id }.map { using(it, with, path + id) }.distinct()
+            KotlinAnalysis.Module(
+                id, KotlinAnalysis.Module.Use.DEPENDENT, modules(of?.dependsOn, with), modules(with?.let(::seesOf), null), modules(with?.friends, null), of?.let(::classpathOf)?.map(::File),
+                compilerPlugins = with?.let(CompilerPlugins::of),
+            ).also { using[id] = it }
+        }
+        for (dependent in dependents) using(dependent.id, dependent, emptySet())
+        for ((id, module) in using) byId[id]?.let { add(it, module) }
         return roots
     }
 
     /**
-     * The source sets of other builds that make files on [set]'s classpath ([ditto.ide.gradle.GradleBuilds.producerOf]),
-     * of [set]'s platform: an included build's code, read from its sources in place of those files, which may not be
-     * built yet.
+     * The source sets of [model]'s build whose code can use [set]'s, of its platform: those that see it as another project's,
+     * are its friends (main's tests) or give the `actual`s of it.
      */
-    private fun builtElsewhere(set: ditto.ide.gradle.GradleModel.SourceSet, model: ditto.ide.gradle.GradleModel?): List<Pair<ditto.ide.gradle.GradleModel, ditto.ide.gradle.GradleModel.SourceSet>> =
-        producedElsewhere(set, model).values.distinctBy { it.second }
+    private fun dependentsOf(set: ditto.ide.gradle.GradleModel.SourceSet, model: ditto.ide.gradle.GradleModel?): List<ditto.ide.gradle.GradleModel.SourceSet> {
+        val over = model?.let { over(set, it) }.orEmpty().mapTo(HashSet()) { it.id }
+        return model?.sourceSets.orEmpty().filter { it.id != set.id && it.platform.compilesAs(set.platform) && (set.id in it.sees || set.id in it.friends || it.id in over) }
+    }
 
-    /** [set]'s classpath files another build makes, of [set]'s platform, each with the set that makes it and its build's model. */
+    /**
+     * [set]'s classpath files another build makes, of [set]'s platform ([ditto.ide.gradle.GradleBuilds.producerOf]),
+     * each with the set that makes it and its build's model: an included build's code, read from its sources in place of
+     * those files, which may not be built yet.
+     */
     private fun producedElsewhere(set: ditto.ide.gradle.GradleModel.SourceSet, model: ditto.ide.gradle.GradleModel?): Map<String, Pair<ditto.ide.gradle.GradleModel, ditto.ide.gradle.GradleModel.SourceSet>> =
-        set.classpath.mapNotNull { file -> ditto.ide.gradle.GradleBuilds.producerOf(file)?.takeIf { it.first !== model && it.second.platform == set.platform }?.let { file to it } }.toMap()
+        set.classpath.mapNotNull { file -> ditto.ide.gradle.GradleBuilds.producerOf(file, model, set.platform)?.takeIf { it.first !== model }?.let { file to it } }.toMap()
 
     /**
      * The directories whose code [target]'s is analysed with where no source set says. Outside a Gradle build, [sourceDirectory],
@@ -1043,12 +1789,8 @@ object KotlinColouring {
      */
     private fun javaSources(set: ditto.ide.gradle.GradleModel.SourceSet, model: ditto.ide.gradle.GradleModel?): List<java.io.File> {
         val sets = listOf(set) + (set.friends + set.sees).mapNotNull { id -> model?.sourceSets?.firstOrNull { it.id == id } }
-        return sets.flatMap { it.roots }.distinct().map(::File).filter { it.isDirectory }
+        return (sets.flatMap { it.roots }.map(::File) + sets.flatMap(::javaBeside).map(Path::toFile)).distinct().filter { it.isDirectory }
     }
-
-    /** Whether [set]'s friends' code is compiled with its own, as one module: where none of the sets is multiplatform. */
-    private fun mergesFriends(set: ditto.ide.gradle.GradleModel.SourceSet, model: ditto.ide.gradle.GradleModel?): Boolean =
-        !set.multiplatform && set.friends.mapNotNull { id -> model?.sourceSets?.firstOrNull { it.id == id } }.none { it.multiplatform || it.dependsOn.isNotEmpty() }
 
     /** Whether multiplatform code is among what [set]'s code is analysed with: its own, its friends' or its projects'. */
     private fun multiplatform(set: ditto.ide.gradle.GradleModel.SourceSet, model: ditto.ide.gradle.GradleModel?): Boolean =
@@ -1101,70 +1843,78 @@ object KotlinColouring {
         release?.cancel(false)
         val target = file.toAbsolutePath().normalize()
         val read = ditto.ide.gradle.GradleBuilds.readOf(target)
+        // Before the analysis asks for them: a change in between is noticed as one.
+        val arguments = hostArgumentsOf(target)
+        val given = givenTo(target)
+        val pluginsLeftOut = CompilerPlugins.leftOutCount
         val (sources, sourcePaths) = moduleSources(target, sourceDirectory, open)
         val environment = libraries(target, sources)
         val analysis = analysisFor(environment)
         // A library's source, read only, is none of the module's: its dialects' code is not checked.
-        val resolved = analysis.analyse(KotlinAnalysis.Source(target.fileName.toString(), text), sources, checkDialects = !LibrarySources.isLibrarySource(target), stop = stop)
-            ?: error("the compiler gave no tree for ${target.fileName}")
-        val waits = awaitsModel(target)
-        val lines = KotlinColours.byLine(text, KotlinColours.marks(resolved, problems = !waits))
-        // In the analysis, which a closing IDE may not wait past; its libraries' and Java's stamps were taken as it was made.
-        // Not kept while its build's model is awaited: what is kept is an analysis with the build's libraries.
-        if (!waits) runCatching { keep(target, text, sources, environment, lines) }
+        val resolved = try {
+            analysis.analyse(KotlinAnalysis.Source(target.fileName.toString(), text), sources, checkDialects = !LibrarySources.isLibrarySource(target), stop = stop)
+        } catch (failure: Throwable) {
+            if (!analysis.leaveOutFailed(failure)) throw failure
+            return colour(document, file, text, sourceDirectory, open, stop)
+        } ?: error("the compiler gave no tree for ${target.fileName}")
+        // Of a build known by its text alone, what no library can make right is said; all is, of a file the host itself compiles.
+        val unread = ditto.ide.gradle.GradleBuilds.unreadOf(target)?.takeIf { arguments.isEmpty() }?.also { KotlinUnread.leaveOut(resolved, it) }
+        val awaits = awaitsModel(target)
+        val waits = awaits && unread == null
+        // Nor is a library's source the person's to change.
+        val unused = if (waits || LibrarySources.isLibrarySource(target)) emptyList() else resolved.unusedImports
+        val lines = KotlinColours.byLine(text, KotlinColours.marks(resolved, unused = unused, problems = { !waits }))
         val problems = if (waits) emptyList() else resolved.diagnostics.filter { it.severity != org.jetbrains.kotlin.diagnostics.Severity.INFO }.flatMap { diagnostic ->
             diagnostic.ranges.map { Problem(it.startOffset, it.endOffset, diagnostic.severity == org.jetbrains.kotlin.diagnostics.Severity.ERROR, diagnostic.message, KotlinColours.diagnosticKey(diagnostic)) }
-        }
+        } + unused.map { Problem(it.textRange.startOffset, it.textRange.endOffset, false, KotlinUnusedImports.MESSAGE, KotlinColours.UNUSED_IMPORT) }
         kept[document] = Kept(text, resolved, resolved.others.zip(sourcePaths).toMap(), analysis)
+        latest[target] = analysis
+        freeLeft()
         lastMillis = (System.nanoTime() - started) / 1_000_000
         // Read here, off the interface's thread, with the rest of the analysis, so drawing only draws.
-        val hints = (runCatching { KotlinParameterHints.of(resolved) }.getOrDefault(emptyList()) + runCatching { KotlinParameterHints.types(resolved) }.getOrDefault(emptyList())).sortedBy { it.offset }
-        return Colouring(lines, problems, hints, read)
+        val hints = KotlinParameterHints.all(resolved)
+        // In the analysis, which a closing IDE may not wait past. Not while its build's model is awaited: what is kept is an
+        // analysis with the build's libraries.
+        if (!awaits) runCatching {
+            val errors = resolved.diagnostics.any { it.severity == org.jetbrains.kotlin.diagnostics.Severity.ERROR }
+            val calm = if (!errors) lines else KotlinColours.byLine(text, KotlinColours.marks(resolved, unused = unused, problems = { it.severity != org.jetbrains.kotlin.diagnostics.Severity.ERROR }))
+            keep(target, text) { kept -> KotlinStored(KotlinLines(calm), hints.map { KotlinHint(it.offset, it.text) }, kept?.counts) }
+        }
+        return Colouring(lines, problems, hints, read, arguments, given, pluginsLeftOut)
+    }
+
+    /** What is kept of [target] as [text]; null where nothing is of that text. On any thread. */
+    internal fun storedNow(target: Path, text: String): KotlinStored? = storeOf(target, text)?.let { (at, key) -> StoredMarks.read(at, key) }
+
+    /**
+     * Keeps what [target]'s [text] was analysed as beside its project ([StoredMarks]), as [change] makes it of what is kept
+     * of the same text already: only where the text is what its file holds, as a file opened again is read from it.
+     */
+    private fun keep(target: Path, text: String, change: (KotlinStored?) -> KotlinStored?) {
+        if (fileText(target) != text) return
+        val (at, key) = storeOf(target, text) ?: return
+        val kept = StoredMarks.read(at, key)
+        val now = change(kept) ?: return
+        if (kept == null || !same(kept, now)) StoredMarks.write(at, key, now)
+        keptIn(target)?.let { StoredMarks.lastIs(it, target) }
+    }
+
+    private fun same(a: KotlinStored, b: KotlinStored): Boolean {
+        fun lines(of: KotlinStored) = of.lines.lines.map { it?.asList() }
+        fun hints(of: KotlinStored) = of.hints.map { it.offset to it.text }
+        fun counts(of: KotlinStored) = of.counts?.map { Triple(it.start, it.name, it.count) }
+        return counts(a) == counts(b) && hints(a) == hints(b) && lines(a) == lines(b)
     }
 
     /**
-     * The marks kept ([StoredMarks]) of [file] as [text], with the module's sources under [sourceDirectory] ([open]
-     * standing for the files open in editors); null where none are kept of these inputs. On any thread.
+     * Where what is kept of [target] is, in its project ([keptIn]), and its key for [text]; null for a file of no project,
+     * which gets no directory made beside it, or a carried library's source.
      */
-    internal fun storedMarks(file: Path, text: String, sourceDirectory: Path?, open: Map<Path, String>): List<IntArray?>? {
-        val target = file.toAbsolutePath().normalize()
-        val sources = moduleSources(target, sourceDirectory, open).first
-        val environment = libraries(target, sources)
-        val (at, key) = storeOf(target, text, sources, environment, stampsOf(environment)) ?: return null
-        return StoredMarks.read(at, key)
-    }
-
-    /**
-     * Keeps [lines], the marks of [target]'s [text] analysed with [sources] over [environment], beside its project
-     * ([StoredMarks]): only where the text is what its file holds, as a file opened again is read from it. Under the
-     * stamps its analysis took as it was made, as it reads its libraries then: a library changed since gives other stamps
-     * at the next look-up, which finds nothing.
-     */
-    private fun keep(target: Path, text: String, sources: List<KotlinAnalysis.Source>, environment: Environment, lines: List<IntArray?>) {
-        if (fromDisk(target) != text) return
-        val (at, key) = storeOf(target, text, sources, environment, stamps[environment] ?: return) ?: return
-        if (keptKeys[at]?.contentEquals(key) == true) return
-        if (!StoredMarks.holds(at, key)) StoredMarks.write(at, key, lines)
-        keptKeys[at] = key
-    }
-
-    /**
-     * Where [target]'s marks are kept, in its project ([keptIn]), and their key for [text] with [sources] over
-     * [environment], whose libraries and Java have [stamped]; null for a file of no project, which gets no directory
-     * made beside it, or a carried library's source.
-     */
-    private fun storeOf(target: Path, text: String, sources: List<KotlinAnalysis.Source>, environment: Environment, stamped: ByteArray): Pair<Path, ByteArray>? {
+    private fun storeOf(target: Path, text: String): Pair<Path, ByteArray>? {
         if (LibrarySources.isLibrarySource(target)) return null
         val root = keptIn(target) ?: return null
-        val described = java.util.IdentityHashMap<KotlinAnalysis.Module, String>()
-        fun describe(module: KotlinAnalysis.Module?): String = if (module == null) "own" else described.getOrPut(module) {
-            "${module.name} ${module.use} ${module.dependsOn.map(::describe)} ${module.dependencies.map(::describe)} ${module.friends.map(::describe)} ${module.classpath}"
-        }
-        return StoredMarks.fileOf(root, target) to StoredMarks.key(target, text, sources, ::describe, environment.toString(), stamped)
+        return StoredMarks.fileOf(root, target) to StoredMarks.key(target, text)
     }
-
-    /** The stamps of what an analysis over [environment] reads: its libraries, and the Java in its Java directories. */
-    private fun stampsOf(environment: Environment): ByteArray = StoredMarks.stamps(environment.classpath, environment.javaSources)
 
     /**
      * The directory of the project a file is in, beside which its marks are kept ([StoredMarks]): its Gradle build's root.
@@ -1173,7 +1923,9 @@ object KotlinColouring {
     @Volatile
     internal var keptIn: (Path) -> Path? = { ditto.ide.gradle.GradleBuilds.rootOf(it) }
 
-    private fun fromDisk(path: Path): String? {
+    /** What the file at [path] holds, or the source a program gives there ([ditto.ide.GivenSources]); null where neither is. */
+    private fun fileText(path: Path): String? {
+        if (ditto.ide.GivenSources.any) ditto.ide.GivenSources.text(path.filePath)?.let { return it }
         val modified = runCatching { Files.getLastModifiedTime(path).toMillis() }.getOrNull() ?: return null
         read[path]?.let { (stamp, text) -> if (stamp == modified) return text }
         // As an open document reads it: in its own encoding, without a byte order mark, with `\n` line ends.

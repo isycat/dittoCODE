@@ -1,0 +1,7 @@
+headers = ditto_ide.h
+headerFilter = ditto_ide.h
+package = ditto.ide.library.c
+staticLibraries = libditto_ide.a
+# What Rust's standard library calls (cargo rustc -- --print native-static-libs).
+linkerOpts.linux_x64 = -lpthread -ldl -lrt -lutil -lm
+linkerOpts.mingw_x64 = -lntdll -luserenv -lws2_32 -ldbghelp

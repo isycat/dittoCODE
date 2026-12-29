@@ -1,10 +1,16 @@
 package ditto.ide
 
-/** The web, as far as the IDE reaches it: the images of a Markdown document, through the host's [toolkit.shell.Web]. Read off the interface's thread. */
+/** The web, as far as the IDE reaches it: the images of a Markdown document. Read off the interface's thread. */
 object WebFetch {
     /** What [url] (http or https) answers with, redirects followed; null where it does not answer 200 or cannot be reached. */
-    fun bytes(url: String): ByteArray? = toolkit.shell.Web.get(url, timeoutMillis = 20_000)
+    suspend fun bytes(url: String): ByteArray? = readWeb(url, timeoutMillis = 20_000)
 }
+
+/**
+ * What [url] answers with 200, within [timeoutMillis]; null where it answers otherwise, or not at all. In a page, null too where
+ * the site lets no other site's page read it (CORS). On the desktop it blocks: never on the interface's thread.
+ */
+internal expect suspend fun readWeb(url: String, timeoutMillis: Int): ByteArray?
 
 /**
  * A map whose keys it holds weakly: an entry goes once nothing else holds its key. Keys are the ones that have no equality of their own: told apart as the platform tells objects apart. Used

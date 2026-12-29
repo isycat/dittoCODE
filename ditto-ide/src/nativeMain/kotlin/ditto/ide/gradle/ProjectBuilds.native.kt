@@ -1,9 +1,7 @@
 package ditto.ide.gradle
 
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.setValue
 import ditto.ide.Disk
+import ditto.ide.code.SharedState
 import ditto.ide.jvmPart
 import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
@@ -16,7 +14,8 @@ import toolkit.files.FilePath
 
 /**
  * Builds are read in the JVM the program starts inside itself ([BuildModels]), from the first build opened on: what the
- * file tree asks is answered from what was last read there, and [revision] moves as more is read.
+ * file tree asks is answered from what was last read there, and [revision] moves as more is read. A directory in no
+ * build starts no JVM.
  */
 actual object ProjectBuilds {
     private val models: BuildModels? by lazy { jvmPart.service(BuildModelsCodec, BuildModelsCodec.IMPLEMENTATION) }
@@ -29,7 +28,7 @@ actual object ProjectBuilds {
     private var roots: Map<FilePath, CodeRoot> = emptyMap()
     private val failures = HashMap<FilePath, String?>()
 
-    private var read by mutableLongStateOf(0L)
+    private val read = SharedState(0L)
 
     // Gradle finds a build's root as a settings script at or above a directory, or a buildSrc beside one: so here, unread.
     actual fun inBuild(dir: FilePath): Boolean = generateSequence(dir) { it.parent }.any { at ->
@@ -52,6 +51,11 @@ actual object ProjectBuilds {
         }
     }
 
+    actual fun buildFileShown(file: FilePath) {
+        if (!jvmPart.carried) return
+        scope.launch { if (inBuild(file)) models?.buildFileShown(file.text) }
+    }
+
     // The model as read now, then the revision that shows it.
     private suspend fun taken(service: BuildModels) {
         roots = service.codeRoots().entries.associate { (dir, test) -> FilePath.of(dir) to if (test) CodeRoot.TEST else CodeRoot.SOURCE }
@@ -59,23 +63,29 @@ actual object ProjectBuilds {
             val failure = service.failureOf(dir.text)
             synchronized(lock) { failures[dir] = failure }
         }
-        read++
+        read.update { it + 1 }
     }
 
-    actual val revision: Long get() = read
+    actual val revision: Long get() = read.value
+
+    actual suspend fun javaContext(file: FilePath): String? {
+        if (!jvmPart.carried) return null
+        return models?.javaContext(file.text)
+    }
 
     actual fun failureOf(dir: FilePath): String? {
         synchronized(lock) {
             if (dir in failures) return failures[dir]
             // Asked for the first time: answered as the model is read, from now on.
             failures[dir] = null
+            // No build is opened, so none is read, and the JVM is not started to say so: a build opened later says it ([taken]).
+            if (opened.isEmpty()) return null
         }
-        if (!jvmPart.carried) return null
         scope.launch {
             val service = models ?: return@launch
             val failure = service.failureOf(dir.text)
             synchronized(lock) { failures[dir] = failure }
-            read++
+            read.update { it + 1 }
         }
         return null
     }

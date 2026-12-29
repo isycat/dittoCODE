@@ -105,13 +105,6 @@ data class EditorPalette(
     /** A line round each match, and round the current one: VS Code's find match borders; IntelliJ's caret-coloured box. */
     val searchMatchBorder: Color? = null,
     val searchMatchCurrentBorder: Color? = null,
-    /**
-     * The scrollbar's thumb ([ScrollLane]), under the pointer, and held: a VS Code theme's `scrollbarSlider` colours, VS
-     * Code's dark defaults here.
-     */
-    val scrollThumb: Color = ScrollLane.DARK_THUMB,
-    val scrollThumbHover: Color = ScrollLane.DARK_THUMB_HOVER,
-    val scrollThumbActive: Color = ScrollLane.DARK_THUMB_ACTIVE,
     /** The find bar's matches' ticks on the scrollbar: VS Code's `editorOverviewRuler.findMatchForeground` (its default here). */
     val searchMatchStripe: Color = Color(0x7ED18616),
     val wordHighlight: Color,

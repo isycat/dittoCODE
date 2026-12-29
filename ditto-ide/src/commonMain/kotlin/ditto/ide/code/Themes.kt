@@ -17,16 +17,17 @@ object Themes {
             name = "ditto Dark",
             dark = true,
             palette = EditorPalette(
-                background = Color(0xFF121317),
+                // The window's own ground (the ditto design standard's `surface`), which code in any theme stands on.
+                background = Color(0xFF111118),
                 foreground = Color(0xFFE4E6EC),
                 caret = Color(0xFFBCB1F1),
                 caretRow = Color(0x732A2C35),
-                selection = Color(0xFF322E63),
+                selection = Color(0xFF37364B),
                 lineNumber = Color(0xFF5A5E6A),
                 lineNumberCaret = Color(0xFFA3A7B3),
                 indentGuide = Color(0xFF22242B),
                 indentGuideActive = Color(0xFF3A3D48),
-                matchedBracket = Color(0xFF322E63),
+                matchedBracket = Color(0xFF37364B),
                 matchedBracketBorder = Color(0xFFBCB1F1),
                 searchMatch = Color(0x664F6B2E),
                 searchMatchCurrent = Color(0xAA6B8E3A),
@@ -60,12 +61,16 @@ object Themes {
                 // What a Ctrl+click goes from, while Ctrl is held over it: in the accent's blue, underlined, as JetBrains shows it.
                 ditto.ide.code.languages.Links.CTRL_CLICKABLE.name to TokenStyle(Color(0xFF8AB4FF), effect = TextEffect.UNDERLINE, effectColor = Color(0xFF8AB4FF)),
                 DefaultKeys.BAD_CHARACTER.name to TokenStyle(effect = TextEffect.WAVE, effectColor = Color(0xFFEF5B5B)),
+                ditto.ide.code.kotlin.unusedImport.name to TokenStyle(Color(0xFF7D8494)),
                 // Slang's own kinds, by name, as a theme names any language's.
                 "SLANG_BUILTIN_TYPE" to type,
                 "SLANG_PREPROCESSOR" to TokenStyle(Color(0xFFE88AC0)),
             ),
         )
     }
+
+    /** The theme code shows in while the one chosen is being read: ditto Dark's surfaces, its text plain ([CodeEditor.colourFor]). */
+    val AWAITED: CodeTheme = CodeTheme("", dark = true, DITTO_DARK.palette, mapOf(DefaultKeys.TEXT.name to DITTO_DARK.style(DefaultKeys.TEXT)))
 
     /** Every theme the IDE brings, its own first. */
     val builtIn: List<CodeTheme> = listOf(DITTO_DARK)

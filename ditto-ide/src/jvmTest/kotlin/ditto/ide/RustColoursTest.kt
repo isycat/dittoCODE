@@ -29,17 +29,24 @@ import kotlin.test.assertTrue
  * the theme's styles; the rest stays as the grammar colours it. Each theme's picture is kept in build/rust-colours.
  * Under a JetBrains scheme, as RustRover colours it, by the Rust plugin's keys.
  */
+@org.junit.jupiter.api.TestInstance(org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS)
 class RustColoursTest {
+    private val sample = "fn main() {\n    let mut count = 1;\n    count += 1;\n    let total = count;\n    println!(\"{total}\");\n}\n"
     private lateinit var dir: Path
     private lateinit var documents: CodeDocuments
 
-    @BeforeEach
-    fun fixture() {
+    @org.junit.jupiter.api.BeforeAll
+    fun workspace() {
         Assumptions.assumeTrue(RustAnalyzer.command(Path.of(".").filePath) != null, "a rust-analyzer: the one dittoCODE ships (the build gives it), else the toolchain's")
         dir = Files.createTempDirectory("rust-colours")
         Files.writeString(dir.resolve("Cargo.toml"), "[package]\nname = \"fixture\"\nversion = \"0.1.0\"\nedition = \"2021\"\n")
         Files.createDirectories(dir.resolve("src"))
-        Files.writeString(dir.resolve("src/main.rs"), "fn main() {\n    let mut count = 1;\n    count += 1;\n    let total = count;\n    println!(\"{total}\");\n}\n")
+        Files.writeString(dir.resolve("src/main.rs"), sample)
+    }
+
+    @BeforeEach
+    fun fixture() {
+        Files.writeString(dir.resolve("src/main.rs"), sample)
         documents = CodeDocuments(object : CodeHost {
             override val root: FilePath get() = dir.filePath
             override val sourceDirectory: FilePath? get() = null
@@ -57,6 +64,11 @@ class RustColoursTest {
     fun cleanUp() {
         if (!::documents.isInitialized) return
         documents.close()
+    }
+
+    @org.junit.jupiter.api.AfterAll
+    fun closeWorkspace() {
+        if (!::dir.isInitialized) return
         RustAnalyzer.closeAll()
         dir.toFile().deleteRecursively()
     }

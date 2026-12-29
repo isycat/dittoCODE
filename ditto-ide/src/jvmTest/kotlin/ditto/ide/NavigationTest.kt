@@ -2,6 +2,7 @@ package ditto.ide
 
 import toolkit.files.FilePath
 import toolkit.files.filePath
+import ditto.ide.code.CodeActions
 import ditto.ide.code.Place
 import java.nio.file.Files
 import java.nio.file.Path
@@ -51,20 +52,20 @@ class NavigationTest {
         b.editor.selectOne(Place(30, 0))
         // A jump within it, as going to a declaration: where it started is kept.
         documents.navigation.jump { b.editor.selectOne(Place(5, 0)) }
-        documents.navigation.goBack()
+        documents.navigation.back()
         assertSame(b, front)
         assertEquals(Place(30, 0), caretOf(b))
-        documents.navigation.goBack()
+        documents.navigation.back()
         assertSame(a, front)
         assertEquals(Place(2, 0), caretOf(a))
-        assertFalse(documents.navigation.canGoBack)
+        assertFalse(documents.navigation.back())
         // Forward again, through the same places.
-        documents.navigation.goForward()
+        documents.navigation.forward()
         assertSame(b, front)
         assertEquals(Place(30, 0), caretOf(b))
-        documents.navigation.goForward()
+        documents.navigation.forward()
         assertEquals(Place(5, 0), caretOf(b))
-        assertFalse(documents.navigation.canGoForward)
+        assertFalse(documents.navigation.forward())
     }
 
     @Test
@@ -75,14 +76,51 @@ class NavigationTest {
         // Back to line 12, three lines from the place kept: one place with it, as IntelliJ's TextEditorState merges them.
         a.editor.selectOne(Place(12, 0))
         documents.navigation.jump { a.editor.selectOne(Place(50, 0)) }
-        documents.navigation.goBack()
+        documents.navigation.back()
         assertEquals(Place(12, 0), caretOf(a))
-        assertFalse(documents.navigation.canGoBack, "line 10 gave way to line 12")
-        // A jump that moves nowhere keeps nothing; one that moves forgets what lay ahead.
+        assertFalse(documents.navigation.back(), "line 10 gave way to line 12")
+        // A jump that moves nowhere keeps nothing, what lay ahead still there; one that moves forgets it.
         documents.navigation.jump { }
-        assertTrue(documents.navigation.canGoForward)
+        assertTrue(documents.navigation.forward())
+        assertEquals(Place(50, 0), caretOf(a))
+        assertTrue(documents.navigation.back())
         documents.navigation.jump { a.editor.selectOne(Place(30, 0)) }
-        assertFalse(documents.navigation.canGoForward)
-        assertTrue(documents.navigation.canGoBack)
+        assertFalse(documents.navigation.forward())
+        assertTrue(documents.navigation.back())
+    }
+
+    @Test
+    fun placesInAClosedFileArePassedOverAndNeverOpenIt() {
+        val a = assertNotNull(documents.openFile(file("A.kt").filePath))
+        a.editor.selectOne(Place(2, 0))
+        val b = assertNotNull(documents.openFile(file("B.kt").filePath))
+        b.editor.selectOne(Place(5, 0))
+        documents.navigation.jump { b.editor.selectOne(Place(40, 0)) }
+        val c = assertNotNull(documents.openFile(file("C.kt").filePath))
+        b.close()
+        // Past both places in the closed B, to where A was left; forward past them again, to C.
+        assertTrue(documents.navigation.back())
+        assertSame(a, front)
+        assertEquals(Place(2, 0), caretOf(a))
+        assertFalse(documents.navigation.back())
+        assertTrue(documents.navigation.forward())
+        assertSame(c, front)
+        assertFalse(documents.navigation.forward())
+        assertEquals(listOf(a, c), documents.documents.toList(), "nothing opened")
+    }
+
+    @Test
+    fun aFileEditedInTwoPlacesAndClosedStaysClosed() {
+        val a = assertNotNull(documents.openFile(file("A.kt").filePath))
+        a.editor.selectOne(Place(2, 0))
+        CodeActions.type(a.editor, "x")
+        documents.navigation.jump { a.editor.selectOne(Place(40, 0)) }
+        CodeActions.type(a.editor, "y")
+        a.close()
+        front = null
+        assertFalse(documents.navigation.back())
+        assertFalse(documents.navigation.forward())
+        assertEquals(null, front)
+        assertTrue(documents.documents.isEmpty())
     }
 }

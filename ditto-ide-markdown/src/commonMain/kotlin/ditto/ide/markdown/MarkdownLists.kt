@@ -173,7 +173,8 @@ object MarkdownLists {
     /**
      * Enter at the caret in a Markdown list item or quote, as Live does it: after an item's marker, the next marker
      * (number + 1, an empty box for a task) opens a new item at the caret; on an empty item the marker goes and the list
-     * ends; in a quote the `>` goes on, and on an empty quote line it ends. False where Enter is a plain newline.
+     * ends; in a quote the `>` goes on (on the next line after an alert's marker), and on an empty quote line it ends.
+     * False where Enter is a plain newline.
      */
     fun enter(editor: CodeEditor): Boolean {
         val buffer = editor.buffer
@@ -204,6 +205,8 @@ object MarkdownLists {
         if (caret.column < quote.value.length) return false
         if (text.substring(quote.value.length).isBlank()) return editor.change(EditKind.NEW_LINE, listOf(CodeEditor.Replacement(start, end, "")), listOf(Selection(start)))
         val prefix = quote.value.let { if (it.endsWith(' ')) it else "$it " }
+        // An alert's text begins on the line after its marker.
+        if (AlertKind.of(text.substring(quote.value.length)) != null) return editor.replaceEach(EditKind.NEW_LINE) { CodeEditor.Replacement(it.start, it.end, "\n" + prefix) }
         return editor.replaceEach(EditKind.NEW_LINE) { CodeEditor.Replacement(it.start, it.end, "\n" + prefix.trimEnd() + "\n" + prefix) }
     }
 }

@@ -87,8 +87,13 @@ internal class CodeShaper : AutoCloseable {
         if (text.isEmpty()) return ShapedText(null, 0f, FloatArray(1))
         val fonts = fontRuns(text, font)
         val levels = bidiLevels(text)
-        val handler = Collector(text, fonts, cuts)
-        shaper.shape(text, fonts.map { FontRun(it.first, it.second) }.iterator(), bidiRuns(text, levels).iterator(), scriptRuns(text).iterator(), listOf(LanguageRun(text.length, language)).iterator(), options, Float.POSITIVE_INFINITY, handler)
+        val utf8 = if (shaperUsesUtf8 && hasNonAscii(text)) Utf8Map(text) else null
+        val handler = Collector(text, fonts, cuts, utf8)
+        val fontRuns = fonts.map { FontRun(it.first, it.second) }
+        val bidiRuns = bidiRuns(text, levels)
+        val scriptRuns = scriptRuns(text)
+        val languageRuns = listOf(LanguageRun(text.length, language))
+        shaper.shape(text, fontRuns.iterator(), bidiRuns.iterator(), scriptRuns.iterator(), languageRuns.iterator(), options, Float.POSITIVE_INFINITY, handler)
         return handler.finish(levels)
     }
 
@@ -156,7 +161,7 @@ internal class CodeShaper : AutoCloseable {
     }
 
     /** Collects what the shaper gives into one blob, keeping each run's glyph positions and characters. */
-    private class Collector(private val text: String, private val fonts: List<Pair<Int, Font>>, private val cuts: IntArray?) : RunHandler {
+    private class Collector(private val text: String, private val fonts: List<Pair<Int, Font>>, private val cuts: IntArray?, private val utf8: Utf8Map?) : RunHandler {
         private val builder = TextBlobBuilder()
         // Where there are cuts, a builder a part, and whether each was given glyphs.
         private val partBuilders = cuts?.let { Array(it.size + 1) { TextBlobBuilder() } }
@@ -175,16 +180,18 @@ internal class CodeShaper : AutoCloseable {
 
         override fun commitRun(info: RunInfo?, glyphs: ShortArray?, positions: Array<Point?>?, clusters: IntArray?) {
             if (info == null || glyphs == null || positions == null || clusters == null) return
-            val start = info.rangeBegin
-            val font = fonts.first { start < it.first }.second
+            val start = utf8?.toChar(info.rangeBegin) ?: info.rangeBegin
+            val end = utf8?.toChar(info.rangeEnd) ?: info.rangeEnd
+            val charClusters = if (utf8 == null) clusters else IntArray(clusters.size) { utf8.toChar(clusters[it]) }
+            val font = (fonts.firstOrNull { start < it.first } ?: fonts.last()).second
             val (xs, advance) = placed(font, glyphs, positions, info.advanceX)
             if (partBuilders != null) {
                 // Each glyph to the part its character lies in, runs of glyphs in one part appended together.
                 var g = 0
                 while (g < glyphs.size) {
-                    val part = partOf(clusters[g])
+                    val part = partOf(charClusters[g])
                     var h = g + 1
-                    while (h < glyphs.size && partOf(clusters[h]) == part) h++
+                    while (h < glyphs.size && partOf(charClusters[h]) == part) h++
                     partBuilders[part].appendRunPosH(font, glyphs.copyOfRange(g, h), xs.copyOfRange(g, h), 0f)
                     partGlyphs!![part] = true
                     g = h
@@ -192,7 +199,7 @@ internal class CodeShaper : AutoCloseable {
             } else if (glyphs.isNotEmpty()) {
                 builder.appendRunPosH(font, glyphs, xs, 0f)
             }
-            runs += Placed(start, info.rangeEnd, info.bidiLevel, x.toFloat(), (x + advance).toFloat(), xs, clusters)
+            runs += Placed(start, end, info.bidiLevel, x.toFloat(), (x + advance).toFloat(), xs, charClusters)
             x += advance
         }
 
@@ -263,7 +270,9 @@ internal class CodeShaper : AutoCloseable {
                 }
             }
             // The end of text read right to left at its close is its left edge.
-            if (levels != null && levels[text.length - 1].toInt() and 1 == 1) edges[text.length] = runs.last { it.end == text.length }.left
+            if (levels != null && levels[text.length - 1].toInt() and 1 == 1) {
+                runs.lastOrNull { it.end == text.length }?.let { edges[text.length] = it.left }
+            }
             if (partBuilders != null) {
                 val parts = Array(partBuilders.size) { if (partGlyphs!![it]) partBuilders[it].build() else null }
                 partBuilders.forEach { it.close() }
@@ -306,3 +315,34 @@ internal class CodeShaper : AutoCloseable {
 
 /** One in 16.16 fixed point, as HarfBuzz is given a glyph's advance. */
 private const val FIXED_ONE = 65536f
+
+/**
+ * Whether what Skiko's [Shaper] gives a [RunHandler], a run's range and its glyphs' clusters, counts UTF-8 bytes (natively
+ * and in a browser) instead of UTF-16 characters (the JVM). The runs it is given end at UTF-16 characters everywhere.
+ */
+internal expect val shaperUsesUtf8: Boolean
+
+private fun hasNonAscii(text: String): Boolean {
+    for (i in text.indices) if (text[i].code >= 0x80) return true
+    return false
+}
+
+/** The UTF-16 character each UTF-8 byte of a line belongs to, for a line that is not ASCII alone. */
+private class Utf8Map(text: String) {
+    private val toUtf16: IntArray
+
+    init {
+        val bytes = IntArray(text.length * 3 + 1)
+        var b = 0
+        var i = 0
+        while (i < text.length) {
+            val cp = codePointAt(text, i)
+            repeat(if (cp < 0x80) 1 else if (cp < 0x800) 2 else if (cp < 0x10000) 3 else 4) { bytes[b++] = i }
+            i += if (cp >= 0x10000) 2 else 1
+        }
+        bytes[b] = text.length
+        toUtf16 = bytes.copyOf(b + 1)
+    }
+
+    fun toChar(byteIndex: Int): Int = toUtf16[byteIndex.coerceIn(0, toUtf16.size - 1)]
+}

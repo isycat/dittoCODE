@@ -1,8 +1,11 @@
 package ditto.ide.code
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.PointerIcon
+import ditto.ide.code.kotlin.KotlinOccurrenceMarks
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.Image
 import org.junit.jupiter.api.Test
@@ -14,16 +17,16 @@ class ScrollLaneTest {
     private val width = 700
     private val height = 300
 
-    private fun Image.at(x: Int, y: Int): Int = Bitmap.makeFromImage(this).getColor(x, y)
+    private fun Image.at(x: Int, y: Int): Int = Bitmap.makeFromImage(this).use { it.getColor(x, y) }
 
     private fun near(expected: Int, drawn: Int): Boolean = (0..24 step 8).all { kotlin.math.abs((expected shr it and 0xFF) - (drawn shr it and 0xFF)) <= 2 }
 
     /**
-     * The thumb in the theme's scrollbar colours, as VS Code draws its slider: at rest, brighter under the pointer, and
-     * held while dragged (12-15: the 14% of the text's colour it was drawn in could not be seen).
+     * The thumb as the ditto design standard has it, whatever theme colours the code: thin at rest, wider and brighter
+     * under the pointer, seen on what it lies over (12-15: the 14% of the text's colour it was drawn in could not be).
      */
     @Test
-    fun theThumbIsDrawnInTheThemesColoursAtRestUnderThePointerAndHeld() {
+    fun theThumbIsThinAtRestAndWiderAndBrighterUnderThePointer() {
         val editor = CodeEditor((0 until 400).joinToString("\n") { "val name$it = $it" }, Language.PLAIN)
         val theme = Themes.DITTO_DARK
         val palette = theme.palette
@@ -34,9 +37,12 @@ class ScrollLaneTest {
             val background = Color(scene.render().at(width - ScrollLane.WIDTH.toInt() + 1, 8))
             fun at() = scene.render().at(x, 8)
             assertTrue(near(ScrollLane.thumbColour(palette, ScrollLane.REST).compositeOver(background).toArgb(), at()), "at rest")
+            val beside = x + ScrollLane.THUMB.toInt() / 2 + 1
+            assertTrue(near(background.toArgb(), scene.render().at(beside, 20)) || near(palette.background.toArgb(), scene.render().at(beside, 20)), "thin at rest")
             scene.move(x.toFloat(), 8f)
             scene.render()
             assertTrue(near(ScrollLane.thumbColour(palette, ScrollLane.HOVER).compositeOver(background).toArgb(), at()), "under the pointer")
+            assertTrue(near(ScrollLane.thumbColour(palette, ScrollLane.HOVER).toArgb(), scene.render().at(beside, 20)), "wider under the pointer")
             CodeScene.captures?.let { scene.save(scene.render(), it.resolve("scrollbar-thumb-hover.png")) }
             scene.move(10f, 100f)
             scene.render()
@@ -78,4 +84,63 @@ class ScrollLaneTest {
             assertEquals(background, scene.render().at(x, tickY(150)), "the ticks go with the matches")
         }
     }
+
+    /**
+     * Every tick is a click to its line and column, the ticks under the thumb too (12-25: the thumb of a file not much
+     * longer than the view covers most of the lane, and a press there only held it).
+     */
+    @Test
+    fun aTickOfAnyKindGoesToItsPlaceUnderTheThumbToo() {
+        val text = (0 until 40).joinToString("\n") { "val name$it = $it" }
+        val editor = CodeEditor(text, Language.PLAIN)
+        val problems = listOf(
+            CodeMark(Place(3, 8), Place(3, 9), error = false, message = "later"),
+            CodeMark(Place(3, 4), Place(3, 8), error = true, message = "first"),
+        )
+        CodeScene(editor, Themes.DITTO_DARK, width, height, marks = problems).use { scene ->
+            repeat(2) { scene.render() }
+            val view = scene.layout as CodeViewState
+            val x = width - ScrollLane.WIDTH / 2
+            // The document: 40 lines, the last brought to the top at the most.
+            fun tick(line: Int): Float = ScrollLane.tickTop(line / 40f, height.toFloat(), 1f) + 1f
+            fun caret() = editor.primary.anchor to editor.primary.caret
+            fun click(y: Float) {
+                scene.move(x, y)
+                scene.render()
+                assertEquals(PointerIcon.Hand, view.pointerIcon, "a hand at $y")
+                scene.click(x, y)
+                repeat(2) { scene.render() }
+            }
+            // The thumb, over half the lane, lies over the problem's tick: the errors' place is gone to.
+            click(tick(3))
+            assertEquals(Place(3, 4) to Place(3, 4), caret(), "the problem under the thumb")
+            assertEquals(0f, editor.scrollY, "in sight, so not scrolled")
+            // A match the find bar found, under the thumb too.
+            val start = editor.buffer.offsetOf(Place(10, 4))
+            editor.showFound(FoundMatches(intArrayOf(start, start + 2), intArrayOf(start + 1, start + 3), 0, editor.revision))
+            scene.render()
+            click(tick(10))
+            assertEquals(Place(10, 4) to Place(10, 4), caret(), "the first match on the line")
+            editor.showFound(null)
+            // A drag that begins on a tick takes the thumb, and goes to nothing.
+            scene.drag(Offset(x, tick(3)), listOf(Offset(x, tick(3) + 40f)))
+            assertTrue(editor.scrollY > 0f, "the thumb dragged")
+            assertEquals(Place(10, 4) to Place(10, 4), caret(), "a drag moves no caret")
+        }
+    }
+
+    @Test
+    fun aClickOnAUsesTickOffTheThumbGoesToItsColumn() {
+        val text = (0 until 200).joinToString("\n") { "val name$it = used" }
+        val editor = CodeEditor(text, Language.PLAIN)
+        val theme = JetBrainsSchemes.darcula
+        val use = CodeStripe(150, KotlinOccurrenceMarks.READ, 14)
+        CodeScene(editor, theme, width, height, content = { focus -> CodeView(editor, theme, stripes = listOf(use), focusRequester = focus) }).use { scene ->
+            repeat(2) { scene.render() }
+            scene.click(width - ScrollLane.WIDTH / 2, ScrollLane.tickTop(150f / 200f, height.toFloat(), 1f) + 1f)
+            repeat(2) { scene.render() }
+            assertEquals(Place(150, 14) to Place(150, 14), editor.primary.anchor to editor.primary.caret)
+        }
+    }
 }
+

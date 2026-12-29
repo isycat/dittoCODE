@@ -2,6 +2,7 @@ package ditto.ide.module
 
 import com.isycat.editormodule.extension.EditorExtension
 import com.isycat.editormodule.host.HostExtensions
+import ditto.ide.plugins.Plugins
 import java.net.URLClassLoader
 import java.nio.file.Files
 import java.nio.file.Path
@@ -27,8 +28,7 @@ class EditorPluginsTest {
             Files.writeString(plugin.resolve("package.json"), """{"dittocode":{"editorJars":["services.jar","images.jar"]}}""")
             val other = Files.createDirectory(bundled.resolve("broken"))
             Files.writeString(other.resolve("package.json"), """{"dittocode":{"editorJars":["../pictures/images.jar"]}}""")
-            assertEquals(emptyList(), bundledEditors("ditto-ide"))
-            val plugins = bundledEditors(root.resolve("ditto-ide").toString())
+            val plugins = Plugins.read(listOf(bundled.filePath))
             assertEquals(listOf("broken", "pictures"), plugins.map { it.name })
             val modules = editorExtensions(listOf(IdeModule()), plugins + plugins)
             assertEquals(listOf("ditto.ide", "ditto.ide.images"), modules.map { it.id })

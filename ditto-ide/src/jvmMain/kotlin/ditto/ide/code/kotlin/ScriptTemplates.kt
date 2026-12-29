@@ -59,7 +59,7 @@ internal object ScriptTemplates {
                     val template = loader.loadClass(name).kotlin
                     val definition = ScriptDefinition.FromTemplate(defaultJvmScriptingHostConfiguration, template, template)
                     ScriptDefinition.FromConfigurations(defaultJvmScriptingHostConfiguration, definition.compilationConfiguration, ScriptEvaluationConfiguration())
-                }.onFailure { System.err.println("ditto-ide: the script template $name could not be read: $it") }.getOrNull()
+                }.onFailure { System.err.println("ditto-ide: the script template $name could not be read: $it"); ditto.ide.library.NeedsJava.say("the script template $name: $it") }.getOrNull()
             }
         }
     }

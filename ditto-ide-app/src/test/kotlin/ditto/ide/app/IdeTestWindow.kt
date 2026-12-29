@@ -9,9 +9,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.onKeyEvent
-import androidx.compose.ui.window.WindowState
 import com.isycat.editormodule.host.HostDialogs
 import com.isycat.editormodule.host.HostDocuments
+import com.isycat.editormodule.host.SessionHome
 import com.isycat.editormodule.frame.HostScreen
 import com.isycat.editormodule.host.hostKeys
 import com.isycat.editormodule.host.hostSearchables
@@ -25,14 +25,14 @@ import java.nio.file.Path
 
 /**
  * The standalone IDE's window as [runIde] makes it, drawn by a test ([Content]) in the program's own colours: its documents, keys and interface
- * settings kept in memory alone, its files opened at once and no dialog asked; working in [directory] where one is given.
+ * settings kept in memory alone, its files opened at once and no dialog asked; working in [directory] where one is given;
+ * or [program]'s, one that embeds the editors.
  */
-internal class IdeTestWindow(directory: Path? = null, dialogs: HostDialogs = NO_DIALOGS, firstStart: Boolean = false) : AutoCloseable {
-    val program = ideProgram(TestIde)
+internal class IdeTestWindow(directory: Path? = null, dialogs: HostDialogs = NO_DIALOGS, firstStart: Boolean = false, home: SessionHome = SessionHome.NOTHING, val program: com.isycat.editormodule.host.EditorProgram = ideProgram(TestIde)) : AutoCloseable {
 
-    val documents: HostDocuments = ideDocuments(
-        program, CoroutineScope(Dispatchers.Unconfined), preferences = null, IdeParts.of(program, shared = null), dialogs = dialogs, platform = com.isycat.editormodule.host.DesktopHost(Dispatchers.Unconfined),
-    ).also { documents ->
+    val documents: HostDocuments = ideSession(
+        program, CoroutineScope(Dispatchers.Unconfined), IdeParts.of(program, shared = null), home, dialogs = dialogs, platform = com.isycat.editormodule.host.DesktopHost(Dispatchers.Unconfined),
+    ).documents.also { documents ->
         // A person who has started the IDE before, unless the test is of the first start, which asks which keys they want.
         if (!firstStart) documents.settings.keymap.startWith(toolkit.appshell.keys.Keymap.STANDARD)
         directory?.let { documents.openDirectory(it.toAbsolutePath().normalize().filePath) }
@@ -61,18 +61,15 @@ internal class IdeTestWindow(directory: Path? = null, dialogs: HostDialogs = NO_
     /** Whether quick search is open, as Alt+Space opens it. */
     var searching by mutableStateOf(false)
 
-    /** The colours the window draws in: the program's own over the host's base, as its frame provides them around it. */
-    var colors: toolkit.ui.EditorColors = checkNotNull(program.colors)
-
     /** The window's content with its key hook, as its window has them. */
     @Composable
     fun Content() {
         val search = { searching = true }
         // The window's keys, routed with its own text fields' ([com.isycat.editormodule.host.InputRouter]).
         val keys = androidx.compose.runtime.remember { com.isycat.editormodule.host.InputRouter(documents, toolkit.ui.TextFocus(), search) }
-        CompositionLocalProvider(LocalIdeProduct provides TestIde, toolkit.ui.LocalColors provides colors, toolkit.ui.LocalCommandFailures provides documents.log.failures, toolkit.ui.LocalTextFocus provides keys.text) {
+        CompositionLocalProvider(LocalIdeProduct provides TestIde, toolkit.ui.LocalCommandFailures provides documents.log.failures, toolkit.ui.LocalTextFocus provides keys.text) {
             Box(Modifier.onKeyEvent(hostKeys(keys))) {
-                HostScreen(documents, program, null, WindowState(), search, searching)
+                HostScreen(documents, program, null, search)
                 if (searching) toolkit.ui.QuickSearchLayer({ hostSearchables(documents, program, search) }, documents.log.failures) { searching = false }
                 toolkit.appshell.SavePrompt(documents.open, null)
             }

@@ -1,5 +1,6 @@
 package ditto.ide.markdown
 
+import ditto.ide.code.ClipboardImage
 import ditto.ide.code.CodeActions
 import ditto.ide.code.CodeEditor
 import ditto.ide.code.EditKind
@@ -7,6 +8,7 @@ import ditto.ide.code.LanguageEditing
 import ditto.ide.code.ProseRegions
 import ditto.ide.code.SpellRegions
 import ditto.ide.code.CodeEditor.Replacement
+import toolkit.files.FilePath
 import toolkit.text.loc
 
 /**
@@ -27,6 +29,9 @@ internal object MarkdownEditing : LanguageEditing {
     override fun outdent(editor: CodeEditor): Boolean = MarkdownTables.key(editor, MarkdownTables.Key.PREVIOUS) || lists(editor, outdent = true)
 
     override fun pasted(selected: String, text: String): String? = MarkdownPaste.link(selected, text)
+
+    override fun pastedImage(selected: String, image: ClipboardImage, file: FilePath?): String =
+        MarkdownPaste.image(selected, image, file.takeIf { MarkdownModule.PICTURES.value == MarkdownModule.PICTURES_APART })
 
     /** Tab or Shift+Tab on list items moves them a list level; false where nothing there is one. */
     private fun lists(editor: CodeEditor, outdent: Boolean): Boolean {

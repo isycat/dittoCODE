@@ -4,10 +4,12 @@
 //! the configuration's own `include` / `exclude` leaves out is not formatted, as Taplo leaves it. Parts that do not
 //! parse are left as they are.
 
+use crate::nesting;
 use globset::{Glob, GlobSet, GlobSetBuilder};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use taplo::formatter::{self, Options, OptionsIncomplete};
+use taplo::parser::Parse;
 
 /// [text] formatted, with `\n` line breaks (the editor keeps the file's own). [config] is the text of the configuration
 /// file and its directory, where there is one; [path] the file's, matched against its globs. An error says what in
@@ -16,7 +18,7 @@ pub fn format(text: &str, path: Option<&Path>, indent: &str, config: Option<(&st
     let mut options = Options { indent_string: indent.to_string(), ..Default::default() };
     let mut scopes: Vec<(String, OptionsIncomplete)> = Vec::new();
     if let (Some((config_text, base)), Some(path)) = (config, path) {
-        let parse = taplo::parser::parse(config_text);
+        let parse = parse(config_text)?;
         if !parse.errors.is_empty() {
             return Err(format!("it does not parse: {}", parse.errors[0]));
         }
@@ -55,9 +57,17 @@ pub fn format(text: &str, path: Option<&Path>, indent: &str, config: Option<(&st
     for (_, scoped) in &mut scopes {
         scoped.crlf = None;
     }
-    let parse = taplo::parser::parse(text);
+    let parse = parse(text)?;
     let errors: Vec<_> = parse.errors.iter().map(|e| e.range).collect();
     formatter::format_with_path_scopes(parse.into_dom(), options, &errors, scopes).map_err(|e| format!("a rule's keys are no key pattern: {e}"))
+}
+
+/// [text] as Taplo parses it, unless it nests deeper than the stack is made for ([nesting]).
+fn parse(text: &str) -> Result<Parse, String> {
+    if nesting::toml(text) > nesting::MAX_TOML {
+        return Err(format!("it nests more than {} levels deep", nesting::MAX_TOML));
+    }
+    Ok(taplo::parser::parse(text))
 }
 
 /// A `[formatting]` table's options, typed as Taplo reads them (snake_case keys; one it has not is passed over, as Taplo passes it over).
@@ -115,7 +125,7 @@ pub enum ConfigSchema {
 /// `include` (`**` where none) and not `exclude` match, else the top-level `[schema]` where the configuration's own
 /// `include` (`**/*.toml` where none) matches. Rules with `keys` name none, as Taplo's options say.
 pub fn config_schema(path: &Path, config_text: &str, base: &Path) -> Result<ConfigSchema, String> {
-    let parse = taplo::parser::parse(config_text);
+    let parse = parse(config_text)?;
     if !parse.errors.is_empty() {
         return Err(format!("it does not parse: {}", parse.errors[0]));
     }

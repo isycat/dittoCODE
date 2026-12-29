@@ -129,7 +129,7 @@ object StringManipulation {
         return when (at) {
             AtCaret.NONE -> null
             AtCaret.WORD -> CodeActions.wordAt(buffer, place).takeIf { (a, b) -> b.column > a.column && CodeActions.classOf(line[a.column]) == CodeActions.CharClass.WORD }
-            AtCaret.NUMBER -> NUMBER.findAll(line).firstOrNull { column >= it.range.first && column <= it.range.last + 1 }?.let { Place(place.line, it.range.first) to Place(place.line, it.range.last + 1) }
+            AtCaret.NUMBER -> numberAt(line, column)?.let { Place(place.line, it.first) to Place(place.line, it.last + 1) }
             AtCaret.STRING -> quoted(line, column)?.let { Place(place.line, it.first) to Place(place.line, it.last + 1) }
         }
     }
@@ -141,11 +141,22 @@ object StringManipulation {
     private fun hasTextOrWord(editor: CodeEditor) = editor.selections.any { !it.empty || caretRange(editor.buffer, it.caret, AtCaret.WORD) != null }
 
     private fun hasTextOrNumber(editor: CodeEditor) = editor.selections.any {
-        if (it.empty) caretRange(editor.buffer, it.caret, AtCaret.NUMBER) != null else NUMBER.containsMatchIn(editor.buffer.text(it.start, it.end))
+        if (it.empty) caretRange(editor.buffer, it.caret, AtCaret.NUMBER) != null else holds(editor.buffer, it, ::isDigit)
     }
 
     private fun hasTextOrString(editor: CodeEditor) = editor.selections.any {
-        if (it.empty) caretRange(editor.buffer, it.caret, AtCaret.STRING) != null else editor.buffer.text(it.start, it.end).any { c -> c == '"' || c == '\'' }
+        if (it.empty) caretRange(editor.buffer, it.caret, AtCaret.STRING) != null else holds(editor.buffer, it) { c -> c == '"' || c == '\'' }
+    }
+
+    /** Whether [selection] has a character that is [wanted], read line by line: asked at every key, so never a copy of the whole. */
+    private fun holds(buffer: TextBuffer, selection: Selection, wanted: (Char) -> Boolean): Boolean {
+        for (number in selection.start.line..selection.end.line) {
+            val line = buffer.line(number)
+            val from = if (number == selection.start.line) selection.start.column else 0
+            val to = if (number == selection.end.line) selection.end.column else line.length
+            for (i in from until to) if (wanted(line[i])) return true
+        }
+        return false
     }
 
     // --- Case ---
@@ -439,18 +450,58 @@ object StringManipulation {
     // --- Numbers and quotes ---
 
     /** [text] with each whole number in it moved one [up] or down, keeping its digits' width where it had leading zeros. */
-    private fun step(text: String, up: Boolean): String = NUMBER.replace(text) { match ->
-        val negative = match.value.startsWith("-")
-        val magnitude = match.value.removePrefix("-").trimStart('0').ifEmpty { "0" }
+    private fun step(text: String, up: Boolean): String = buildString {
+        var at = 0
+        var i = 0
+        while (i < text.length) {
+            if (!isDigit(text[i])) { i++; continue }
+            val start = signed(text, i)
+            while (i < text.length && isDigit(text[i])) i++
+            append(text, at, start).append(stepNumber(text.substring(start, i), up))
+            at = i
+        }
+        append(text, at, text.length)
+    }
+
+    private fun stepNumber(number: String, up: Boolean): String {
+        val negative = number.startsWith("-")
+        val magnitude = number.removePrefix("-").trimStart('0').ifEmpty { "0" }
         // Away from zero adds one to the magnitude; towards it takes one off, and zero goes to one the other side.
         val (resultNegative, abs) = when {
             magnitude == "0" -> !up to "1"
             negative != up -> negative to addOne(magnitude)
             else -> negative to subtractOne(magnitude)
         }
-        val digits = match.value.removePrefix("-").length
-        (if (resultNegative && abs != "0") "-" else "") + if (match.value.trimStart('-').startsWith("0") && digits > 1) abs.padStart(digits, '0') else abs
+        val digits = number.removePrefix("-").length
+        return (if (resultNegative && abs != "0") "-" else "") + if (number.trimStart('-').startsWith("0") && digits > 1) abs.padStart(digits, '0') else abs
     }
+
+    /**
+     * The whole number of [line] the caret at [column] is in or touches, read outwards from there: every key asks for it,
+     * and a pattern that looks behind reads a long line again from its start for each character natively.
+     */
+    private fun numberAt(line: String, column: Int): IntRange? {
+        var start = when {
+            column > 0 && isDigit(line[column - 1]) -> column - 1
+            column < line.length && isDigit(line[column]) -> column
+            column + 1 < line.length && line[column] == '-' && isDigit(line[column + 1]) -> column + 1
+            else -> return null
+        }
+        var end = start
+        while (start > 0 && isDigit(line[start - 1])) start--
+        while (end < line.length && isDigit(line[end])) end++
+        val first = signed(line, start)
+        return if (first <= column) first until end else null
+    }
+
+    /** Where the number whose digits start at [digits] starts: at its minus, unless that joins it to a word ("a-1", "2-1"). */
+    private fun signed(text: String, digits: Int): Int {
+        val minus = digits - 1
+        if (minus < 0 || text[minus] != '-') return digits
+        return if (minus > 0 && NAME.matches(text.substring(minus - 1, minus))) digits else minus
+    }
+
+    private fun isDigit(c: Char) = c in '0'..'9'
 
     /** The decimal digits [digits] plus one. */
     private fun addOne(digits: String): String {
@@ -490,7 +541,6 @@ object StringManipulation {
     private val PHRASE = Regex("""[\p{L}\p{N}_.\- ]+""")
     private val NAME = Regex("""[\p{L}\p{N}_]+""")
     private val SEPARATORS = Regex("""[^\p{L}\p{N}]+""")
-    private val NUMBER = Regex("""(?<![\p{L}\p{N}_])-?\d+|\d+""")
     private val ENTITY = Regex("""&(#[xX]?[0-9A-Fa-f]+|[A-Za-z][A-Za-z0-9]*);""")
     private const val REGEX_SPECIAL = """\^$.|?*+()[]{}/"""
     private val ALIGN_SEPARATORS = listOf("->", "=", ":", "|", ",")

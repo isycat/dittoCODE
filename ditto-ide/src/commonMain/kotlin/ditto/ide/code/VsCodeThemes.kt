@@ -52,9 +52,6 @@ object VsCodeThemes {
             searchMatchCurrent = colour("editor.findMatchBackground") ?: Color(0xFF515C6A),
             searchMatchBorder = colour("editor.findMatchHighlightBorder"),
             searchMatchCurrentBorder = colour("editor.findMatchBorder"),
-            scrollThumb = colour("scrollbarSlider.background") ?: if (theme.dark) ScrollLane.DARK_THUMB else ScrollLane.LIGHT_THUMB,
-            scrollThumbHover = colour("scrollbarSlider.hoverBackground") ?: if (theme.dark) ScrollLane.DARK_THUMB_HOVER else ScrollLane.LIGHT_THUMB_HOVER,
-            scrollThumbActive = colour("scrollbarSlider.activeBackground") ?: if (theme.dark) ScrollLane.DARK_THUMB_ACTIVE else ScrollLane.LIGHT_THUMB_ACTIVE,
             searchMatchStripe = colour("editorOverviewRuler.findMatchForeground") ?: Color(0x7ED18616),
             // VS Code's fold colours (its defaults: placeholder #808080, the background its selection at 30%).
             foldedForeground = colour("editor.foldPlaceholderForeground") ?: Color(0xFF808080),
@@ -109,11 +106,17 @@ object VsCodeThemes {
 
     /**
      * One Dark Pro (Binaryify, MIT), bundled: the most installed open-source dark theme. [nightFlat] gives its Night
-     * Flat variant (background #16191d), the IDE's default code theme.
+     * Flat variant (background #16191d).
      */
     fun oneDarkPro(nightFlat: Boolean = false): VsCodeTheme = packaged(if (nightFlat) "OneDark-Pro-night-flat.json" else "OneDark-Pro.json")
 
-    /** GitHub Dark Default (GitHub Theme, MIT), bundled: the IDE's default code theme, the most installed open one. */
+    /**
+     * Tokyo Night (Enkia, MIT), its Night variant, bundled: the IDE's default code theme. Its file turns semantic
+     * highlighting on, which the extension leaves off, so that what an analysis says shows under the default.
+     */
+    fun tokyoNight(): VsCodeTheme = packaged("Tokyo-Night.json")
+
+    /** GitHub Dark Default (GitHub Theme, MIT), bundled. */
     fun githubDark(): VsCodeTheme = packaged("GitHub-dark-default.json")
 
     /** Dracula (Dracula Theme, MIT), bundled. */

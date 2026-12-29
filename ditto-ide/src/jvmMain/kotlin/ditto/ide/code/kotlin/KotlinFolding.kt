@@ -18,7 +18,6 @@ import org.jetbrains.kotlin.psi.KtFunctionLiteral
 import org.jetbrains.kotlin.psi.KtNamedFunction
 import org.jetbrains.kotlin.psi.KtWhenExpression
 import org.jetbrains.kotlin.psi.KtAnnotationEntry
-import org.jetbrains.kotlin.psi.stubs.elements.KtFunctionElementType
 
 /**
  * Kotlin's fold regions as IntelliJ IDEA finds them: a port of its `KotlinFoldingBuilder` (intellij-community, tag
@@ -66,7 +65,7 @@ object KotlinFolding : FoldingProvider {
     private fun needsFolding(node: ASTNode): Boolean {
         val type = node.elementType
         val parentType = node.treeParent?.elementType
-        if (type is KtFunctionElementType) {
+        if (type == KtNodeTypes.FUN) {
             val body = (node.psi as? KtNamedFunction)?.bodyExpression
             if (body != null && body !is KtBlockExpression) return true
         }
@@ -86,7 +85,7 @@ object KotlinFolding : FoldingProvider {
     private fun rangeToFold(node: ASTNode): Pair<Int, Int> {
         val whole = node.startOffset to node.startOffset + node.textLength
         when (node.elementType) {
-            is KtFunctionElementType -> {
+            KtNodeTypes.FUN -> {
                 val function = node.psi as? KtNamedFunction
                 val fun_ = function?.funKeyword
                 val body = function?.bodyExpression

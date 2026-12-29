@@ -1,0 +1,5 @@
+package = ditto.ide.script.quickjs
+headers = ditto_script.h
+# Texts go in as UTF-8 bytes with their size, not as zero-ended strings.
+noStringConversion = ditto_script_call ditto_script_open
+staticLibraries = libquickjs.a

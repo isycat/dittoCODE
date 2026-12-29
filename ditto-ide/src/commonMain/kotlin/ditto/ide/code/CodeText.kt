@@ -25,9 +25,15 @@ import kotlin.concurrent.atomics.atomicArrayOfNulls
  * The faces code is drawn in, at one size in pixels: regular, bold, italic and both, each the family's own where it has
  * one and made from the regular where it has none, as IDEs do; with the measures lines are laid out by.
  */
-class CodeFaces(families: List<String>, val sizePx: Float, val ligatures: Boolean, lineSpacing: Float, lineHeightPixels: Float?) : AutoCloseable {
+class CodeFaces private constructor(found: Found, val sizePx: Float, val ligatures: Boolean, lineSpacing: Float, lineHeightPixels: Float?, cellOf: String) : AutoCloseable {
+    constructor(families: List<String>, sizePx: Float, ligatures: Boolean, lineSpacing: Float, lineHeightPixels: Float?) :
+        this(find(families), sizePx, ligatures, lineSpacing, lineHeightPixels, " ")
+
     /** The family drawn with: the first of those asked for that is installed. */
-    val family: String
+    val family: String = found.family
+
+    /** The regular face, for a field that is typed in as these draw. */
+    val typeface: Typeface = found.regular
 
     private val regular: Font
     private val bold: Font
@@ -42,15 +48,13 @@ class CodeFaces(families: List<String>, val sizePx: Float, val ligatures: Boolea
     /** Where the baseline sits below a line's top, the spacing shared above and below as IDEs share it. */
     val baseline: Float
 
-    /** How wide one character cell is: a space's advance. */
+    /** How wide one character cell is: a space's advance, or a digit's in the interface's letters ([interfaceLetters]). */
     val cell: Float
 
     private val shaping: ShapingOptions = ShapingOptions.DEFAULT.withFeatures(if (ligatures) emptyArray() else NO_LIGATURES)
     private val shaper = CodeShaper()
 
     init {
-        val found = find(families)
-        family = found.family
         fun font(style: FontStyle, typeface: Typeface?): Font = Font(typeface ?: found.regular, sizePx).apply {
             edging = FontEdging.SUBPIXEL_ANTI_ALIAS
             hinting = FontHinting.SLIGHT
@@ -68,7 +72,7 @@ class CodeFaces(families: List<String>, val sizePx: Float, val ligatures: Boolea
         val natural = ascent + descent + metrics.leading
         lineHeight = lineHeightPixels ?: kotlin.math.ceil(natural * lineSpacing)
         baseline = kotlin.math.round((lineHeight - (ascent + descent)) / 2f + ascent)
-        cell = shaper.shape(" ", regular, shaping).use { it.width }
+        cell = shaper.shape(cellOf, regular, shaping).use { it.width }
     }
 
     fun font(bold: Boolean, italic: Boolean): Font = when {
@@ -104,8 +108,12 @@ class CodeFaces(families: List<String>, val sizePx: Float, val ligatures: Boolea
          */
         private val found = SharedMap<List<String>, Found>()
 
-        /** The faces [families] give: the first installed or carried by the IDE, else the fallbacks. Any thread; one finds, the others wait for it. */
-        fun find(families: List<String>): Found = found.getOrPut(families.toList(), ::look)
+        /** The faces [families] give: the first installed or carried by the IDE, else the fallbacks, else the first the IDE carries. Any thread; one finds, the others wait for it. */
+        fun find(families: List<String>): Found {
+            val asked = families.toList()
+            // Finding none is not kept: a page may be given the IDE's files after code was first measured.
+            return found.getOrPut(asked, ::look).also { if (it.family.isEmpty()) found.remove(asked) }
+        }
 
         private fun look(families: List<String>): Found {
             val system = FontMgr.default
@@ -115,11 +123,25 @@ class CodeFaces(families: List<String>, val sizePx: Float, val ligatures: Boolea
                     ?: BundledFonts.manager(name)?.let { bundled -> bundled.matchFamilyStyle(name, FontStyle.NORMAL)?.let { Triple(name, it, bundled) } }
             }
                 ?: FALLBACK.firstNotNullOfOrNull { name -> system.matchFamilyStyle(name, FontStyle.NORMAL)?.let { Triple(name, it, system) } }
+                // A system with no monospaced font of those (a browser's page has no system fonts at all): one the IDE carries.
+                ?: BundledFonts.families.firstNotNullOfOrNull { name ->
+                    BundledFonts.manager(name)?.let { bundled -> bundled.matchFamilyStyle(name, FontStyle.NORMAL)?.let { Triple(name, it, bundled) } }
+                }
                 ?: Triple("", system.legacyMakeTypeface("", FontStyle.NORMAL) ?: Typeface.makeEmpty(), system)
             fun styled(style: FontStyle): Typeface? = manager.matchFamilyStyle(family, style)
                 ?.takeIf { it.fontStyle.weight.value >= style.weight.value - 100 && (it.fontStyle.slant != FontStyle.NORMAL.slant) == (style.slant != FontStyle.NORMAL.slant) }
             return Found(family, face, styled(FontStyle.BOLD), styled(FontStyle.ITALIC), styled(FontStyle.BOLD_ITALIC))
         }
+
+        /** The ditto design standard's letters, semibold for bold: the font its parts write in; the system's where a program carries none. */
+        private val letters: Found by lazy {
+            val flex = Bundled.bytes("ditto-fonts/roboto-flex.ttf")?.let { FontMgr.default.makeFromData(org.jetbrains.skia.Data.makeFromBytes(it)) }
+            if (flex == null) find(emptyList())
+            else Found(flex.familyName, flex, flex.makeClone(org.jetbrains.skia.FontVariation("wght", 600f)), null, null)
+        }
+
+        /** What a table's cells are drawn in: the interface's letters, [sizePx] large. */
+        fun interfaceLetters(sizePx: Float) = CodeFaces(letters, sizePx, ligatures = true, lineSpacing = 1f, lineHeightPixels = null, cellOf = "0")
 
         /** The monospaced families tried when none asked for is installed, as Compose's own monospace finds one. */
         val FALLBACK = listOf("JetBrains Mono", "Cascadia Mono", "Consolas", "Menlo", "SF Mono", "DejaVu Sans Mono", "Liberation Mono", "Courier New")
@@ -149,11 +171,20 @@ object BundledFonts : SynchronizedObject() {
     /** What finds [family]'s faces, its files read on first use; null where the IDE does not carry it. */
     fun manager(family: String): FontMgr? = synchronized(this) {
         val name = files.keys.firstOrNull { it.equals(family, ignoreCase = true) } ?: return null
-        if (read.add(name)) for (file in files.getValue(name)) {
-            val bytes = Bundled.bytes("fonts/$file") ?: continue
-            FontMgr.default.makeFromData(org.jetbrains.skia.Data.makeFromBytes(bytes))?.let { provider.registerTypeface(it, name) }
+        if (name !in read) {
+            val faces = files.getValue(name).mapNotNull { Bundled.bytes("fonts/$it") }
+            // Asked for again where its files are not there yet, as in a page before they are fetched.
+            if (faces.isNotEmpty()) read += name
+            for (bytes in faces) FontMgr.default.makeFromData(org.jetbrains.skia.Data.makeFromBytes(bytes))?.let { provider.registerTypeface(it, name) }
         }
         provider
+    }
+
+    /** The bytes of [family]'s face, [bold] and [italic] as said, for a text layout that takes fonts as files; null where the IDE does not carry it. */
+    fun bytes(family: String, bold: Boolean, italic: Boolean): ByteArray? {
+        val name = files.keys.firstOrNull { it.equals(family, ignoreCase = true) } ?: return null
+        // Regular, italic, bold, bold italic, as each family's files are listed.
+        return Bundled.bytes("fonts/" + files.getValue(name)[(if (bold) 2 else 0) + (if (italic) 1 else 0)])
     }
 }
 
@@ -476,8 +507,8 @@ class LaidLine(
      * This long line's layout made over for [text]: this line's text with the [removed] characters from [column] put in
      * place of by [inserted] ones, as a key does. The pieces before the edit stand as they are and those after it move
      * along with it, each with its shaped text, which this layout gives up (it shapes them again where it is drawn
-     * again); only those the edit touched are cut again, and shaped as they show. A pass over the pieces, not over the
-     * text or its tokens. Their colours stay with the text they were read for until it is read again. Null where that
+     * again); only those the edit touched are cut again, and shaped as they show. A pass over the pieces and the tokens, not
+     * over the text. Their colours and underlines move with the text they were read for until it is read again. Null where that
      * cannot be done: a line with hints, or an edit by a tab or between faces.
      */
     internal fun edited(text: String, column: Int, removed: Int, inserted: Int, progress: (() -> Unit)?): LaidLine? {
@@ -520,7 +551,7 @@ class LaidLine(
         } finally {
             lock.unlock()
         }
-        return LaidLine(text, tokens, out.toTypedArray(), x, hints, faces, styles).also { it.shapeAway(progress) }
+        return LaidLine(text, movedSpans(tokens, column, column + removed, column + inserted), out.toTypedArray(), x, hints, faces, styles).also { it.shapeAway(progress) }
     }
 
     /**

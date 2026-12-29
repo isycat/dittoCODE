@@ -9,13 +9,13 @@ These rules apply to every change, by people and agents alike. Read this file be
   its own program, `ditto-ide`, and as an editor module any program on the
   [editor module host](https://github.com/isycat/ditto-editor-module-host) embeds as its module.
 - Modules: `ditto-ide` (the code editors; multiplatform: common code in `commonMain` builds for the JVM and natively,
-  the JVM-only parts in `jvmMain`, its tests in `jvmTest`), `ditto-ide-<language>` (a language module each, IDE-137: csv, markdown, slang, makefile, shell, go, java, c, cpp, typescript, html, css), `ditto-ide-images` (the image viewer, an editor module of dittoCODE's program, IDE-146), `ditto-ide-testing` (the off-screen scene tests share, published as
-  `com.isycat:ditto-ide-test-fixtures` for other programs' tests of their editors), `ditto-ide-native` (Rust's parser, built with Cargo), `ditto-ide-module` (the
+  the JVM-only parts in `jvmMain`, its tests in `jvmTest`), `ditto-ide-<language>` (a language module each, IDE-137: csv, markdown, slang, makefile, shell, go, java, c, cpp, typescript, html, css, mermaid, svg), `ditto-ide-quickjs` (the JavaScript engine Mermaid runs in), `ditto-ide-images` (the image viewer, an editor module of dittoCODE's program, IDE-146), `ditto-ide-testing` (the off-screen scene tests share, published as
+  `com.isycat:ditto-ide-test-fixtures` for other programs' tests of their editors), `ditto-ide-native` (Rust's parser and TOML's formatter, a crate built with Cargo: called through JNI on the JVM, linked into the native program), `ditto-ide-module` (the
   editor module), `ditto-ide-program` (the standalone dittoCODE's program, brand and start page in common code, and its
   native `main` on the host's native frame, linked as `ditto-ide`), `ditto-ide-program-library` (that program as the
   Windows library `ditto-ide.dll`, which the single-file launcher runs) and `ditto-ide-app` (the standalone dittoCODE on the
   JVM: its `main`, its General page and its packaging).
-  `ditto-ide`, `ditto-ide-csv`, `ditto-ide-markdown`, `ditto-ide-slang`, `ditto-ide-makefile`, `ditto-ide-shell`, `ditto-ide-go`, `ditto-ide-java`, `ditto-ide-c`, `ditto-ide-cpp`, `ditto-ide-typescript`, `ditto-ide-html`, `ditto-ide-css`, `ditto-ide-native` and `ditto-ide-module` publish to https://repo.isycat.com as `com.isycat:<module>`.
+  `ditto-ide`, `ditto-ide-kotlin`, `ditto-ide-kotl`, `ditto-ide-csv`, `ditto-ide-markdown`, `ditto-ide-slang`, `ditto-ide-makefile`, `ditto-ide-shell`, `ditto-ide-go`, `ditto-ide-python`, `ditto-ide-java`, `ditto-ide-c`, `ditto-ide-cpp`, `ditto-ide-typescript`, `ditto-ide-html`, `ditto-ide-css`, `ditto-ide-mermaid`, `ditto-ide-svg`, `ditto-ide-quickjs`, `ditto-ide-native` and `ditto-ide-module` publish to https://repo.isycat.com as `com.isycat:<module>`.
   The standalone app is never published: there is one IDE program, dittoCODE's `ditto-ide`, built from this repository.
 - No product's code lives here, and no product builds dittoCODE. Another program's languages plug in from outside,
   through the module API (`KotlinDialect`), never as code in this repository. `./gradlew productFree` (part of `check`)
@@ -24,34 +24,41 @@ These rules apply to every change, by people and agents alike. Read this file be
 ## Work
 
 - All work lives on `dev`. Commit small, push each commit as soon as it builds and its tests pass. No long-lived
-  branches; unpushed work is pretend work. Push fast-forward only; never force-push `dev`.
-- The gate for a change: the changed modules' tests (`./gradlew :ditto-ide:jvmTest`, `:ditto-ide-module:test`, ...),
-  then `./gradlew productFree build integrationTest` before pushing, in a Claude cloud container. Never use GitHub Actions
-  runs for development work: no dispatching, re-running or waiting on a run; build and test yourself in the cloud (Windows
-  on the local machine). Actions is for publishing. The workflows keep their triggers, and the Linux jobs run on pushes as they
-  always did, but the owner has no minutes (12-15), so they starve. Their Windows and macOS parts are off (commented out
-  or gated by the repository variable `ACTIONS_MINUTES`, which turns them on again with `true`).
+  branches; unpushed work is pretend work. Push fast-forward only. `main` takes `dev` as one squash commit
+  per batch, and `dev` is then reset to it: the only force-push there is, of `dev` alone.
+- The gate for a change: the changed modules' tests (`./gradlew :ditto-ide:jvmTest`, with `:ditto-ide:jvmGradleTest` and
+  `:ditto-ide:jvmRustTest` for those that start Gradle, rust-analyzer or Cargo, `:ditto-ide-module:test`, ...) before
+  pushing, then Build (`.github/workflows/build.yml`) on the pushed commit: every test, and the packaged program started,
+  on Linux, Windows and macOS. Look at your commit's run, and fix or revert at once what it breaks. The repository is
+  public, so GitHub's standard runners are free: use those only, never larger ones. Its jobs are
+  `./gradlew <tasks> -Pditto.system=<system> -Pditto.part=<jvm|native>`, to run one of them yourself. The Windows job keeps
+  its `ditto-ide.exe`, with its commit and SHA-256, as the run's artifact `ditto-ide-windows`.
 - Before every push that touches Kotlin, run `./gradlew :ditto-ide:compileCommonMainKotlinMetadata` (and
   `:ditto-ide-module:compileCommonMainKotlinMetadata` where that module changed), online, not `--offline`. The JVM and
   linuxX64 compiles pass on JVM- or native-only API in `commonMain` (`MatchGroup.range`, `java.*`, a target's own
   declarations); only the common metadata compile, which CI runs, fails on it.
-- "10 mins is heavy, 45 minutes is illegal": a run over 10 minutes is a problem to fix; stop any run before 45.
+- A run over 10 minutes is a problem to fix; stop any run before 45.
 - Never `git add -A`: add files by path. No secrets in the repository: the publish workflow reads
   `ISYCAT_REPO_MASTER_TOKEN` from the repository's secrets.
 - The editor module host comes from repo.isycat.com at the version in `gradle/libs.versions.toml`
   (`editor-module-host`). A change the host needs goes to isycat/ditto-editor-module-host `dev`, is published there,
   and the catalog is raised here. Never copy host code into this repository.
-- Work has three states only: in progress, pushed, built ("in progress, pushed, built, that's it", the owner). Built
-  means in her installed exe: "If it's not in a user-testable binary, it has NOT been delivered AT ALL" (the owner). The
+- Work has three states only: in progress, pushed, built. Built means in the installed exe: until it is in a binary a
+  person can try, it is not delivered. The
   thread drives its commit there: it confirms the commit was built and installed on the local machine (commit, time) and checks it
   there. A backlog item is marked done only with the installed commit.
 
 ## Publishing
 
-- Actions runs the Publish workflow (`.github/workflows/publish.yml`; its macOS and Windows parts are off until minutes exist, so it cannot complete now; publishing from the cloud is being set up). When it can run,: dispatch it with a version and the FULL commit
-  SHA (`gh api -X POST repos/isycat/dittoCODE/actions/workflows/publish.yml/dispatches -f ref=dev
-  -f inputs[version]=<x.y.z> -f inputs[commit]=<sha>`). Tag pushes are refused from the cloud. The workflow builds
-  `ditto-ide-native` on each system and merges them into one jar.
+- Only CI publishes (`.github/workflows/publish.yml`), never a person's computer or a cloud container. It builds
+  `ditto-ide-native`'s JVM library on each system and merges them into one jar; its native targets build on the Mac with
+  the rest.
+- Every push to `dev` publishes the snapshot of `version=` in `gradle.properties`, over the last one.
+- The tag `release-<x.y.z>` publishes that version, whatever the file says, and CI then moves the file past it. Where a
+  tag cannot be pushed (the cloud refuses it), dispatch instead: `gh api -X POST
+  repos/isycat/dittoCODE/actions/workflows/publish.yml/dispatches -f ref=dev -f "inputs[version]=<x.y.z>"`.
+- A publish is all or nothing (the Gradle plugin `com.isycat.enhanced-maven-publish`). A published release is never
+  replaced or deleted.
 - Host programs embedding the IDE module raise their catalog to the new version once it is served
   (`https://repo.isycat.com/com/isycat/ditto-ide-module/maven-metadata.xml`).
 
@@ -83,6 +90,6 @@ These rules apply to every change, by people and agents alike. Read this file be
 
 ## Backlog
 
-- The backlog is on dittoSPACE, project `dittocode`: every task is an item there (docs/backlog.md is the old one,
-  frozen). Work only on a task you were given; keep its item current as it happens (state, `thread`, a log comment
+- The backlog is on dittoSPACE, project `dittocode`: every task is an item there, and nowhere else.
+  Work only on a task you were given; keep its item current as it happens (state, `thread`, a log comment
   for each step, `delivery` pushed/built/installed with the commit). New feedback becomes an item.

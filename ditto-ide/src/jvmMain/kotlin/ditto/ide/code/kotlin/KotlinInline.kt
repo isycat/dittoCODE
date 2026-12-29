@@ -7,6 +7,7 @@ import org.jetbrains.kotlin.com.intellij.psi.PsiComment
 import org.jetbrains.kotlin.com.intellij.psi.PsiElement
 import org.jetbrains.kotlin.com.intellij.psi.PsiWhiteSpace
 import org.jetbrains.kotlin.com.intellij.psi.util.PsiTreeUtil
+import org.jetbrains.kotlin.fir.resolve.typeParameterSymbol
 import org.jetbrains.kotlin.fir.symbols.FirBasedSymbol
 import org.jetbrains.kotlin.fir.symbols.impl.FirNamedFunctionSymbol
 import org.jetbrains.kotlin.fir.types.isMarkedNullable
@@ -255,20 +256,22 @@ object KotlinInline {
             return Result(made.changes?.take(module.size), made.texts?.take(module.size), made.why).also { it.written = made.written.take(module.size) }
         }
         val originals = module.map { it.file.text }
-        // Its callable references made lambdas first (`ConvertReferenceToLambda`), whose calls are then inlined as any.
-        val converted = referencesAsLambdas(module, target, options)?.let { (texts, ranges, moved) ->
-            val again = reanalyse(texts) ?: return@let null
-            val declaration = moved(target.declarationAt)?.let { declarationAt(again[target.file], it) } ?: return@let null
-            val reference = target.reference?.let { (file, at) -> file to (moved(at) ?: return@let null) }
-            Triple(again, Target(declaration, target.file, reference, null, target.compiled), ranges)
-        }
-        val first = if (converted != null) Inliner(converted.first, converted.second, options).run() else Inliner(module, target, options).run()
+        val (first, converted) = inlined(module, target, options, reanalyse)
         var texts = first.texts ?: return first
         var written = if (converted == null) first.written
-        else first.written.indices.map { i -> converted.third[i].map { moved(it, first.changes!![i]) } + first.written[i] }
+        else first.written.indices.map { i -> converted[i].map { moved(it, first.changes!![i]) } + first.written[i] }
+        var cachedTexts: List<String>? = null
+        var cachedResolved: List<KotlinAnalysis.Resolved>? = null
+        fun current(): List<KotlinAnalysis.Resolved>? {
+            if (cachedTexts == texts) return cachedResolved
+            val built = reanalyse(texts) ?: return null
+            cachedTexts = texts.toList()
+            cachedResolved = built
+            return built
+        }
         // Each pass inlines one call, as each changes the code the others are in; a lambda's calls are as many as the code has.
         while (true) {
-            val again = reanalyse(texts) ?: break
+            val again = current() ?: break
             val next = calledLambdaIn(again, written) ?: break
             val made = Inliner(again, next, Options()).run()
             texts = made.texts ?: break
@@ -277,7 +280,7 @@ object KotlinInline {
         // Each type argument list the code has that a call infers the same without (`RemoveExplicitTypeArgumentsIntention`), left out.
         val kept = HashSet<Pair<Int, Int>>()
         while (true) {
-            val again = reanalyse(texts) ?: break
+            val again = current() ?: break
             val (i, list) = typeArgumentsIn(again, written, kept) ?: break
             val call = list.parent as KtCallExpression
             val before = typeArgumentsOf(again[i], call)
@@ -293,17 +296,19 @@ object KotlinInline {
             kept.clear()
             kept += shifted
             texts = without
+            cachedTexts = without.toList()
+            cachedResolved = after
         }
         // Each lambda the code gives a call as its last argument, after the parentheses (`moveLambdaOutsideParentheses`).
         while (true) {
-            val again = reanalyse(texts) ?: break
+            val again = current() ?: break
             val (i, edit) = lambdaToMove(again, written) ?: break
             val change = KotlinChange(listOf(edit))
             texts = texts.toMutableList().also { it[i] = KotlinChanges.apply(it[i], change) }
             written = written.indices.map { f -> if (f == i) written[f].map { moved(it, change) } else written[f] }
         }
-        // Each `this@label.` the code was given that the call names the same without, left out.
-        reanalyse(texts)?.let { again ->
+        // Each `this.` / `this@label.` the code was given that the call names the same without, left out.
+        current()?.let { again ->
             val candidates = labelledReceivers(again, written)
             if (candidates.all { it.isEmpty() }) return@let
             val all = candidates.map { list -> if (list.isEmpty()) null else KotlinChange(list.map { it.edit }) }
@@ -312,8 +317,12 @@ object KotlinInline {
             val kept = keptOut(after, candidates, all).map { list -> if (list.isEmpty()) null else KotlinChange(list.map { it.edit }) }
             texts = texts.mapIndexed { i, t -> kept[i]?.let { KotlinChanges.apply(t, it) } ?: t }
             written = written.indices.map { f -> written[f].map { moved(it, kept[f]) } }
+            if (texts == without) {
+                cachedTexts = without.toList()
+                cachedResolved = after
+            }
         }
-        reanalyse(texts)?.let { again ->
+        if (texts.any { '@' in it }) current()?.let { again ->
             val labels = redundantLabels(again, written)
             texts = texts.mapIndexed { i, t -> labels[i]?.let { KotlinChanges.apply(t, it) } ?: t }
             written = written.indices.map { f -> written[f].map { moved(it, labels[f]) } }
@@ -329,6 +338,23 @@ object KotlinInline {
             KotlinChange(listOf(KotlinEdit(prefix, old.length - suffix, new.substring(prefix, new.length - suffix))))
         }
         return Result(changes, texts, null)
+    }
+
+    /**
+     * [target] inlined into its uses, its callable references made lambdas first (`ConvertReferenceToLambda`), whose calls
+     * are then inlined as any; and where in the texts before it those lambdas were, where there are any. Apart, so nothing
+     * of the module analysed for it is held while the ones after are.
+     */
+    private fun inlined(
+        module: List<KotlinAnalysis.Resolved>, target: Target, options: Options, reanalyse: (List<String>) -> List<KotlinAnalysis.Resolved>?,
+    ): Pair<Result, List<List<IntRange>>?> {
+        val (texts, ranges, moved) = referencesAsLambdas(module, target, options) ?: return Inliner(module, target, options).run() to null
+        val converted = reanalyse(texts)?.let { again ->
+            val declaration = moved(target.declarationAt)?.let { declarationAt(again[target.file], it) } ?: return@let null
+            val reference = target.reference?.let { (file, at) -> file to (moved(at) ?: return@let null) }
+            Inliner(again, Target(declaration, target.file, reference, null, target.compiled), options)
+        } ?: return Inliner(module, target, options).run() to null
+        return converted.run() to ranges
     }
 
     /**
@@ -1067,7 +1093,7 @@ object KotlinInline {
          * name, or unnamed (`_`), by `contextOf<T>()`.
          */
         fun contextArguments(resolved: KotlinAnalysis.Resolved, name: KtSimpleNameExpression): Map<KtParameter, Argument> {
-            val own = declaration.modifierList?.contextReceiverList?.contextParameters().orEmpty()
+            val own = declaration.modifierList?.contextParameterList?.contextParameters.orEmpty()
             if (own.isEmpty()) return emptyMap()
             val given = resolved.contextArguments[name] ?: return emptyMap()
             val out = LinkedHashMap<KtParameter, Argument>()

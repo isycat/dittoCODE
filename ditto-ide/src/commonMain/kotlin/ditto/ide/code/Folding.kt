@@ -13,6 +13,9 @@ data class FoldRegion(val start: Int, val end: Int, val placeholder: String, val
 /** How a language finds its fold regions in a text (IntelliJ's `FoldingBuilder`); it may take a while, so it runs off the interface's thread. */
 fun interface FoldingProvider {
     fun regions(text: CharSequence): List<FoldRegion>
+
+    /** [regions], without holding the thread where another finds them, as a page's does, which has only one. */
+    suspend fun found(text: CharSequence): List<FoldRegion> = regions(text)
 }
 
 /**

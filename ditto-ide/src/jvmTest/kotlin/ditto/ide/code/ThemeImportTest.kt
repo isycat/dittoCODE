@@ -166,7 +166,7 @@ class ThemeImportTest {
         // The Alt+Enter list with the caret in a call's arguments, the light bulb on its line.
         val callAt = text.indexOf("pairs, single)")
         var actions = emptyList<ditto.ide.code.kotlin.KotlinIntentions.Action>()
-        val (marks, under) = ditto.ide.code.kotlin.KotlinAnalysis(stdlib).use { analysis ->
+        val (marks, under) = ditto.ide.code.kotlin.SharedTestAnalysis.use(stdlib) { analysis ->
             val resolved = analysis.analyse(ditto.ide.code.kotlin.KotlinAnalysis.Source("CodeActions.kt", text), context)!!
             actions = ditto.ide.code.kotlin.KotlinIntentions.at(resolved, callAt)
             ditto.ide.code.kotlin.KotlinColours.byLine(text, ditto.ide.code.kotlin.KotlinColours.marks(resolved)) to

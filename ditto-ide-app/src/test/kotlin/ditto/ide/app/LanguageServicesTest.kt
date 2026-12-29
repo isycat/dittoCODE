@@ -45,7 +45,7 @@ class LanguageServicesTest {
             val editor = document.editor
             // Ctrl+B on the module's type goes to its declaration, in the module's file.
             editor.selectOne(Place(2, 14))
-            scene.key(KeyEvent.VK_B, InputEvent.CTRL_DOWN_MASK)
+            scene.key(KeyEvent.VK_B, ditto.ide.code.COMMAND_MASK)
             scene.frames(5)
             val module = assertNotNull(workspace.front)
             assertTrue(module.file.name == "lighting.slang", "Ctrl+B opens the module: ${module.file}")
@@ -54,7 +54,7 @@ class LanguageServicesTest {
             workspace.front = document
             scene.frames(3)
             editor.selectOne(Place(4, 19))
-            scene.key(KeyEvent.VK_B, InputEvent.CTRL_DOWN_MASK)
+            scene.key(KeyEvent.VK_B, ditto.ide.code.COMMAND_MASK)
             scene.frames(3)
             assertEquals(document, workspace.front)
             assertEquals(Place(3, 11), editor.primary.caret, "the local lit, where it is declared")
@@ -103,7 +103,7 @@ class LanguageServicesTest {
             val document = assertNotNull(workspace.front)
             val editor = document.editor
             editor.selectOne(Place(4, 9))
-            scene.key(KeyEvent.VK_B, InputEvent.CTRL_DOWN_MASK)
+            scene.key(KeyEvent.VK_B, ditto.ide.code.COMMAND_MASK)
             scene.frames(3)
             assertEquals(Place(0, 11), editor.primary.caret, "the alias goes to its anchor's name")
             // After a star where a value starts, the anchors before it in its document, the nearest first; none from the

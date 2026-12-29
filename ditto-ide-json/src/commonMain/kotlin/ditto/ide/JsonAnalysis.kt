@@ -8,6 +8,6 @@ internal class JsonAnalysis(private val document: CodeDocument, private val mark
     @Composable
     override fun Run() = RunChecks(document, marks, CheckMemory.JSON) { text ->
         val comments = ditto.ide.code.languages.JsonChecks.allowsComments(document.file.toString())
-        ditto.ide.code.languages.JsonChecks.problems(text.toString(), comments).map { TextProblem(it.start, it.end, it.error, it.message) }
+        ditto.ide.code.languages.JsonChecks.problems(text, comments).map { TextProblem(it.start, it.end, it.error, it.message) }
     }
 }

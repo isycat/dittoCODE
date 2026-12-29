@@ -1,0 +1,158 @@
+name: Check
+
+# One part of Build (build.yml) on one system, on a machine of its own.
+
+on:
+    workflow_call:
+        inputs:
+            os: { required: true, type: string }
+            system: { required: true, type: string }
+            part: { required: true, type: string }
+            tasks: { required: true, type: string }
+            # Whether the program and its tests take the native analysis (analysis.yml) made earlier in the run.
+            analysis: { required: false, type: boolean, default: false }
+            # Where a run asked for by hand names one part, the others are skipped.
+            only: { required: false, type: string, default: '' }
+
+jobs:
+    check:
+        if: ${{ inputs.only == '' || inputs.only == format('{0} {1}', inputs.system, inputs.part) }}
+        runs-on: ${{ inputs.os }}
+        timeout-minutes: 60
+        permissions:
+            contents: read
+        # What a compiler took goes back to the system once it is done: Gradle's process, which the native one runs in, held
+        # 6.5 GB of a Linux runner's 16, with a heap of its own for each of its threads.
+        env:
+            MALLOC_ARENA_MAX: 2
+        steps:
+            - uses: actions/checkout@v4
+
+            - uses: actions/setup-java@v4
+              with:
+                  java-version: '21'
+                  distribution: 'temurin'
+
+            # Gradle's build cache (compiles, links, tests) is read by every run and written by the runs on dev and main: the
+            # action writes it only on the default branch otherwise, which is not dev, so no run reused another's work.
+            # Under a key of each part's own: they are all this workflow's one job, by whose name the action keeps it, so the first part
+            # to end kept its own alone and every other began with nothing.
+            # GitHub keeps 10 GB of a repository's caches and drops what was used longest ago: every entry written here is
+            # one of another part's gone sooner. So the analysis tests, which run a few of the native part's tasks, read
+            # that part's entry and write none; and what a build did not use goes before an entry is saved, after a build
+            # that failed too (tests run builds that fail on purpose, and the action keeps everything then).
+            - uses: gradle/actions/setup-gradle@v4
+              env:
+                  GRADLE_BUILD_ACTION_CACHE_KEY_JOB: build-${{ inputs.system }}-${{ inputs.part == 'analysis' && 'native' || inputs.part }}
+              with:
+                  cache-read-only: ${{ inputs.part == 'analysis' || (github.ref != 'refs/heads/dev' && github.ref != 'refs/heads/main') }}
+                  cache-cleanup: always
+
+            - name: rust-analyzer and the standard library's sources, which the Rust tests analyse with (runners have rustup)
+              if: inputs.part == 'jvm'
+              shell: bash
+              run: rustup component add rust-analyzer rust-src
+
+            - name: Xvfb and EGL, which the integration tests open and draw their windows with (ditto.gradle.HeadlessDisplay, toolkit.ui.host.Egl)
+              if: runner.os == 'Linux'
+              run: sudo apt-get update && sudo apt-get install -y xvfb libegl1 libegl-mesa0
+
+            - name: OpenGL, which the interface draws with, on Windows' runner
+              if: runner.os == 'Windows' && inputs.part != 'native'
+              shell: bash
+              run: .github/scripts/windows-opengl.sh
+
+            - uses: actions/download-artifact@v4
+              if: inputs.analysis
+              with:
+                  name: analysis-${{ inputs.system }}
+                  path: build/analysis
+
+            - name: Build and test
+              shell: bash
+              # Every failure of a run told at once. A temporary directory with its whole name: Windows' runner names its own
+              # in the short form (RUNNER~1), which a language server reports each place in twice.
+              env:
+                  TEMP: ${{ runner.temp }}
+                  TMP: ${{ runner.temp }}
+              # A Linux runner out of memory only says it was shut down: its last lines tell how much there was, and who had it.
+              run: |
+                  if [ "$RUNNER_OS" = Linux ]; then
+                      trap 'kill $(jobs -p) 2>/dev/null || true' EXIT
+                      while sleep 15; do free -m | awk 'NR == 2 && $7 < 4000 { print "memory left: " $7 " MB"; system("ps -eo rss,comm,args --sort=-rss | head -7 | cut -c1-150") }'; done &
+                  fi
+                  if [ "${{ inputs.analysis }}" = true ]; then analysis="-Pditto.ide.library=$(ls build/analysis/*)"; fi
+                  ./gradlew ${{ inputs.tasks }} ${analysis:-} -Pditto.system=${{ inputs.system }} --continue
+
+            # The JVM's library among them, as Publish takes it from the same task.
+            - name: The Linux program and its libraries load on every Linux it is for
+              if: inputs.system == 'linux' && inputs.part == 'package'
+              run: python3 scripts/glibc-check.py ditto-ide-app/build/native-image ditto-ide-app/build/package-native
+
+            # The JVM and native packaged smoke pictures, printed to the log and kept with the run on every system (IDE-151).
+            - name: Smoke pictures
+              if: always() && inputs.part == 'package'
+              shell: bash
+              run: |
+                  shopt -s nullglob
+                  pictures=(ditto-ide-app/build/ide-smoke/*.png)
+                  if [ ${#pictures[@]} -eq 0 ]; then
+                      echo "No smoke pictures produced under ditto-ide-app/build/ide-smoke"
+                  else
+                      ls -lh "${pictures[@]}"
+                      sha256sum "${pictures[@]}"
+                  fi
+
+            - uses: actions/upload-artifact@v4
+              if: inputs.part == 'package'
+              with:
+                  name: smoke-pictures-${{ inputs.system }}
+                  path: ditto-ide-app/build/ide-smoke/*.png
+                  if-no-files-found: error
+                  retention-days: 14
+
+            # What a person installs: this commit's program for Windows, to take once the whole run has passed.
+            - name: The Windows program's commit and SHA-256
+              if: inputs.system == 'windows' && inputs.part == 'package'
+              shell: bash
+              run: |
+                  cd ditto-ide-app/build/package-native
+                  sha256sum ditto-ide.exe | tee ditto-ide.exe.sha256
+                  echo "$GITHUB_SHA" > commit.txt
+
+            - uses: actions/upload-artifact@v4
+              if: inputs.system == 'windows' && inputs.part == 'package'
+              with:
+                  name: ditto-ide-windows
+                  path: |
+                      ditto-ide-app/build/package-native/ditto-ide.exe
+                      ditto-ide-app/build/package-native/ditto-ide.exe.sha256
+                      ditto-ide-app/build/package-native/commit.txt
+                  if-no-files-found: error
+                  retention-days: 14
+                  # The program is compressed already.
+                  compression-level: 0
+
+            - name: Failed tests' output
+              if: failure()
+              shell: bash
+              run: shopt -s nullglob; for f in */build/test-results/*/*.xml; do grep -q "<failure" "$f" && sed -n '/<failure/,/<\/failure>/p' "$f" | head -100; sed -n '/<system-out>/,$p' "$f" | head -400; done; find . -path '*/build/crashes/*' 2>/dev/null; cat */build/crashes/* 2>/dev/null | head -200 || true
+
+            - name: Test reports
+              if: failure()
+              uses: actions/upload-artifact@v4
+              with:
+                  name: test-reports-${{ inputs.system }}-${{ inputs.part }}
+                  path: |
+                      */build/test-results
+                      */build/crashes
+                      build/stopped-tests
+
+            # Kept, they were 6 of the repository's 10 GB, a set of its own for each part, and pushed out what takes long to make
+            # again. setup-gradle saves after the last step, so what is gone here is downloaded by the next run instead.
+            - name: Downloaded dependencies stay out of the cache
+              if: always() && inputs.part != 'analysis'
+              shell: bash
+              run: |
+                  ./gradlew --stop || true
+                  rm -rf "${GRADLE_USER_HOME:-$HOME/.gradle}/caches/modules-2" || echo "::warning::Some downloaded dependencies could not be removed"

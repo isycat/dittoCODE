@@ -1,5 +1,7 @@
 package ditto.ide
 
+import com.isycat.compose.ditto.Tone
+import ditto.ide.code.startsPrograms
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -11,6 +13,7 @@ import ditto.ide.code.CodeLayoutInfo
 import ditto.ide.code.CodeMark
 import ditto.ide.code.CodeThemes
 import ditto.ide.code.Place
+import ditto.ide.code.Selection
 import ditto.ide.lsp.LanguageServerClient
 import ditto.ide.lsp.ServerAccess
 import kotlinx.coroutines.CoroutineScope
@@ -19,9 +22,17 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
+import toolkit.text.loc
 
-/** How long the text rests before the counts of uses above its declarations are asked for again, in milliseconds. */
+/** How long after a document opens the counts of uses above its declarations are asked for, in milliseconds. */
 private const val COUNT_PAUSE_MILLIS = 400L
+
+/**
+ * How long an edited text rests before they are asked for again, in milliseconds: each count is a search of the workspace
+ * that rust-analyzer does not stop midway, and one under way as typing goes on holds the next completion up by half a
+ * second. The counts there are stay in sight meanwhile.
+ */
+private const val RECOUNT_PAUSE_MILLIS = 2_000L
 
 /** How long the caret rests before the uses of the name under it are asked for, in milliseconds. */
 private const val USES_PAUSE_MILLIS = 40L
@@ -57,7 +68,7 @@ class ServerDocumentAnalysis(
     }
     private val intentionSource = ServerIntentionSource(editor, document, documents, access, expand = { expansion.show(it) }) { readings }
     private val intentions = IntentionsUi(editor, document, documents, scope, intentionSource) { completion.open != null || renaming.renaming != null }
-    private val refactoring = ServerRefactoring(editor, document, scope, access, intentionSource) { renaming.start() }
+    private val refactoring = ServerRefactoring(editor, document, documents, scope, access, intentionSource) { renaming.start() }
 
     @Composable
     override fun Run() {
@@ -93,7 +104,7 @@ class ServerDocumentAnalysis(
                     editor.markOver(emptyMap())
                     editor.uses = ditto.ide.code.FoundMatches(uses.map { it.start }.toIntArray(), uses.map { it.end }.toIntArray(), -1, revision)
                 }
-                marks.stripes = uses.map { use -> ditto.ide.code.CodeStripe(buffer.placeOf(use.start).line, ditto.ide.code.kotlin.KotlinOccurrenceMarks.keyOf(use)) }
+                marks.stripes = uses.map { use -> buffer.placeOf(use.start).let { ditto.ide.code.CodeStripe(it.line, ditto.ide.code.kotlin.KotlinOccurrenceMarks.keyOf(use), it.column) } }
             }
         }
         LaunchedEffect(editor, document.file) {
@@ -134,9 +145,10 @@ class ServerDocumentAnalysis(
                             }
                             // The counts of uses above declarations, asked for once the text rests, and again as it says they changed.
                             val counting = launch {
+                                val opened = editor.revision
                                 kotlinx.coroutines.flow.combine(snapshotFlow { editor.revision }, server.loaded, server.lensesRefreshed) { revision, loaded, _ -> revision to loaded }.collectLatest { (revision, loaded) ->
                                     if (!loaded || document.readOnly) return@collectLatest
-                                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { delay(COUNT_PAUSE_MILLIS) }
+                                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { delay(if (revision == opened) COUNT_PAUSE_MILLIS else RECOUNT_PAUSE_MILLIS) }
                                     val found = access.lenses(server, file) ?: return@collectLatest
                                     if (editor.revision != revision) return@collectLatest
                                     val buffer = editor.buffer
@@ -181,7 +193,13 @@ class ServerDocumentAnalysis(
                     }
                 }
                 val why = server.ended()
-                if (why != said) documents.log.warning("${access.analysisName} of ${document.name} is off: $why")
+                if (why != said) {
+                    if (server.installed) documents.tell("${access.analysisName} of ${document.name} is off: $why", Tone.Failed, document)
+                    // Nothing failed: said once for all the language's files, and it goes by itself. A page can install nothing: the log has it.
+                    else if (documents.data(TOLD_MISSING).add(access.analysisName)) "${access.analysisName} is off: $why".let { text ->
+                        if (startsPrograms) documents.tell(text, Tone.Quiet, document) else documents.log.info(text)
+                    }
+                }
                 said = why
                 delay(access.retryMillis)
             }
@@ -210,9 +228,9 @@ class ServerDocumentAnalysis(
     override fun Status() = renaming.Status()
 
     override val rename: () -> Unit = { renaming.start() }
-    override val introduceVariable: () -> Unit = { refactoring.run(listOf("Extract into variable"), "Nothing here to introduce a variable for") }
-    override val extractFunction: () -> Unit = { refactoring.run(listOf("Extract into function"), "Nothing here to extract a function from") }
-    override val inline: () -> Unit = { refactoring.run(listOf("Inline variable", "Inline call", "Inline"), "Nothing here to inline") }
+    override val introduceVariable: () -> Unit = { refactoring.run(listOf("Extract into variable"), "Nothing here to introduce a variable for".loc) }
+    override val extractFunction: () -> Unit = { refactoring.run(listOf("Extract into function"), "Nothing here to extract a function from".loc) }
+    override val inline: () -> Unit = { refactoring.run(listOf("Inline variable", "Inline call", "Inline"), "Nothing here to inline".loc) }
 
     /** Goes to where the name at a place is declared, as the server finds it: here, in another file, or in a library's source. */
     override val goToDefinition: (Place) -> Unit = { place ->
@@ -230,7 +248,7 @@ class ServerDocumentAnalysis(
         }
     }
 
-    override val documentation: suspend (Place) -> String? = { place -> access.running(document.file)?.hover(document.file, place) }
+    override val inspect: suspend (Selection, Boolean) -> Inspection? = { at, _ -> access.running(document.file)?.inspect(document.file, at.start) }
 
     /** Lists the uses of the name at a place across the project, as the server finds them (Find Usages). */
     override val findUsages: (Place, Boolean) -> Unit = { place, _ ->
@@ -242,7 +260,7 @@ class ServerDocumentAnalysis(
             if (editor.revision != revision) return@launch
             val uses = usagesOf(name, found)
             if (name.isEmpty() || !documents.usages.show(uses)) {
-                editor.hint = if (name.isEmpty()) "Nothing here to find the usages of" else "No usages of $name found in the project"
+                documents.tellAt(editor, if (name.isEmpty()) "Nothing here to find the usages of".loc else "No usages of {name} found in the project".loc("name" to name), Tone.Quiet)
             }
         }
     }
@@ -270,7 +288,7 @@ class ServerDocumentAnalysis(
             val server = access.running(document.file) ?: return@launch
             val found = server.implementations(document.file, place)
             if (editor.revision != revision) return@launch
-            if (!documents.usages.showImplementations(usagesOf(nameAt(place), found))) editor.hint = "No implementations found"
+            if (!documents.usages.showImplementations(usagesOf(nameAt(place), found))) documents.tellAt(editor, "No implementations found".loc, Tone.Quiet)
         }
     }
 
@@ -348,3 +366,6 @@ internal fun offsetIn(text: String, starts: IntArray, place: Place): Int =
 internal fun givenLiteral(line: String, column: Int): Boolean = RUST_LITERAL_GIVEN.matches(line.substring(column.coerceIn(0, line.length)))
 
 private val RUST_LITERAL_GIVEN = Regex("""\s*=\s*(-?[0-9][0-9_]*(\.[0-9_]+)?([eE][+-]?[0-9_]+)?([iu](8|16|32|64|128|size)|f32|f64)?|b?"([^"\\]|\\.)*"|b?'([^'\\]|\\.)+'|true|false)\s*;\s*(//.*)?""")
+
+/** The analyses whose server is not installed, each told of once. */
+private val TOLD_MISSING = DocumentsData { HashSet<String>() }

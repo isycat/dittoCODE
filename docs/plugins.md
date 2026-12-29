@@ -2,7 +2,12 @@
 
 A plugin adds a language to dittoCODE's code editors, or adds to one they have, without a rebuild. It is a directory
 in `~/.dittocode/plugins` (the person's) or in `plugins` beside the program (shipped with it), read as the program
-starts. A plugin can provide languages, grammars, language servers, formatters and editor extensions.
+starts. A plugin can provide languages, grammars, language servers, formatters and editor extensions. The native
+program and the JVM program load them alike.
+
+Beside the program is the directory that holds the file the person starts (`ditto-ide.exe`, `ditto-ide`), and the one
+that holds its own files (on macOS `Contents/MacOS` in the bundle). A plugin there and in the person's directory with the
+same `publisher` and `name` is the person's.
 
 ## Editor extensions on the JVM
 
@@ -28,8 +33,6 @@ In the jar, list the extension classes in
 Each must have a public no-argument constructor, a unique module ID and a compatible host API version.
 Each plugin shares the host API and gets a separate class loader. Register a `FileDocumentType` with
 `host.files` to open a file inside the host before the text editor tries it. No language declaration is required.
-
-The native program loads the language contributions below. It cannot display a JVM extension's Compose content.
 
 ## The directory
 
@@ -67,4 +70,6 @@ dittoCODE's own section, `dittocode`, names the programs that serve its language
 ## Languages the editor has
 
 A plugin may name a language the editor already has (`go`, `rust`): its grammar colours it, and its server and
-formatter serve it where the language's own module gives none.
+formatter serve it where the language's own module gives none. So may two plugins name one language: the first (by
+directory name, those beside the program before the person's) brings it, and the other's server and formatter serve it
+where the first gives none. A grammar is the last one's.

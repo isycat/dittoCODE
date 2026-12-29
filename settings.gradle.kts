@@ -21,6 +21,8 @@ pluginManagement {
         kotlin("plugin.compose") version kotlin
         id("com.isycat.native") version host
         id("com.isycat.packaging") version host
+        id("com.isycat.enhanced-maven-publish") version "1.0.0"
+        id("com.isycat.kotlin-compiler-multiplatform") version "0.2.0"
     }
 }
 
@@ -58,8 +60,13 @@ include(":ditto-ide")
 // Markdown's and Slang's language modules, on the code editors (IDE-137).
 include(":ditto-ide-markdown")
 include(":ditto-ide-slang")
+include(":ditto-ide-mermaid")
+include(":ditto-ide-svg")
+// The JavaScript engine Mermaid runs in, for the JVM and native.
+include(":ditto-ide-quickjs")
 include(":ditto-ide-makefile")
 include(":ditto-ide-kotlin")
+include(":ditto-ide-kotl")
 include(":ditto-ide-rust")
 include(":ditto-ide-json")
 include(":ditto-ide-yaml")
@@ -73,6 +80,10 @@ include(":ditto-ide-testing")
 include(":ditto-ide-native")
 // What a host in another runtime calls of ditto-ide: Kotlin checked in the JVM (docs/module-bridge.md in the host).
 include(":ditto-ide-services")
+// The Kotlin analysis compiled natively, which a native dittoCODE can carry in its Java's place (CODE-51).
+include(":ditto-ide-kotlin-native")
+// The same analysis as WebAssembly, for dittoCODE's page (CODE-68).
+include(":ditto-ide-kotlin-web")
 // Oniguruma built for the native targets: the TextMate grammars' expressions in a native dittoCODE.
 include(":ditto-ide-oniguruma")
 // The TextMate engine, for the JVM and native.
@@ -83,10 +94,11 @@ include(":ditto-ide-program")
 include(":ditto-ide-program-library")
 include(":ditto-ide-app")
 include(":ditto-ide-go")
+include(":ditto-ide-python")
 include(":ditto-ide-java")
+include(":ditto-ide-java-server")
 include(":ditto-ide-c")
 include(":ditto-ide-cpp")
 include(":ditto-ide-typescript")
 include(":ditto-ide-html")
 include(":ditto-ide-css")
-include(":ditto-kotl-demo")

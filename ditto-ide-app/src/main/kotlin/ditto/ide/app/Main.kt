@@ -7,15 +7,17 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.swing.Swing
 import com.isycat.editormodule.Command
-import com.isycat.editormodule.Log
 import ditto.ide.module.editorExtensions
 import com.isycat.editormodule.host.EditorProgram
+import com.isycat.editormodule.host.EditorSession
 import com.isycat.editormodule.host.HostDocuments
 import com.isycat.editormodule.host.HostExtensions
 import com.isycat.editormodule.frame.HostScreen
 import com.isycat.editormodule.host.HostSettings
+import com.isycat.editormodule.host.SessionHome
+import com.isycat.editormodule.host.sessionHome
 import com.isycat.editormodule.frame.HostWindows
-import com.isycat.editormodule.frame.SystemDialogs
+import com.isycat.editormodule.frame.WindowDialogs
 import com.isycat.editormodule.frame.rememberHostWindowState
 import ditto.ide.module.IdeDirectory
 import toolkit.files.Preferences
@@ -52,7 +54,7 @@ private const val OPENING_TIMINGS = "ide-opening-times.txt"
  */
 fun runIde(args: Array<String>, product: IdeProduct) {
     toolkit.files.Product.start(product.id, product.company)
-    ditto.ide.module.DittoLanguages.install()
+    installDittoCodeLanguages()
     /** Prints, for `--timed`, how long after the process started a step of the start ended. */
     fun startStep(step: String) = println("${product.program} step $step: ${sinceStart()} ms")
     val timed = "--timed" in args
@@ -136,15 +138,23 @@ fun runIde(args: Array<String>, product: IdeProduct) {
     // What the first picture does not need waits until the window has drawn (toolkit.ui.FirstPicture).
     toolkit.ui.FirstPicture.hold()
     val preferences = if (OffScreen.running) null else idePreferences(program)
+    // Its unsaved work kept against a crash and its log, where the native program keeps them; off the screen, nothing.
+    // The log's oldest runs go on the IO threads, for as long as the program runs.
+    val home = if (OffScreen.running) SessionHome.NOTHING
+    else sessionHome(toolkit.files.Product.home().resolve(program.id).filePath, program.id, kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO))
     // The keys and modules made before the first composition starts: Compose state made on another thread while that
     // composition's snapshot is open cannot be read in it ("created after the snapshot was taken"), as on a busy machine.
     val made = parts.join()
-    toolkit.ui.host.runApplication {
+    // Where a failure of the interface ends it, what is unsaved is kept first, and offered back at the next start.
+    var running: HostDocuments? = null
+    toolkit.ui.host.runApplication(onFailure = { running?.let(::keepAfterFailure) }) {
         val scope = androidx.compose.runtime.rememberCoroutineScope()
         val state = androidx.compose.runtime.remember {
             if (timed) startStep("composition started")
             card.step(OPENING)
-            ideDocuments(program, scope, preferences, made, onQuit = ::exitApplication).also { s ->
+            ideSession(program, scope, made, home, onQuit = ::exitApplication).documents.also { s ->
+                running = s
+                reportAs(product.id, product.name, "desktop", s)
                 dir?.let { s.openDirectory(it.filePath) }
                 file?.let { s.open(it.filePath) }
                 if (timed) startStep("directory opened")
@@ -174,10 +184,10 @@ fun runIde(args: Array<String>, product: IdeProduct) {
         // Its windows' taskbar wears the rounded-tile logo; the top-left title bar wears the borderless transparent mark.
         val icon = toolkit.ui.drawnIcon(product.logo)
         val titleBarIcon = toolkit.ui.drawnIcon(product.splashLogo)
-        androidx.compose.runtime.CompositionLocalProvider(toolkit.ui.LocalAppIcon provides titleBarIcon, LocalIdeProduct provides product) {
+        val files = androidx.compose.runtime.remember { ideFiles { state.workspace } }
+        androidx.compose.runtime.CompositionLocalProvider(toolkit.ui.LocalAppIcon provides titleBarIcon, LocalIdeProduct provides product, toolkit.ui.LocalFilesInWindow provides files) {
             HostWindows(state, program, rememberHostWindowState(preferences), icon, fileTypes) {
                 if (timed) androidx.compose.runtime.remember { startStep("window made") }
-                EditorTheme { toolkit.ui.LastCrashNotice(product.name) }
                 // Put away once the window's first frame is drawn.
                 androidx.compose.runtime.LaunchedEffect(Unit) {
                     androidx.compose.runtime.withFrameNanos {}
@@ -222,6 +232,15 @@ fun runIde(args: Array<String>, product: IdeProduct) {
     kotlin.system.exitProcess(0)
 }
 
+/** Keeps what [documents] have unsaved as a failure ends the IDE, for [KEPT_WITHIN_MILLIS] at most. On AWT's event thread, which waits. */
+private fun keepAfterFailure(documents: HostDocuments) {
+    val kept = kotlinx.coroutines.runBlocking { kotlinx.coroutines.withTimeoutOrNull(KEPT_WITHIN_MILLIS) { documents.keepAfterFailure() } }
+    if (kept == null) documents.log.warning("the unsaved work was not kept within $KEPT_WITHIN_MILLIS ms")
+}
+
+/** How long a failure's end waits for the unsaved work to be written. */
+private const val KEPT_WITHIN_MILLIS = 5_000L
+
 /**
  * Whatever ends the IDE is kept in a report, and shown as it next opens. A run off the screen is a check's, never the
  * person's, and keeps nothing of theirs (preferences, opening times): nor its end, which a check that stops it outright
@@ -251,18 +270,22 @@ internal class IdeParts(val settings: HostSettings<Command>, val extensions: Hos
     }
 }
 
-/** The IDE's documents on the host, of [parts], keeping what the IDE keeps of its own (the directories and files opened lately, its window) in [preferences]. */
-internal fun ideDocuments(
+/**
+ * The IDE's run on the host, of [parts]: the session every program on it runs as, natively too, with the documents the IDE
+ * has everywhere ([ideDocuments]); what lasts beyond it in [home].
+ */
+internal fun ideSession(
     program: EditorProgram,
     scope: kotlinx.coroutines.CoroutineScope,
-    preferences: Preferences?,
     parts: IdeParts = IdeParts.of(program),
-    dialogs: com.isycat.editormodule.host.HostDialogs = SystemDialogs,
+    home: SessionHome = SessionHome.NOTHING,
+    dialogs: com.isycat.editormodule.host.HostDialogs = WindowDialogs,
     platform: com.isycat.editormodule.host.HostPlatform = com.isycat.editormodule.host.systemHost,
     onQuit: () -> Unit = {},
-): HostDocuments = HostDocuments(program.name, parts.extensions, Log(), dialogs, scope, preferences, parts.settings, onQuit = onQuit, platform = platform, newMakesDocument = true, worksWhereOpened = true,
-    directoryOf = ::ideDirectoryOf)
-
+): EditorSession = EditorSession(
+    program, emptyList(), scope, dialogs, home, onQuit, platform, shared = parts.settings, installed = parts.extensions,
+    makeDocuments = { session -> ideDocuments(session) },
+)
 
 /**
  * `<program> --smoke <directory> <png>`: the window as it would show [dir], its first shader or else Kotlin file in front, drawn
@@ -277,7 +300,7 @@ private fun smoke(product: IdeProduct, dir: Path, picture: Path) {
         val program = ideProgram(product)
         var state: HostDocuments? = null
         javax.swing.SwingUtilities.invokeAndWait {
-            state = ideDocuments(program, kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Swing), null).also { it.openDirectory(dir.toAbsolutePath().normalize().filePath) }
+            state = ideSession(program, kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Swing)).documents.also { it.openDirectory(dir.toAbsolutePath().normalize().filePath) }
         }
         val documents = state!!
         // A dialect's file of declarations first (a shader), which is analysed with its own compiler's checks as well as Kotlin's.
@@ -293,9 +316,8 @@ private fun smoke(product: IdeProduct, dir: Path, picture: Path) {
         var scene: androidx.compose.ui.ImageComposeScene? = null
         javax.swing.SwingUtilities.invokeAndWait {
             scene = androidx.compose.ui.ImageComposeScene(1400, 900, androidx.compose.ui.unit.Density(1f), kotlinx.coroutines.Dispatchers.Swing) {
-                // The program's own colours over the host's base, as its frame provides them around its windows.
-                androidx.compose.runtime.CompositionLocalProvider(LocalIdeProduct provides product, toolkit.ui.LocalColors provides checkNotNull(program.colors)) {
-                    EditorTheme { HostScreen(documents, program, null, androidx.compose.ui.window.WindowState(), onSearch = {}) }
+                androidx.compose.runtime.CompositionLocalProvider(LocalIdeProduct provides product) {
+                    EditorTheme { HostScreen(documents, program, null, onSearch = {}) }
                 }
             }
         }

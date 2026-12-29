@@ -1,10 +1,18 @@
 name: Build
 
 # Compiles every module, builds the native IDE library and runs the unit and integration tests (the latter in windows on
-# a virtual display), against the editor-module host as published at https://repo.isycat.com.
+# a virtual display on Linux) on Linux, Windows and macOS, and packages and starts the program on each, against the
+# editor-module host as published at https://repo.isycat.com.
 
 on:
     workflow_dispatch:
+        inputs:
+            only:
+                description: 'One part alone, such as "windows jvm"; empty for all'
+                default: ''
+            tasks:
+                description: 'What that part runs instead, such as ":ditto-ide:jvmGradleTest --tests *GradleBuildsTest*"'
+                default: ''
     push:
         branches: [ dev, main ]
         paths-ignore:
@@ -15,71 +23,75 @@ on:
             - "**.md"
             - "LICENSE"
 
+# Linux with Windows, and macOS, each have a queue for a branch: what runs is never cut short, and only the newest push waits.
+# So a push's Windows program does not wait for the Macs of the push before it. A push whose turn a newer one took ends as
+# cancelled, never as passed: only a run that passed tells of all three systems.
 jobs:
     build:
+        name: Linux and Windows
+        concurrency:
+            group: build-${{ github.ref }}-${{ inputs.only }}-${{ inputs.tasks }}
+            cancel-in-progress: false
+        uses: ./.github/workflows/build-linux-windows.yml
+        permissions:
+            contents: read
+            actions: read
+        with:
+            only: ${{ inputs.only || '' }}
+            tasks: ${{ inputs.tasks || '' }}
+
+    # The same on macOS once the others have passed: GitHub gives five Macs at once, for every repository and every publish,
+    # and a run that had failed already waited for one.
+    mac:
+        name: macOS
+        needs: build
+        # A run asked for by hand tells of every system, whatever failed.
+        if: ${{ success() || (github.event_name == 'workflow_dispatch' && !cancelled() && needs.build.result != 'cancelled') }}
+        concurrency:
+            group: build-mac-${{ github.ref }}-${{ inputs.only }}-${{ inputs.tasks }}
+            cancel-in-progress: false
+        uses: ./.github/workflows/build-mac.yml
+        permissions:
+            contents: read
+            actions: read
+        with:
+            only: ${{ inputs.only || '' }}
+            tasks: ${{ inputs.tasks || '' }}
+
+    # What newer caches have replaced is deleted, so GitHub's 10 GB holds what the next run reads (scripts/prune-caches.py),
+    # whatever the run came to: a cache goes only where a newer one is saved. Once when Linux and Windows are done, as the
+    # Macs may be long, and again at the end.
+    caches-linux-windows:
+        name: Replaced caches, Linux and Windows done
+        needs: build
+        if: ${{ always() && github.ref == 'refs/heads/dev' }}
         runs-on: ubuntu-latest
         permissions:
             contents: read
+            actions: write
         steps:
             - uses: actions/checkout@v4
 
-            - uses: actions/setup-java@v4
-              with:
-                  java-version: '21'
-                  distribution: 'temurin'
+            - run: python3 scripts/test_prune_caches.py
 
-            # Gradle's build cache (compiles, links, tests) is read by every run and written by the runs on dev and main: the
-            # action writes it only on the default branch otherwise, which is not dev, so no run reused another's work.
-            - uses: gradle/actions/setup-gradle@v4
-              with:
-                  cache-read-only: ${{ github.ref != 'refs/heads/dev' && github.ref != 'refs/heads/main' }}
+            - name: Delete them, and list what GitHub holds
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: python3 scripts/prune-caches.py false
 
-            - name: rust-analyzer and the standard library's sources, which the Rust tests analyse with (runners have rustup)
-              shell: bash
-              run: rustup component add rust-analyzer rust-src
-
-            - name: Xvfb and EGL, which the integration tests open and draw their windows with (ditto.gradle.HeadlessDisplay, toolkit.ui.host.Egl)
-              run: sudo apt-get update && sudo apt-get install -y xvfb libegl1 libegl-mesa0
-
-            - name: Build and test
-              run: ./gradlew productFree build integrationTest
-
-            - name: Failed tests' output
-              if: failure()
-              run: for f in */build/test-results/*/*.xml; do grep -q "<failure" "$f" && sed -n '/<system-out>/,$p' "$f" | head -400; done; ls -R */build/crashes 2>/dev/null; cat */build/crashes/* 2>/dev/null | head -200
-
-            - name: Test reports
-              if: failure()
-              uses: actions/upload-artifact@v4
-              with:
-                  name: test-reports
-                  path: |
-                      */build/test-results
-                      */build/crashes
-                      build/stopped-tests
-
-    # The rust-analyzer the packaged dittoCODE ships, run on each system it ships for (it is fetched per system).
-    shipped-rust-analyzer:
-        strategy:
-            fail-fast: false
-            matrix:
-                os: [ ubuntu-latest, windows-latest, macos-latest ]
-        runs-on: ${{ matrix.os }}
+    # What no entry names goes only after a run whose every part passed, and so read all it needs.
+    caches:
+        name: Replaced caches
+        needs: [ build, mac ]
+        if: ${{ always() && github.ref == 'refs/heads/dev' }}
+        runs-on: ubuntu-latest
         permissions:
             contents: read
+            actions: write
         steps:
             - uses: actions/checkout@v4
 
-            - uses: actions/setup-java@v4
-              with:
-                  java-version: '21'
-                  distribution: 'temurin'
-
-            # Gradle's build cache (compiles, links, tests) is read by every run and written by the runs on dev and main: the
-            # action writes it only on the default branch otherwise, which is not dev, so no run reused another's work.
-            - uses: gradle/actions/setup-gradle@v4
-              with:
-                  cache-read-only: ${{ github.ref != 'refs/heads/dev' && github.ref != 'refs/heads/main' }}
-
-            - name: The shipped rust-analyzer over a Cargo fixture
-              run: ./gradlew :ditto-ide-app:smokeRustAnalyzer
+            - name: Delete them, and list what GitHub holds
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: python3 scripts/prune-caches.py ${{ needs.build.result == 'success' && needs.mac.result == 'success' && !inputs.only && !inputs.tasks }}

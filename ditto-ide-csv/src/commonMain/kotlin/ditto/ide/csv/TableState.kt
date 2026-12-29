@@ -13,7 +13,9 @@ import ditto.ide.code.EditKind
 import ditto.ide.code.FindQuery
 import ditto.ide.code.Place
 import ditto.ide.code.Selection
+import ditto.ide.code.TableSort
 import ditto.ide.code.Unicode
+import ditto.ide.code.clicked
 import ditto.ide.csv.DelimitedLanguage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
@@ -28,7 +30,7 @@ data class Cell(val row: Int, val column: Int)
  * cells are selected, what is being typed into one. Its text stays the [editor]'s, which the table reads and writes:
  * every edit is one of the text's undo steps, shared with the source view.
  */
-class TableState(val editor: CodeEditor, name: String) : AutoCloseable {
+class TableState(val editor: CodeEditor, val name: String) : AutoCloseable {
     val index = RecordIndex(editor.buffer, DelimitedFormat.of(name, editor.buffer) ?: DelimitedFormat.CSV)
 
     /** How its values are separated: found from the text and the file's name, or chosen by hand. */
@@ -69,21 +71,7 @@ class TableState(val editor: CodeEditor, name: String) : AutoCloseable {
      * tables sort by several columns.
      */
     fun sortBy(column: Int, adding: Boolean = false) {
-        val at = sort.indexOfFirst { it.column == column }
-        val now = sort.getOrNull(at)
-        if (!adding) {
-            sort = when {
-                now == null || sort.size > 1 -> listOf(TableSort(column, descending = false))
-                !now.descending -> listOf(TableSort(column, descending = true))
-                else -> emptyList()
-            }
-            return
-        }
-        sort = when {
-            now == null -> sort + TableSort(column, descending = false)
-            !now.descending -> sort.toMutableList().also { it[at] = TableSort(column, descending = true) }
-            else -> sort.filterIndexed { i, _ -> i != at }
-        }
+        sort = sort.clicked(column, adding)
     }
 
     /** What each column's filter field holds, by column. */
@@ -131,8 +119,19 @@ class TableState(val editor: CodeEditor, name: String) : AutoCloseable {
         }
     }
 
-    /** Whether the filter fields show, one under each column's name. */
-    var filtering by mutableStateOf(false)
+    /** What [column] is filtered by, in words: what is typed for it and its value list; empty where nothing is, or it does not read. */
+    fun filterSaid(column: Int): String =
+        listOfNotNull(filters[column]?.let(CellFilter::said), valueFilters[column]?.takeUnless { it.all }?.said).joinToString(", ")
+
+    private var filterShown by mutableStateOf(false)
+
+    /** Whether the filter panel shows; find's stands in the same place, so one closes as the other opens. */
+    var filtering: Boolean
+        get() = filterShown
+        set(value) {
+            if (value) showFind(false)
+            filterShown = value
+        }
 
     var findShown by mutableStateOf(false)
         private set
@@ -152,7 +151,10 @@ class TableState(val editor: CodeEditor, name: String) : AutoCloseable {
      * away and shows every row again.
      */
     fun showFind(shown: Boolean, replace: Boolean = false) {
-        if (shown) replacing = replace
+        if (shown) {
+            replacing = replace
+            filterShown = false
+        }
         if (shown == findShown) {
             if (shown) findOpened++
             return
@@ -173,6 +175,39 @@ class TableState(val editor: CodeEditor, name: String) : AutoCloseable {
 
     /** Counts the times find was opened, so its field takes the keyboard each time. */
     var findOpened by mutableIntStateOf(0)
+
+    /** How many rows there are below the header, those filtered out too. */
+    val totalRows: Int get() {
+        structure
+        return maxOf(0, index.size - headerRecords)
+    }
+
+    /** Whether the table shows other than the file holds, its sort and filters worked out, so they can be applied to it. */
+    val appliable: Boolean get() = !editor.readOnly && busy == null && !working && (sort.isNotEmpty() || (holdsBack && rowCount < totalRows))
+
+    /** Whether applying the view to the file is being asked about ([ApplyQuestion]). */
+    var asksApply by mutableStateOf(false)
+        private set
+
+    /** Asks whether to apply the view to the file, a cell being typed into written first. */
+    fun askApply() {
+        stopEditing(commit = true)
+        asksApply = true
+    }
+
+    fun dropApply() {
+        asksApply = false
+    }
+
+    /**
+     * Writes the file as the table shows it, as one undo step: its rows in the order they show, those filtered out deleted.
+     * A row edited since it was filtered or sorted stays where it shows. False where nothing changed, or the text was
+     * edited while it was worked out.
+     */
+    suspend fun applyView(): Boolean {
+        asksApply = false
+        return writeView(order = true, keep = true, displayed = rows?.order?.copyOf())
+    }
 
     /** What is shown, sorted, filtered and found, once worked out; null while every record shows as written and nothing is sought. */
     var rows: TableRows? by mutableStateOf(null)
@@ -204,6 +239,15 @@ class TableState(val editor: CodeEditor, name: String) : AutoCloseable {
     var scrollX by mutableFloatStateOf(0f)
     var scrollY by mutableFloatStateOf(0f)
 
+    /** Empty room over the header, scrolled away before the rows go under it, in pixels. */
+    internal var topRoom = 0f
+
+    /** How much of the rows is scrolled away under the header. */
+    internal val rowsFrom: Float get() = maxOf(0f, scrollY - topRoom)
+
+    /** Where the header stands. */
+    internal val headTop: Float get() = maxOf(0f, topRoom - scrollY)
+
     /** Widths the person gave columns by dragging their edges, in pixels, by column. */
     val widths = mutableStateMapOf<Int, Float>()
 
@@ -219,13 +263,8 @@ class TableState(val editor: CodeEditor, name: String) : AutoCloseable {
     var fitted: IntArray by mutableStateOf(IntArray(0))
         private set
 
-    /** [column]'s width to fit, in characters: with room for its place in the sort where the rows sort by several columns. */
-    fun fittedChars(column: Int): Int {
-        val chars = fitted.getOrElse(column) { MIN_CHARS }
-        if (sort.size < 2) return chars
-        val at = sort.indexOfFirst { it.column == column }
-        return if (at < 0) chars else chars + (at + 1).toString().length
-    }
+    /** [column]'s width to fit, in digits. */
+    fun fittedChars(column: Int): Int = fitted.getOrElse(column) { MIN_CHARS }
 
     /** The source shows its columns in their colours, by the separator ([DelimitedLanguage]), unless another language was chosen for it. */
     private fun colourColumns() {
@@ -315,7 +354,7 @@ class TableState(val editor: CodeEditor, name: String) : AutoCloseable {
         for (record in 0 until minOf(index.size, SAMPLE)) {
             val values = index.values(record)
             for (c in 0 until minOf(values.size, widths.size)) {
-                // A name has room for the filter's funnel and the sort arrow beside it.
+                // A name has room for the sort arrow, its place and the filter's funnel beside it.
                 val shown = displayLength(values[c]) + if (record == 0 && header) NAME_ROOM else 0
                 if (shown > widths[c]) widths[c] = minOf(MAX_CHARS, shown)
             }
@@ -478,9 +517,12 @@ class TableState(val editor: CodeEditor, name: String) : AutoCloseable {
      * Makes the change [make] works out from the records as they stand, off the UI thread, as one undo step named
      * [title]: a change to every record (a column added) that would stall the table where worked out on it. Only the
      * change itself is made here. Where the text was edited meanwhile, it is worked out again from the text as it is
-     * now. False where nothing changed or another such change is still being made.
+     * now, or with [only] the revision it must be made of, not at all. False where nothing changed or another such change
+     * is still being made.
      */
-    private suspend fun rewrite(title: String, make: (RecordsSnapshot) -> List<CodeEditor.Replacement>, after: (() -> Unit)? = null): Boolean {
+    private suspend fun rewrite(
+        title: String, make: (RecordsSnapshot) -> List<CodeEditor.Replacement>, only: Long? = null, after: (() -> Unit)? = null,
+    ): Boolean {
         if (editor.readOnly || busy != null) return false
         busy = title
         try {
@@ -496,6 +538,7 @@ class TableState(val editor: CodeEditor, name: String) : AutoCloseable {
             }
             for (attempt in 0 until OFF_THREAD_ATTEMPTS) {
                 val revision = editor.buffer.revision
+                if (only != null && revision != only) return false
                 val records = index.snapshot()
                 val worked = withContext(Dispatchers.Default) { work(records, ahead = true) } ?: return false
                 if (editor.buffer.revision != revision) continue
@@ -510,6 +553,7 @@ class TableState(val editor: CodeEditor, name: String) : AutoCloseable {
                 if (changed) return true
             }
             // Edited each time it was worked out: worked out here, where the text cannot change under it.
+            if (only != null && editor.buffer.revision != only) return false
             val made = work(index.snapshot(), ahead = false) ?: return false
             return commitRewrite(title, made, after, prepare = true)
         } finally {
@@ -603,8 +647,9 @@ class TableState(val editor: CodeEditor, name: String) : AutoCloseable {
      * both, the file as the table shows it. The header stays first. A last record whose quote is left open stays last,
      * where it cannot take in the records after it. The view then shows the file as it now is, the sort and filters
      * written put away; undoing puts the text and them back. Worked out off the UI thread. False where nothing changed.
+     * With [displayed], the records as the table shows them, those are written rather than the rows worked out anew.
      */
-    suspend fun writeView(order: Boolean, keep: Boolean): Boolean {
+    suspend fun writeView(order: Boolean, keep: Boolean, displayed: IntArray? = null): Boolean {
         val sorting = if (order) sort else emptyList()
         if (editor.readOnly || index.size == 0 || (sorting.isEmpty() && !(keep && holdsBack))) return false
         val header = headerRecords
@@ -623,8 +668,10 @@ class TableState(val editor: CodeEditor, name: String) : AutoCloseable {
             order -> "Sort the file".loc
             else -> "Delete the rows filtered out".loc
         }
+        // The rows as shown number the records of the text as it stands now, and of no later one.
+        val of = displayed?.let { editor.buffer.revision }
         val changed = rewrite(title, { records ->
-            val shown = TableRows.compute(records, header, typed, query, only, sorting, values)?.order ?: return@rewrite emptyList()
+            val shown = displayed ?: TableRows.compute(records, header, typed, query, only, sorting, values)?.order ?: return@rewrite emptyList()
             val first = minOf(header, records.size)
             if (shown.size == records.size - first && shown.indices.all { shown[it] == first + it }) {
                 unchanged = true
@@ -645,7 +692,7 @@ class TableState(val editor: CodeEditor, name: String) : AutoCloseable {
             if (openShown) add(last)
             val end = records.lastLine(last)
             listOf(CodeEditor.Replacement(Place.START, Place(end, records.line(end).length), out.toString()))
-        }) {
+        }, only = of) {
             written()
             editor.undo.record(ViewEdit(before, viewState()))
         }
@@ -987,7 +1034,7 @@ class TableState(val editor: CodeEditor, name: String) : AutoCloseable {
         const val SAMPLE = 200
 
         /** How many characters' room a column's name has beside it: the filter's funnel and the sort arrow. */
-        const val NAME_ROOM = 4
+        const val NAME_ROOM = 7
 
         /** How many replacements one edit makes field by field; more go as one change over their lines. */
         const val MERGE_FROM = 256
@@ -1043,11 +1090,18 @@ class TableState(val editor: CodeEditor, name: String) : AutoCloseable {
         const val MIN_CHARS = 3
         const val MAX_CHARS = 48
 
-        /** How many characters wide [value] shows, wide (East Asian) characters as two. */
+        /** How wide [value] shows, in digits: as the interface's letters are, narrow and wide, rounded up. */
         fun displayLength(value: String): Int {
-            var n = 0
-            for (c in value) n += if (c.code in 0x1100..0xFFDC && Unicode.script(c.code) in WIDE_SCRIPTS) 2 else 1
-            return n
+            var tenths = 0
+            for (c in value) tenths += when (c) {
+                in "iljI|.,:;'!`" -> 5
+                in "ftr()[]{} -/\\\"" -> 7
+                in "mwMW@%" -> 17
+                in 'A'..'Z' -> 13
+                in '\u0000'..'\u10FF' -> 10
+                else -> if (Unicode.script(c.code) in WIDE_SCRIPTS) 18 else 12
+            }
+            return (tenths + 9) / 10
         }
 
         /** A column's letters as spreadsheets name it: A to Z, then AA. */

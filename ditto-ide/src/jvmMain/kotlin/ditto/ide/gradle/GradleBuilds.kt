@@ -1,7 +1,6 @@
 package ditto.ide.gradle
 
-import androidx.compose.runtime.mutableLongStateOf
-import org.gradle.tooling.GradleConnector
+import kotlinx.coroutines.flow.update
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.nio.file.Files
@@ -47,15 +46,29 @@ object GradleBuilds {
         readsFrom = after
     }
 
+    /** What runs Gradle; given before any build is asked for where it is not this Java. */
+    @Volatile
+    var runs: GradleRuns = GradleTooling
+
+    /** Begins the checks made every [CHECK_SECONDS], as this object made does, where no build is followed: they free what Gradle's runs hold. */
+    internal fun follow() = Unit
+
     /** Counts the models given (on any thread), which what reads them follows to read them again. */
-    var revision: Long
-        get() = counted.longValue
-        internal set(value) {
-            counted.longValue = value
-            given.value = value
-        }
-    private val counted = mutableLongStateOf(0)
-    private val given = kotlinx.coroutines.flow.MutableStateFlow(0L)
+    val revision: Long get() = counted.value
+
+    /**
+     * What revisions count from. The Java beside a native analysis is told to count from above all that one did, so that
+     * what waits for the next has it at once where that Java takes over ([ditto.ide.library.NeedsJava]).
+     */
+    internal val FIRST = java.lang.Long.getLong("ditto.ide.revisions", 0L)
+    private val counted = ditto.ide.code.SharedState(FIRST)
+
+    /** Counts one more: a model given, or anything else the open files are analysed again for. On any thread. */
+    internal fun changed() {
+        val now = counted.update { it + 1 }
+        given.update { maxOf(it, now) }
+    }
+    private val given = kotlinx.coroutines.flow.MutableStateFlow(FIRST)
 
     /** [revision] followed without Compose's snapshots, which a JVM with no window (the native program's) never applies. */
     val revisions: kotlinx.coroutines.flow.StateFlow<Long> = given
@@ -75,11 +88,21 @@ object GradleBuilds {
         /** The model's code roots as the IDE names them, each with whether it holds tests. */
         @Volatile internal var codeRoots: Map<Path, Boolean> = emptyMap()
 
+        /** Gradle's model of it; null until it is read. */
         @Volatile var model: GradleModel? = null
             internal set
+        /** What its files say of it ([GradleText]) while there is no [model]: not read yet, or Gradle failed, or none runs here. */
+        @Volatile internal var asText: GradleModel? = null
+        /** The best known of it: Gradle's [model], else [asText]. */
+        internal val known: GradleModel? get() = model ?: asText
+        /** Whether it is no longer followed ([forget]). */
+        @Volatile internal var forgotten = false
         @Volatile var syncing = false
             internal set
         @Volatile var failure: String? = null
+            internal set
+        /** Whether [failure] is of the tasks run after the build was read ([GradleModel.made]), its model being the newest. */
+        @Volatile var madeInPart = false
             internal set
         /** Whether Gradle is making (or is to make) the files its model names as made by its tasks ([GradleModel.made]). */
         val making: Boolean get() = makes.get() > 0
@@ -90,13 +113,19 @@ object GradleBuilds {
             internal set
         /**
          * Where Gradle could not read the build, the classpath of each script Gradle gave all the same
-         * (GradleSync.GradleFailure.scripts): what a script the model before does not name (every script, where none was
+         * ([GradleRunFailure.scripts]): what a script the model before does not name (every script, where none was
          * read) is analysed with until a read succeeds.
          */
         @Volatile var failedScripts: List<GradleModel.Script> = emptyList()
             internal set
         // The build files' stamp when last fingerprinted (BuildFiles.stamp); touched on the builds' thread only.
         internal var stamp = 0L
+        /** How many times Gradle was asked for its model, for measures: [GradleBuilds.syncs] counts every build's. */
+        @Volatile internal var syncs = 0
+        // When Gradle's run for it was first put off for an analysis ([putOff]), in nanoseconds; null where none is.
+        @Volatile internal var putOffAt: Long? = null
+        // When a file it is read from was last shown and no daemon was started for it yet ([warm]), in nanoseconds.
+        @Volatile internal var shownAt: Long? = null
         // Open once the kept model has been read (or found missing): milliseconds after the build is first asked for.
         internal val kept = java.util.concurrent.CountDownLatch(1)
     }
@@ -116,15 +145,15 @@ object GradleBuilds {
         val outer = root.parent?.let(::rootOf) ?: return root
         val owner = ownerOf(outer)
         val build = builds[owner] ?: return root
-        val model = build.model ?: return root
+        val model = build.known ?: return root
         return if (model.hasProject(build.inModel(root))) owner else root
     }
 
     /** What is read of [file]'s build now: its model and why its last read failed; null outside a build. */
-    fun readOf(file: Path): Pair<GradleModel?, String?>? = buildOf(file)?.let { it.model to it.failure }
+    fun readOf(file: Path): Pair<GradleModel?, String?>? = buildOf(file)?.let { it.known to it.failure }
 
-    /** The model of the build [file] belongs to, as it is now (null until one is read, or outside a build). */
-    fun modelOf(file: Path): GradleModel? = buildOf(file)?.model
+    /** The model of the build [file] belongs to, as it is now: Gradle's, else as its files say (null until either is read, or outside a build). */
+    fun modelOf(file: Path): GradleModel? = buildOf(file)?.known
 
     /**
      * The model of the build [file] belongs to, once the model kept for it has been read: what an analysis is made with,
@@ -146,14 +175,25 @@ object GradleBuilds {
     fun unreadBuildOf(file: Path): Build? = keptBuildOf(file)?.takeIf { it.model == null }
 
     /** The source set [file] is code of, where its build says ([keptModelOf]). */
-    fun sourceSetOf(file: Path): GradleModel.SourceSet? = keptBuildOf(file)?.let { build -> build.model?.sourceSetOf(build.inModel(file.toAbsolutePath().normalize())) }
+    fun sourceSetOf(file: Path): GradleModel.SourceSet? = keptBuildOf(file)?.let { build -> build.known?.sourceSetOf(build.inModel(file.toAbsolutePath().normalize())) }
+
+    /**
+     * What [file]'s code may use that is not known, where its build has no model of Gradle's and is known by its text
+     * ([GradleText]); null where Gradle read it, or could say what the script [file] is compiled with, or outside a build.
+     */
+    internal fun unreadOf(file: Path): GradleModel.Unread? {
+        val build = keptBuildOf(file) ?: return null
+        if (build.model != null || build.asText == null || scriptOf(file) != null) return null
+        return sourceSetOf(file)?.unread ?: GradleModel.Unread.ALL
+    }
 
     /** The source set the Kotlin script [file] is analysed with, where no set's code holds it ([GradleModel.scriptSetOf]). */
     fun scriptSetOf(file: Path, carries: (GradleModel.SourceSet) -> Boolean): GradleModel.SourceSet? =
-        keptBuildOf(file)?.let { build -> build.model?.scriptSetOf(build.inModel(file.toAbsolutePath().normalize()), carries) }
+        keptBuildOf(file)?.let { build -> build.known?.scriptSetOf(build.inModel(file.toAbsolutePath().normalize()), carries) }
 
     /**
-     * Where [file]'s code is compiled against files a task of its build makes ([GradleModel.made]): whether Gradle is
+     * Where [file]'s code is compiled with what a task of its build makes ([GradleModel.made]: a library's file, a compiler plugin's, or a
+     * directory of generated code of its own source sets or those it sees): whether Gradle is
      * making them now, and how many times it made them. Null where it is compiled against none.
      */
     fun madeFor(file: Path): Pair<Boolean, Long>? {
@@ -162,7 +202,9 @@ object GradleBuilds {
         if (model.made.isEmpty()) return null
         val set = model.sourceSetOf(build.inModel(file.toAbsolutePath().normalize())) ?: return null
         val made = model.made.mapTo(HashSet()) { it.file }
-        if (set.classpath.none { it in made } && set.friendsClasspath.none { it in made }) return null
+        val with = (listOf(set.id) + set.dependsOn + set.friends + set.sees).toSet()
+        val code = model.sourceSets.asSequence().filter { it.id in with }.flatMap { it.roots }
+        if (set.classpath.none { it in made } && set.friendsClasspath.none { it in made } && set.pluginClasspath.none { it in made } && code.none { it in made }) return null
         return build.making to build.made
     }
 
@@ -180,6 +222,9 @@ object GradleBuilds {
     /** What [directory] is as a code root of the build it is in: [CodeRoot.SOURCE], [CodeRoot.TEST], or null where it is none. Never waits. */
     fun codeRootOf(directory: Path): CodeRoot? =
         buildOf(directory)?.codeRoots?.get(directory.toAbsolutePath().normalize())?.let { if (it) CodeRoot.TEST else CodeRoot.SOURCE }
+
+    /** Whether [file] is under a code root of a build read, or in no build. Never waits. */
+    fun isCodeRootAbove(file: Path): Boolean = builds.isEmpty() || !inBuild(file) || codeRoots().keys.any(file::startsWith)
 
     // A directory's build root, found once: what is under a directory belongs to the build its directory does.
     private val roots = ConcurrentHashMap<Path, Optional<Path>>()
@@ -214,10 +259,11 @@ object GradleBuilds {
     /** The source roots of every build read, as the IDE names them: true for a test set's. */
     internal fun codeRoots(): Map<Path, Boolean> = builds.values.fold(emptyMap()) { all, build -> all + build.codeRoots }
 
-    private fun build(root: Path): Build = builds[root] ?: builds.computeIfAbsent(root) { made -> Build(made).also { keptReader.execute { load(it) } } }
+    /** Read once it is held: where there is one thread its read is done here, and holds the builds it includes. */
+    private fun build(root: Path): Build = builds[root] ?: Build(root).let { made -> builds.putIfAbsent(root, made) ?: made.also { keptReader.execute { load(it) } } }
 
     /** Reads the models kept on disk, apart from [executor], so a build's kept model never waits on another's Gradle run. */
-    private val keptReader = Executors.newSingleThreadExecutor { task ->
+    internal val keptReader = Executors.newSingleThreadExecutor { task ->
         Thread(task, "ditto Gradle models kept").apply {
             isDaemon = true
             priority = Thread.NORM_PRIORITY
@@ -234,20 +280,47 @@ object GradleBuilds {
     }
 
     init {
+        ditto.ide.HeapRest.start()
         executor.scheduleWithFixedDelay(::checkAll, CHECK_SECONDS, CHECK_SECONDS, TimeUnit.SECONDS)
     }
 
     /**
-     * Stops the Gradle daemons the IDE's reads started, so none outlives it: the person's own, which a read only used,
-     * keep running. A program calls it as it ends (with [reads] off first, so no read starts after), and a host as it
-     * closes a project, as IntelliJ IDEA does; a read after starts a daemon again.
+     * Stops the Gradle daemons the IDE's reads started, so none outlives it. They are of a kind of their own, which no
+     * terminal's or other program's build is given, and those builds' daemons keep running. It is done as the last
+     * [ditto.ide.CodeDocuments] closes; a program that reads builds without any calls it as it ends (with [reads] off
+     * first, so no read starts after). A read after starts a daemon again.
      */
-    fun stopDaemons() = GradleSync.stopDaemons()
+    fun stopDaemons() = runs.stopDaemons()
 
-    /** The kept model, then Gradle's where the build's files changed since or none is kept. */
+    private val documents = java.util.concurrent.atomic.AtomicInteger()
+
+    /** A host's documents opened: their builds are read until [documentsClosed]. */
+    internal fun documentsOpened() {
+        documents.incrementAndGet()
+    }
+
+    /**
+     * A host's documents closed. With the last, as a program ends or closes its project, the builds are no longer
+     * followed and the daemons that read them stop: what opens after has its builds' kept models read again.
+     */
+    internal fun documentsClosed() {
+        if (documents.decrementAndGet() > 0 || !reads) return
+        forget()
+        stopDaemons()
+    }
+
+    /** Reads [build] by its files' text, where Gradle gave no model of it, and by the paths Gradle would name. */
+    private fun readText(build: Build) {
+        val read = runCatching { GradleText.read(build.inModel(build.root)) }.getOrNull() ?: return
+        build.asText = read
+        build.codeRoots = read.codeRoots.mapKeys { build.inIde(it.key) }
+        changed()
+    }
+
+    /** The kept model, else what its files say, then Gradle's where the build's files changed since or none is kept. */
     private fun load(build: Build) {
         try {
-            readCache(build.root)?.let { publish(build, it) }
+            readCache(build.root)?.let { publish(build, it) } ?: readText(build)
         } finally {
             build.kept.countDown()
         }
@@ -260,10 +333,42 @@ object GradleBuilds {
      */
     internal fun checkNow() = executor.submit(::checkAll).get()
 
+    /** A person has [file], one its build is read from, open in front ([ProjectBuilds.buildFileShown]). */
+    internal fun shown(file: Path) {
+        runs.edited()
+        val build = buildOf(file) ?: return
+        build.shownAt = System.nanoTime()
+        executor.execute { runCatching { warm(build) } }
+    }
+
+    /**
+     * Where a file of [build] was shown and no daemon waits for its next read, starts one and has it read the build, which
+     * is what makes it quick: the classes a read runs are then loaded and compiled. What it read is let go of, the build
+     * being as it was. An analysis at work goes first, as before any run of Gradle's ([putOff]).
+     */
+    private fun warm(build: Build) {
+        val since = build.shownAt ?: return
+        // Its kept model is being read, where the file is the first of the build to open: looked at again at the next check.
+        if (build.kept.count > 0) return
+        if (analysing() && System.nanoTime() - since < TimeUnit.SECONDS.toNanos(PUT_OFF_SECONDS)) return
+        // Gradle is at work making files, on a thread of its own: a run beside it starts a second daemon. Looked at again
+        // once they are made ([make]).
+        if (builds.values.any { it.making }) return
+        build.shownAt = null
+        // One never read is being read, or cannot be.
+        if (!reads || build.forgotten || build.model == null || runs.waits(build.root)) return
+        try {
+            runs.read(build.root) { reads && !build.forgotten }
+        } catch (_: Exception) {
+            // Said as the build is read for a change.
+        }
+    }
+
     /** Looks at every build's files, reading a build again whose files changed. */
     private fun checkAll() {
         if (!readsFrom.isDone) return
-        for (build in builds.values) runCatching { check(build, force = false) }
+        runs.freeIdle()
+        for (build in builds.values) runCatching { check(build, force = false); warm(build) }
     }
 
     /**
@@ -273,6 +378,10 @@ object GradleBuilds {
      * published, a repository then out of reach) may be there now, as no build file says.
      */
     private fun check(build: Build, force: Boolean) {
+        // While its kept model is being read it is not known to need Gradle: looked at once it is ([load]).
+        if (build.forgotten || build.kept.count > 0) return
+        // One put off is looked at again as it was first asked for.
+        val force = force || build.putOffAt != null
         // A build whose directory is gone (deleted, or moved) is forgotten, never read: a Gradle run of nothing.
         if (!Files.isDirectory(build.root)) {
             builds.remove(build.root, build)
@@ -286,11 +395,36 @@ object GradleBuilds {
         if (model != null && BuildFiles.fingerprint(model.buildFiles, model.buildCode) == model.fingerprint && !(force && model.failures.isNotEmpty())) {
             // A build first asked for whose model is current: what its tasks make, where any of it is missing (a checkout
             // not built yet, a build directory cleaned).
-            if (force && model.made.any { !Files.exists(Path.of(it.file)) }) make(build, model)
+            if (force && model.made.any { !Files.exists(Path.of(it.file)) }) {
+                if (putOff(build)) return
+                // Read first where one of its files is open: its next change then never meets a Gradle that only makes files.
+                warm(build)
+                make(build, model)
+            }
+            build.putOffAt = null
             return
         }
+        // Looked at before, and other files now.
+        if (model != null && !force) runs.edited()
+        if (model != null && putOff(build)) return
+        build.putOffAt = null
         sync(build)
     }
+
+    /**
+     * Whether Gradle's run for [build], whose kept model the code is analysed with meanwhile, waits for the analysis at
+     * work now: the first one after the start takes every core for seconds, and Gradle beside it held its colours and
+     * hints back by 5 s on 4 cores. Asked again at each check, for [PUT_OFF_SECONDS] at most, so typing never holds it up for good.
+     */
+    private fun putOff(build: Build): Boolean {
+        if (!analysing()) return false
+        val since = build.putOffAt ?: System.nanoTime().also { build.putOffAt = it }
+        return System.nanoTime() - since < TimeUnit.SECONDS.toNanos(PUT_OFF_SECONDS)
+    }
+
+    /** Whether an open file's analysis is at work or waits to be. */
+    @Volatile
+    internal var analysing: () -> Boolean = { false }
 
     /** How many times Gradle was asked for a model, for measures. */
     val syncs = java.util.concurrent.atomic.AtomicInteger()
@@ -298,17 +432,16 @@ object GradleBuilds {
     private fun sync(build: Build) {
         if (!reads) return
         syncs.incrementAndGet()
+        build.syncs++
         build.syncing = true
-        val cancel = GradleConnector.newCancellationTokenSource()
-        // A Gradle run past its time is stopped, so no build holds the others' reads up for good.
-        val stop = executorTimer.schedule({ cancel.cancel() }, SYNC_MINUTES, TimeUnit.MINUTES)
         // What the files were as Gradle started: a file changed while it read the build is read again after.
         val before = build.model?.let { BuildFiles.fingerprint(it.buildFiles, it.buildCode) }
         val stampBefore = stampOf(build)
         try {
-            val read = GradleSync.read(build.root, cancel)
+            val read = runs.read(build.root) { reads && !build.forgotten }
             val model = if (before != null && read.buildFiles == build.model?.buildFiles && read.buildCode == build.model?.buildCode) read.withFingerprint(before) else read
             build.failure = null
+            build.madeInPart = false
             build.failedScripts = emptyList()
             writeCache(build.root, model)
             publish(build, model)
@@ -317,11 +450,12 @@ object GradleBuilds {
             make(build, model)
         } catch (failure: Exception) {
             // The model before stays: a build broken while edited is analysed as it last built.
+            build.madeInPart = false
+            if (build.model == null) readText(build)
             build.failure = failure.message ?: failure.toString()
-            build.failedScripts = (failure as? GradleSync.GradleFailure)?.scripts.orEmpty()
-            revision++
+            build.failedScripts = (failure as? GradleRunFailure)?.scripts.orEmpty()
+            changed()
         } finally {
-            stop.cancel(false)
             build.syncing = false
             build.stamp = stampBefore
         }
@@ -336,58 +470,117 @@ object GradleBuilds {
         val tasks = model.made.map { it.task }.distinct()
         if (tasks.isEmpty() || !reads) return
         build.makes.incrementAndGet()
-        revision++
+        changed()
         maker.execute {
-            val cancel = GradleConnector.newCancellationTokenSource()
-            val stop = executorTimer.schedule({ cancel.cancel() }, SYNC_MINUTES, TimeUnit.MINUTES)
             try {
-                GradleSync.make(build.root, tasks, cancel)
+                val precompiledRoots = precompiledMadeRoots(model)
+                val beforeGenerated = if (precompiledRoots.isEmpty()) emptyMap() else generatedSnapshot(precompiledRoots)
+                runs.make(build.root, tasks) { reads && !build.forgotten }
+                if (precompiledRoots.isNotEmpty() && beforeGenerated != generatedSnapshot(precompiledRoots)) {
+                    // Precompiled script plugins' Kotlin DSL accessor imports are only present in Gradle's script model
+                    // once their generator tasks have populated those source roots (CODE-54).
+                    val before = BuildFiles.fingerprint(model.buildFiles, model.buildCode)
+                    val refreshed = runs.read(build.root) { reads && !build.forgotten }
+                    val updated = if (refreshed.buildFiles == model.buildFiles && refreshed.buildCode == model.buildCode) refreshed.withFingerprint(before) else refreshed
+                    if (build.model === model) {
+                        writeCache(build.root, updated)
+                        publish(build, updated)
+                    }
+                }
+                keepMade(build)
                 build.failure = null
+                build.madeInPart = false
             } catch (failure: Exception) {
+                build.madeInPart = true
                 build.failure = failure.message ?: failure.toString()
             } finally {
-                stop.cancel(false)
                 build.made++
                 build.makes.decrementAndGet()
                 // The same model given again, so what was analysed without the files is analysed with them.
-                build.model?.let { publish(build, it.withFingerprint(it.fingerprint)) } ?: revision++
+                build.model?.let { publish(build, it.withFingerprint(it.fingerprint)) } ?: changed()
+                executor.execute { for (shown in builds.values) runCatching { warm(shown) } }
             }
         }
     }
 
-    private val maker = Executors.newSingleThreadExecutor { task -> Thread(task, "ditto Gradle make").apply { isDaemon = true } }
+    /** Generated source roots made by tasks of [model] for source sets that hold precompiled `.gradle.kts` scripts. */
+    private fun precompiledMadeRoots(model: GradleModel): List<Path> {
+        if (model.scripts.isEmpty() || model.made.isEmpty()) return emptyList()
+        val madeFiles = model.made.mapTo(HashSet()) { it.file }
+        val roots = LinkedHashSet<Path>()
+        for (script in model.scripts) {
+            val set = model.sourceSetOf(Path.of(script.file)) ?: continue
+            for (root in set.roots) if (root in madeFiles) roots.add(Path.of(root))
+        }
+        return roots.toList()
+    }
 
-    private val executorTimer = Executors.newSingleThreadScheduledExecutor { task -> Thread(task, "ditto Gradle time limit").apply { isDaemon = true } }
+    /** File paths and timestamps under [roots], to tell whether generator tasks created or updated generated sources. */
+    private fun generatedSnapshot(roots: List<Path>): Map<Path, Long> {
+        val snapshot = HashMap<Path, Long>()
+        for (root in roots) {
+            if (!Files.isDirectory(root)) continue
+            runCatching {
+                Files.walk(root).use { stream ->
+                    stream.filter { Files.isRegularFile(it) }.forEach { file ->
+                        snapshot[file] = runCatching { Files.getLastModifiedTime(file).toMillis() }.getOrDefault(0L)
+                    }
+                }
+            }
+        }
+        return snapshot
+    }
+
+    /**
+     * Its tasks having run, [build]'s model no longer names the files they left out: a cinterop of a system this one can't
+     * build for (macOS' elsewhere) is never made, and its absence had Gradle run at every start. The next read names them again.
+     */
+    private fun keepMade(build: Build) {
+        val model = build.model ?: return
+        val made = model.made.filter { Files.exists(Path.of(it.file)) }
+        if (made.size == model.made.size) return
+        val kept = model.withMade(made)
+        writeCache(build.root, kept)
+        publish(build, kept)
+    }
+
+    private val maker = Executors.newSingleThreadExecutor { task -> Thread(task, "ditto Gradle make").apply { isDaemon = true } }
 
     /** The stamp of what [build]'s model depends on: its build files, and the files of its build's own code. */
     private fun stampOf(build: Build): Long {
-        val model = build.model
+        val model = build.known
         return BuildFiles.stamp(model?.buildFiles ?: defaultBuildFiles(build.root), model?.buildCode ?: emptyList())
     }
 
     private fun publish(build: Build, model: GradleModel) {
         build.codeRoots = model.codeRoots.mapKeys { build.inIde(it.key) }
         build.model = model
+        build.asText = null
         // The builds it includes (and its buildSrc) are read too: its code compiles against theirs (producerOf).
         for (dir in model.buildCode) Path.of(dir).takeIf { rootOf(it) == it }?.let(::build)
-        revision++
+        changed()
     }
 
     /**
      * The source set of a build read, and its model, whose compilation makes [file] (its classes' directory, its jar),
-     * where [file] is on another build's classpath as built: an included build's code, which that build's compilations
-     * take as files Gradle builds first, is read from its sources, as a project of the same build is. Null where no
-     * build read makes it.
+     * where [file] is on another build's classpath as built, compiled for [platform]: an included build's code, which
+     * that build's compilations take as files Gradle builds first, is read from its sources, as a project of the same
+     * build is. A build may make its files elsewhere where another includes it than by itself (a build directory for each
+     * build including it): then by the project the including build's model, [from], says makes it. Null where no build
+     * read makes it.
      */
-    fun producerOf(file: String): Pair<GradleModel, GradleModel.SourceSet>? {
+    fun producerOf(file: String, from: GradleModel?, platform: GradleModel.Platform): Pair<GradleModel, GradleModel.SourceSet>? {
+        // Of the sets a compilation is made of (jvmMain and the commonMain it depends on), the one no other depends
+        // on: its module is read over those it depends on.
+        fun last(makers: List<GradleModel.SourceSet>) = makers.firstOrNull { set -> makers.none { set.id in it.dependsOn } }
         for (build in builds.values) {
             val model = build.model ?: continue
-            // Of the sets a compilation is made of (jvmMain and the commonMain it depends on), the one no other depends
-            // on: its module is read over those it depends on.
-            val makers = model.sourceSets.filter { file in it.makes }
-            makers.firstOrNull { set -> makers.none { set.id in it.dependsOn } }?.let { return model to it }
+            last(model.makers[file].orEmpty().filter { it.platform.compilesAs(platform) })?.let { return model to it }
         }
-        return null
+        val included = from?.included?.firstOrNull { it.file == file } ?: return null
+        val model = builds.values.firstNotNullOfOrNull { build -> build.model?.takeIf { it.root == included.root } } ?: return null
+        val main = model.sourceSets.filter { it.module == included.project && it.platform.compilesAs(platform) && it.id.substringAfterLast(':').endsWith("main", ignoreCase = true) }
+        return last(main)?.let { model to it }
     }
 
     /** The files a build without a model is watched by: its settings and root build scripts. */
@@ -413,8 +606,9 @@ object GradleBuilds {
         }
     }
 
-    /** Forgets every build, as when tests start from none. */
-    internal fun forget() {
+    /** Forgets every build, each read again as it is next asked for: what is still queued for one is not run. */
+    fun forget() {
+        builds.values.forEach { it.forgotten = true }
         builds.clear()
         roots.clear()
     }
@@ -427,7 +621,7 @@ object GradleBuilds {
             val done = java.util.concurrent.CompletableFuture<Unit>()
             executor.execute { done.complete(Unit) }
             runCatching { done.get(until - System.currentTimeMillis(), TimeUnit.MILLISECONDS) }
-            if (done.isDone && builds.values.none { it.syncing || it.making }) return true
+            if (done.isDone && builds.values.none { it.syncing || it.making || it.putOffAt != null }) return true
         }
         return false
     }
@@ -435,8 +629,8 @@ object GradleBuilds {
     /** The longest an analysis waits for a build's kept model to be read, in milliseconds. */
     private const val KEPT_MILLIS = 2_000L
 
-    /** The longest a Gradle read may take before it is stopped, in minutes. */
-    private const val SYNC_MINUTES = 15L
+    /** The longest Gradle's run for a build waits for the analyses at work, in seconds. */
+    private const val PUT_OFF_SECONDS = 30L
 
     /** How often a build's files are looked at for changes, in seconds. */
     const val CHECK_SECONDS = 3L

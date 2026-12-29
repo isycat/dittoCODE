@@ -64,7 +64,7 @@ class GradleModelTest {
     @Test
     fun aRootOfTestSetsAloneHoldsTestsAndIsKeptThroughTheCache() {
         fun set(id: String, roots: List<String>, test: Boolean) =
-            GradleModel.SourceSet(id, ":a", false, roots, emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), "/b/a", emptyList(), test = test)
+            GradleModel.SourceSet(id, ":a", false, roots, emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), "/b/a", emptyList(), test = test, arguments = listOf("-language-version", "2.4"))
         val model = GradleModel(
             "/b", "f", emptyList(), emptyList(),
             listOf(set(":a:main", listOf("/b/a/src/main/kotlin", "/b/a/shared"), false), set(":a:test", listOf("/b/a/src/test/kotlin", "/b/a/shared"), true)),
@@ -73,6 +73,7 @@ class GradleModelTest {
         val bytes = java.io.ByteArrayOutputStream().also { model.write(java.io.DataOutputStream(it)) }.toByteArray()
         val read = assertNotNull(GradleModel.read(java.io.DataInputStream(bytes.inputStream())))
         assertEquals(listOf(false, true), read.sourceSets.map { it.test })
+        assertEquals(listOf("-language-version", "2.4"), read.sourceSets.first().arguments)
         assertEquals(
             mapOf(Path.of("/b/a/src/main/kotlin") to false, Path.of("/b/a/src/test/kotlin") to true, Path.of("/b/a/shared") to false),
             read.codeRoots,

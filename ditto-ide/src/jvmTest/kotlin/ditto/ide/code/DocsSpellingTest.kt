@@ -10,6 +10,8 @@ import org.junit.jupiter.api.Assumptions
 import java.io.File
 import toolkit.files.filePath
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.parallel.Execution
+import org.junit.jupiter.api.parallel.ExecutionMode
 import kotlin.test.assertTrue
 import toolkit.ui.spell.systemChecker
 
@@ -21,6 +23,7 @@ import toolkit.ui.spell.systemChecker
  * Windows' own; elsewhere Hunspell's British English, where installed (skipped where not). Writes the counts and the
  * words still marked to `build/reports/spell/docs-spelling.txt`.
  */
+@Execution(ExecutionMode.CONCURRENT)
 class DocsSpellingTest {
     private val typos = listOf(
         "recieve", "teh", "definately", "seperate", "occured", "untill", "wich", "accomodate", "begining", "beleive",

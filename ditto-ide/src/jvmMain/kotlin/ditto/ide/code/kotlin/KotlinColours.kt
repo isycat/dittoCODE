@@ -9,12 +9,14 @@ import org.jetbrains.kotlin.com.intellij.psi.PsiElement
 import org.jetbrains.kotlin.com.intellij.psi.PsiRecursiveElementWalkingVisitor
 import org.jetbrains.kotlin.descriptors.ClassKind
 import org.jetbrains.kotlin.descriptors.Modality
+import org.jetbrains.kotlin.fir.resolve.typeParameterSymbol
 import org.jetbrains.kotlin.fir.declarations.utils.isData
 import org.jetbrains.kotlin.fir.declarations.utils.isOperator
 import org.jetbrains.kotlin.fir.declarations.utils.isStatic
 import org.jetbrains.kotlin.fir.declarations.utils.isSuspend
 import org.jetbrains.kotlin.fir.declarations.utils.modality
 import org.jetbrains.kotlin.fir.resolve.providers.symbolProvider
+import org.jetbrains.kotlin.fir.resolve.toSymbol
 import org.jetbrains.kotlin.fir.symbols.FirBasedSymbol
 import org.jetbrains.kotlin.fir.symbols.impl.FirLocalPropertySymbol
 import org.jetbrains.kotlin.fir.symbols.impl.FirAnonymousFunctionSymbol
@@ -148,6 +150,7 @@ object KotlinColours {
     val WRONG_REFERENCE = HighlightKey.of("WRONG_REFERENCES_ATTRIBUTES")
     val DEPRECATED = HighlightKey.of("DEPRECATED_ATTRIBUTES")
     val NOT_USED = HighlightKey.of("NOT_USED_ELEMENT_ATTRIBUTES")
+    val UNUSED_IMPORT = unusedImport
     val INFORMATION = HighlightKey.of("INFORMATION_ATTRIBUTES")
 
     /** A range of the file painted with [key], over the lexer's colours. */
@@ -160,7 +163,7 @@ object KotlinColours {
      */
     private fun layer(key: HighlightKey): Int = when (key) {
         ERRORS, WRONG_REFERENCE -> 2
-        WARNING, DEPRECATED, NOT_USED -> 1
+        WARNING, DEPRECATED, NOT_USED, UNUSED_IMPORT -> 1
         else -> 0
     }
 
@@ -188,9 +191,15 @@ object KotlinColours {
         return generateSequence(leaf) { it.parent }.take(3).filterIsInstance<KtSimpleNameExpression>().firstOrNull()
     }
 
-    fun symbolAt(resolved: KotlinAnalysis.Resolved, offset: Int): FirBasedSymbol<*>? {
-        val name = nameAt(resolved, offset) ?: return null
+    fun symbolAt(resolved: KotlinAnalysis.Resolved, offset: Int): FirBasedSymbol<*>? = nameAt(resolved, offset)?.let(symbols(resolved))
+
+    /** What gives the symbol each name of [resolved]'s file stands for, as [symbolAt] does. */
+    fun symbols(resolved: KotlinAnalysis.Resolved): (KtSimpleNameExpression) -> FirBasedSymbol<*>? {
         val rules = Rules(resolved, ArrayList(), lambdaBraces = false)
+        return { name -> symbolOf(resolved, rules, name) }
+    }
+
+    private fun symbolOf(resolved: KotlinAnalysis.Resolved, rules: Rules, name: KtSimpleNameExpression): FirBasedSymbol<*>? {
         val call = name.parent as? KtCallExpression
         val symbol = resolved.references[name]
             ?: call?.takeIf { it.calleeExpression === name && it !in resolved.implicitInvokes }?.let { resolved.calls[it] }
@@ -202,8 +211,11 @@ object KotlinColours {
     /** The class, object, alias or type parameter [name] stands for, as its colour was found. */
     fun classifierAt(resolved: KotlinAnalysis.Resolved, name: KtSimpleNameExpression): FirBasedSymbol<*>? = Rules(resolved, ArrayList(), lambdaBraces = false).classifierOf(name)
 
-    /** [problems]: whether the compiler's problems are painted too (not where the file's libraries are still unknown). */
-    fun marks(resolved: KotlinAnalysis.Resolved, lambdaBraces: Boolean = true, problems: Boolean = true): List<Mark> {
+    /**
+     * [problems]: which of the compiler's problems are painted too (none where the file's libraries are still unknown);
+     * [unused]: the imports painted as unused.
+     */
+    fun marks(resolved: KotlinAnalysis.Resolved, lambdaBraces: Boolean = true, unused: List<KtImportDirective> = emptyList(), problems: (KotlinAnalysis.Diagnostic) -> Boolean = { true }): List<Mark> {
         val out = ArrayList<Mark>()
         val rules = Rules(resolved, out, lambdaBraces)
         // Children before their parents, as IntelliJ's highlighting passes visit them: first the before-resolve pass
@@ -211,10 +223,11 @@ object KotlinColours {
         for (pass in listOf(rules::beforeResolvePass, rules::semanticPass)) resolved.file.accept(object : PsiRecursiveElementWalkingVisitor() {
             override fun elementFinished(element: PsiElement) = pass(element)
         })
-        if (problems) for (diagnostic in resolved.diagnostics) {
+        for (diagnostic in resolved.diagnostics) if (problems(diagnostic)) {
             val key = diagnosticKey(diagnostic)
             for (range in diagnostic.ranges) if (!range.isEmpty) out += Mark(range.startOffset, range.endOffset, key)
         }
+        for (directive in unused) out += Mark(directive.textRange.startOffset, directive.textRange.endOffset, UNUSED_IMPORT)
         // Painted bottom to top: by layer, and within a layer the first made on top.
         return out.withIndex().sortedWith(compareBy<IndexedValue<Mark>> { layer(it.value.key) }.thenByDescending { it.index }).map { it.value }
     }
@@ -519,7 +532,7 @@ object KotlinColours {
                 is ConeClassLikeType -> {
                     var classId: ClassId? = written.lookupTag.classId
                     repeat(depth) { classId = classId?.outerClassId }
-                    classId?.let { resolved.session.symbolProvider.getClassLikeSymbolByClassId(it) }
+                    if (depth == 0) written.lookupTag.toSymbol(resolved.session) else classId?.let { resolved.session.symbolProvider.getClassLikeSymbolByClassId(it) }
                 }
                 else -> null
             }
@@ -670,8 +683,8 @@ object KotlinColours {
                 if (!type.attributes.contains(org.jetbrains.kotlin.fir.types.CompilerConeAttributes.ExtensionFunctionType)) return@firstNotNullOfOrNull null
                 type.typeArguments.firstOrNull()?.type?.let(::dslAnnotationOf)
             } ?: (call.dispatchReceiver as? org.jetbrains.kotlin.fir.expressions.FirThisReceiverExpression)?.takeIf { it.isImplicit }
-                ?.let { (it.resolvedType as? ConeClassLikeType)?.lookupTag?.classId }
-                ?.let { resolved.session.symbolProvider.getClassLikeSymbolByClassId(it) }
+                // By its type, not its name: an anonymous object's class, or a local one, has none to look it up by.
+                ?.let { (it.resolvedType as? ConeClassLikeType)?.lookupTag?.toSymbol(resolved.session) }
                 ?.let { firstDslAnnotation(it) }
             ?: firstDslAnnotation(function)
             ?: return null
@@ -681,8 +694,7 @@ object KotlinColours {
         /** The DSL annotation on [type], on its class, or on its supertypes' classes. */
         fun dslAnnotationOf(type: ConeKotlinType): ClassId? {
             type.customAnnotations.forEach { annotation -> annotation.toAnnotationClassId(resolved.session)?.takeIf(::isDslMarker)?.let { return it } }
-            val classId = (type as? ConeClassLikeType)?.lookupTag?.classId ?: return null
-            val symbol = resolved.session.symbolProvider.getClassLikeSymbolByClassId(classId) ?: return null
+            val symbol = (type as? ConeClassLikeType)?.lookupTag?.toSymbol(resolved.session) ?: return null
             return firstDslAnnotation(symbol)
         }
 
@@ -695,9 +707,9 @@ object KotlinColours {
                 val seen = HashSet<ClassId>()
                 fun supertypes(s: org.jetbrains.kotlin.fir.symbols.impl.FirClassSymbol<*>) {
                     for (superType in s.fir.superTypeRefs) {
-                        val classId = (superType.coneTypeOrNull as? ConeClassLikeType)?.lookupTag?.classId ?: continue
-                        if (!seen.add(classId)) continue
-                        val superSymbol = resolved.session.symbolProvider.getClassLikeSymbolByClassId(classId) ?: continue
+                        val tag = (superType.coneTypeOrNull as? ConeClassLikeType)?.lookupTag ?: continue
+                        if (!seen.add(tag.classId)) continue
+                        val superSymbol = tag.toSymbol(resolved.session) ?: continue
                         annotations += annotationsOf(superSymbol)
                         if (superSymbol is org.jetbrains.kotlin.fir.symbols.impl.FirClassSymbol<*>) supertypes(superSymbol)
                     }

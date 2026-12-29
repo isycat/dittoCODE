@@ -273,17 +273,118 @@ class CodeViewTest {
             val word = scene.layout.caretRect(Place(150, 15))
             assertTrue(word.top in 0f..300f, "the problem in sight")
             // On the name the highlighter underlines: its words, under the line, once the pointer has rested there for
-            // IntelliJ's tooltip delay, and not before (a tip is laid out only in a frame after it is due).
+            // the tooltip delay, and not before (a tip is laid out only in a frame after it is due).
             val rested = scene.time
             scene.move(word.left, word.center.y)
             scene.render()
             assertEquals(problem.message, view.problemTip?.text)
-            assertEquals(null, view.tipShownAt, "not before IntelliJ's tooltip delay")
+            assertEquals(null, view.tipShownAt, "not before the tooltip delay")
             scene.renderUntil("the problem's words under its line") { view.tipShownAt != null }
-            assertTrue(scene.time - rested >= 500_000_000, "after the delay")
+            assertTrue(scene.time - rested >= 300_000_000, "after the delay")
             val below = assertNotNull(view.tipShownAt)
             assertEquals(word.bottom, below.top)
             CodeScene.captures?.let { scene.save(scene.render(), it.resolve("problem-tip-code.png")) }
+        }
+    }
+
+    @Test
+    fun aProblemIsToldOverEachOfItsCharactersWhole() {
+        val editor = CodeEditor("val name = 1", ditto.ide.code.languages.KotlinLanguage)
+        val problem = CodeMark(Place(0, 4), Place(0, 8), error = true, message = "wrong")
+        lateinit var layout: CodeLayoutInfo
+        CodeScene(editor, width = 700, height = 300, content = { focus ->
+            CodeView(editor, Themes.DITTO_DARK, marks = anchoredMarks(listOf(problem)), focusRequester = focus, inspect = { _, _ -> ditto.ide.Inspection(declaration = "the name") }) { layout = it }
+        }).use { scene ->
+            scene.render()
+            val view = layout as CodeViewState
+            val from = view.caretRect(Place(0, 4))
+            val to = view.caretRect(Place(0, 8))
+            fun told(x: Float): String? {
+                scene.move(x, from.center.y)
+                scene.render()
+                return view.problemTip?.text
+            }
+            assertEquals(null, told(from.left - 1), "before it")
+            assertEquals("wrong", told(from.left + 1), "its first character's left edge")
+            assertEquals("wrong", told(to.left - 1), "its last character's right half")
+            assertEquals(null, view.resting, "what the name is gives way to it")
+            assertEquals(null, told(to.left + 1), "after it")
+        }
+    }
+
+    @Test
+    fun whatANameIsIsAskedForHalfwayThroughTheRestAndShowsAsItEnds() {
+        val editor = CodeEditor("val name = 1", ditto.ide.code.languages.KotlinLanguage)
+        lateinit var layout: CodeLayoutInfo
+        lateinit var scene: CodeScene
+        var asked = -1L
+        // An answer that takes 100 ms, as a slow language server's: within the second half of the rest.
+        val answer: suspend (Selection, Boolean) -> ditto.ide.Inspection? = { _, _ -> asked = scene.time; kotlinx.coroutines.delay(100); ditto.ide.Inspection(declaration = "the name") }
+        scene = CodeScene(editor, width = 700, height = 300, content = { focus ->
+            CodeView(editor, Themes.DITTO_DARK, focusRequester = focus, inspect = answer) { layout = it }
+        })
+        scene.use {
+            scene.render()
+            val view = layout as CodeViewState
+            val word = layout.caretRect(Place(0, 5))
+            val rested = scene.time
+            scene.move(word.left, word.center.y)
+            scene.renderUntil("what the name is") { view.tipShownAt != null }
+            assertTrue(asked - rested in 150_000_000L..200_000_000L, "asked halfway through the rest: ${(asked - rested) / 1_000_000} ms")
+            assertTrue(scene.time - rested in 300_000_000L..360_000_000L, "shown as the rest ends: ${(scene.time - rested) / 1_000_000} ms")
+        }
+    }
+
+    @Test
+    fun whatInspectShowedIsNotToldAgainUntilThePointerMoves() {
+        val editor = CodeEditor("val name = 1\n\n\n\n\n\n\n\n", ditto.ide.code.languages.KotlinLanguage)
+        lateinit var layout: CodeLayoutInfo
+        lateinit var inspecting: ditto.ide.InspectState
+        CodeScene(editor, width = 700, height = 300, content = { focus ->
+            val scope = androidx.compose.runtime.rememberCoroutineScope()
+            inspecting = androidx.compose.runtime.remember { ditto.ide.InspectState(editor, scope) { ditto.ide.Inspection(type = "Int") } }
+            CodeView(editor, Themes.DITTO_DARK, focusRequester = focus, inspect = { _, _ -> ditto.ide.Inspection(type = "Int") }, inspecting = inspecting) { layout = it }
+        }).use { scene ->
+            scene.render()
+            val view = layout as CodeViewState
+            val word = layout.caretRect(Place(0, 5))
+            scene.click(word.left, word.center.y)
+            onUi { inspecting.show() }
+            scene.renderUntil("inspected") { inspecting.shown != null && view.tipShownAt != null }
+            onUi { inspecting.close() }
+            // A layout that changes under the pointer says again where it is.
+            repeat(2) {
+                scene.move(word.left, word.center.y)
+                scene.frames(30)
+            }
+            assertEquals(null, view.tipShownAt)
+            scene.move(word.left + 1, word.center.y)
+            scene.renderUntil("told of as the pointer moves") { view.tipShownAt != null }
+        }
+    }
+
+    @Test
+    fun aClickOnWhereANameIsDeclaredGoesThereAndLeavesTheCaret() {
+        val editor = CodeEditor("val name = 1\n\n\n\n\n\n\n\n", ditto.ide.code.languages.KotlinLanguage)
+        val goneTo = ArrayList<Place>()
+        lateinit var layout: CodeLayoutInfo
+        CodeScene(editor, width = 700, height = 300, content = { focus ->
+            CodeView(editor, Themes.DITTO_DARK, focusRequester = focus, onGoTo = { goneTo += it }, inspect = { _, _ -> ditto.ide.Inspection(type = "Int", place = "game · Use.kt") }) { layout = it }
+        }).use { scene ->
+            scene.render()
+            val view = layout as CodeViewState
+            val word = layout.caretRect(Place(0, 5))
+            scene.move(word.left, word.center.y)
+            scene.renderUntil("what the name is") { view.tipShownAt != null }
+            val shown = assertNotNull(view.tipShownAt)
+            // On its type, nothing; on its last line, the place.
+            scene.click(shown.left + 20, shown.top + 14)
+            assertEquals(emptyList<Place>(), goneTo)
+            assertEquals(Place(0, 0), editor.primary.caret, "a press on it is not one on the text under it")
+            scene.click(shown.left + 20, shown.bottom - 14)
+            scene.frames(3)
+            assertEquals(listOf(Place(0, 4)), goneTo)
+            assertEquals(null, view.tipShownAt, "put away")
         }
     }
 
@@ -489,6 +590,19 @@ class CodeViewTest {
         }
     }
 
+    /** Letters of 13 in lines 22 high, a gutter 56 wide and the code 8 after it; the gutter is a digit wider for each digit past 999. */
+    @Test
+    fun codeStandsAsTheDesignHasIt() {
+        fun measured(lines: Int): List<Float> = CodeScene(CodeEditor("\n".repeat(lines - 1), Language.PLAIN)).use { scene ->
+            scene.render()
+            (scene.layout as CodeViewState).run { listOf(lineHeight, gutterWidth, textLeft, faces.cell) }
+        }
+        assertEquals(13f, DEFAULT_FONT.size)
+        assertEquals(listOf(22f, 56f, 64f), measured(999).take(3))
+        // A digit wider for each digit more: 7.8 in JetBrains Mono, less in Windows' own.
+        for ((lines, more) in listOf(1_000 to 1, 10_000 to 2)) measured(lines).let { assertEquals(kotlin.math.ceil(56f + more * it[3]), it[1], "$lines lines") }
+    }
+
     @Test
     fun aClickPutsTheCaretWhereItLands() {
         val editor = CodeEditor(shader, SlangLanguage)
@@ -496,7 +610,7 @@ class CodeViewTest {
             val state = CodeViewState(editor)
             scene.render()
             // The fourth line, a little in: the caret lands on a character there.
-            scene.click(200f, 3.5f * 16f)
+            scene.click(200f, 3.5f * DEFAULT_FONT.lineSpacing)
             scene.render()
             assertEquals(3, editor.primary.caret.line)
             assertTrue(editor.primary.caret.column > 0)

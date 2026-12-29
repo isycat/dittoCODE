@@ -1,5 +1,6 @@
 package ditto.ide
 
+import com.isycat.compose.ditto.Tone
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import ditto.ide.code.kotlin.KotlinExtractCandidate
@@ -16,7 +17,6 @@ import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.unit.IntOffset
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -28,7 +28,6 @@ import ditto.ide.code.Place
 import ditto.ide.code.Selection
 import ditto.ide.code.kotlin.KotlinAnalyses
 import toolkit.text.loc
-import toolkit.ui.EditorPopup
 
 /**
  * Extract function for Kotlin, as IntelliJ's Ctrl+Alt+M ([KotlinExtractFunction]): with nothing selected, the
@@ -85,13 +84,13 @@ class KotlinExtractFunctionUi(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                documents.log.error("Working out what to extract in ${document.name} failed (${failure::class.simpleName}: ${failure.message})", failure)
+                documents.tellFailed("Working out what to extract", document, failure)
                 return@launch
             }
             if (editor.revision != revision) return@launch
             val candidates = found.candidates
             if (candidates.isEmpty()) {
-                editor.hint = "Cannot extract a function: ${found.why?.replaceFirstChar { it.lowercase() } ?: "nothing here can be"}"
+                documents.tellAt(editor, "Cannot extract a function: ${found.why?.replaceFirstChar { it.lowercase() } ?: "nothing here can be"}", Tone.Failed)
                 return@launch
             }
             val at = editor.primary.caret
@@ -123,12 +122,12 @@ class KotlinExtractFunctionUi(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                documents.log.error("Extracting a function in ${document.name} failed (${failure::class.simpleName}: ${failure.message})", failure)
+                documents.tellFailed("Extracting a function", document, failure)
                 return@launch
             }
             if (editor.revision != revision) return@launch
             val extracted = made.extracted ?: run {
-                editor.hint = "Cannot extract a function: ${made.why?.replaceFirstChar { it.lowercase() } ?: "it could not be worked out"}"
+                documents.tellAt(editor, "Cannot extract a function: ${made.why?.replaceFirstChar { it.lowercase() } ?: "it could not be worked out"}", Tone.Failed)
                 return@launch
             }
             if (made.conflicts.isEmpty()) return@launch apply(extracted, text)
@@ -268,7 +267,7 @@ class KotlinExtractFunctionUi(
         val at = starts.lastOrNull() ?: return
         val under = layout.caretRect(at)
         if (under.bottom < 0f || under.top > layout.visibleHeight) return
-        EditorPopup(offset = IntOffset(under.left.toInt(), (under.bottom + 2).toInt())) {
+        PopupAt(layout, at) {
             ChoiceList(null, now.suggestions, now.chosen, onHover = {}, onPick = ::choose)
         }
     }

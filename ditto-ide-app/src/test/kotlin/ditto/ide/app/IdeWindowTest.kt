@@ -1,5 +1,16 @@
 package ditto.ide.app
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import ditto.ide.DocumentStatus
+import ditto.ide.LocalStatusPill
 import toolkit.files.path
 import toolkit.files.filePath
 import toolkit.crash.Crashes
@@ -8,6 +19,8 @@ import ditto.ide.code.CodeEditor
 import ditto.ide.code.CodeScene
 import ditto.ide.code.Language
 import ditto.ide.code.Place
+import ditto.ide.code.waitFor
+import ditto.ide.module.IdeTab
 import ditto.ide.textmate.TextMateWarmup
 import java.nio.file.Files
 import java.nio.file.Path
@@ -44,9 +57,62 @@ class IdeWindowTest {
             keymap.startWith("IntelliJ IDEA")
             scene.frames(5)
             assertFalse(keymap.asking)
-            assertEquals("Alt+F7", keymap.label(ditto.ide.IdeKeys.of(ditto.ide.CODE_KEYS, "find-usages")))
-            assertEquals("Double Shift", keymap.label(com.isycat.editormodule.Command.QUICK_SEARCH))
+            assertEquals(ditto.ide.code.keysHere("Alt+F7"), keymap.label(ditto.ide.IdeKeys.of(ditto.ide.CODE_KEYS, "find-usages")))
+            assertEquals(ditto.ide.code.keysHere("Double Shift"), keymap.label(com.isycat.editormodule.Command.QUICK_SEARCH))
         }
+    }
+
+    @Test
+    fun theMousesBackAndForwardStepOpenFilesAloneAndNeverOpenAClosedOne() {
+        val text = (1..60).joinToString("\n") { "line $it" }
+        val files = listOf("A.txt", "B.txt", "C.txt").map { write(it, text) }
+        val workspace = IdeTestWindow(directory)
+        val (a, b, c) = files.map { file ->
+            workspace.open(file)
+            assertNotNull(workspace.front)
+        }
+        CodeScene(CodeEditor("", Language.PLAIN), width = 1400, height = 820, content = { workspace.Content() }).use { scene ->
+            fun step(back: Boolean) {
+                scene.sideButton(900f, 400f, back)
+                scene.frames(5)
+            }
+            scene.frames(5)
+            workspace.front = b
+            scene.frames(5)
+            workspace.code.documents.navigation.jump { b.editor.selectOne(Place(40, 0)) }
+            workspace.documents.close(workspace.code.tabOf(b))
+            scene.frames(5)
+            for (back in listOf(true, true, true, false, false, false)) {
+                step(back)
+                assertEquals(listOf(a, c), workspace.tabs, "nothing opened")
+            }
+        }
+        workspace.close()
+    }
+
+    @Test
+    fun theMousesBackAndForwardRetraceADefinitionGoneToInAnotherFile() {
+        val text = (1..60).joinToString("\n") { "line $it" }
+        val workspace = IdeTestWindow(directory)
+        val a = write("A.txt", text)
+        val b = write("B.txt", text)
+        workspace.open(a)
+        CodeScene(CodeEditor("", Language.PLAIN), width = 1400, height = 820, content = { workspace.Content() }).use { scene ->
+            fun step(back: Boolean): String {
+                scene.sideButton(900f, 400f, back)
+                scene.frames(5)
+                return "${workspace.front?.name}:${workspace.front?.editor?.primary?.caret?.line}"
+            }
+            scene.frames(5)
+            workspace.front!!.editor.selectOne(Place(10, 0))
+            // Go to a definition in another file, then in that file.
+            workspace.code.documents.navigation.jump { workspace.code.documents.openFile(b.filePath)!!.editor.selectOne(Place(30, 0)) }
+            scene.frames(5)
+            workspace.code.documents.navigation.jump { workspace.front!!.editor.selectOne(Place(50, 0)) }
+            assertEquals(listOf("B.txt:30", "A.txt:10"), List(2) { step(back = true) })
+            assertEquals(listOf("B.txt:30", "B.txt:50"), List(2) { step(back = false) })
+        }
+        workspace.close()
     }
 
     @Test
@@ -71,7 +137,7 @@ class IdeWindowTest {
     }
 
     @Test
-    fun theStatusBarsLanguageSetsTheFilesLanguageWhichItOpensInAgain() {
+    fun theStatusPillsLanguageSetsTheFilesLanguageWhichItOpensInAgain() {
         val config = write("deploy/settings.conf", "name: dittocode\nversion: 3\nplatforms:\n  - windows\n  - linux\n  - macos\n")
         val workspace = IdeTestWindow(directory)
         workspace.open(config)
@@ -80,7 +146,7 @@ class IdeWindowTest {
         CodeScene(CodeEditor("", Language.PLAIN), width = 1400, height = 820, content = { workspace.Content() }).use { scene ->
             scene.frames(5)
             CodeScene.captures?.let { scene.save(scene.render(), it.resolve("ide-app-language-status.png")) }
-            // The status bar's last entry, the language, at the window's bottom right.
+            // The status pill's last entry, the language, at the window's bottom right.
             scene.click(STATUS_LANGUAGE_X, STATUS_Y)
             scene.frames(5)
             CodeScene.captures?.let { scene.save(scene.render(), it.resolve("ide-app-language-open.png")) }
@@ -111,6 +177,28 @@ class IdeWindowTest {
         third.open(directory.resolve("release/settings.conf"))
         assertEquals(Language.PLAIN, third.front?.editor?.language)
         third.close()
+    }
+
+    @Test
+    fun typingGoesOnInTheFileOnceThePillsLanguagePickerIsClosed() {
+        val workspace = IdeTestWindow(directory)
+        workspace.open(write("settings.conf", "name: dittocode\n"))
+        val document = assertNotNull(workspace.front)
+        CodeScene(CodeEditor("", Language.PLAIN), width = 1400, height = 820, content = { workspace.Content() }).use { scene ->
+            scene.frames(5)
+            scene.click(STATUS_LANGUAGE_X, STATUS_Y)
+            scene.frames(5)
+            scene.type("ab")
+            assertEquals("name: dittocode\n", document.text, "the picker is open and has the keys")
+            // The first empties its field, the second closes it.
+            repeat(2) {
+                scene.key(java.awt.event.KeyEvent.VK_ESCAPE)
+                scene.frames(5)
+            }
+            scene.type("x")
+            assertEquals("xname: dittocode\n", document.text)
+        }
+        workspace.close()
     }
 
     @Test
@@ -245,7 +333,7 @@ class IdeWindowTest {
                 val started = System.nanoTime()
                 modes.choose(mode)
                 scene.frames(5)
-                for (at in listOf(0, text.indexOf("Offshape"), text.indexOf("![lazy"), text.length)) {
+                for (at in listOf(0, text.indexOf("Pefagevu"), text.indexOf("![epor"), text.length)) {
                     document.editor.selectOne(document.editor.buffer.placeOf(at))
                     scene.frames(1)
                 }
@@ -287,6 +375,68 @@ class IdeWindowTest {
     }
 
     @Test
+    fun ctrlSpaceInTheTextOpensQuickSearchAndCtrlShiftSpaceSuggests() {
+        val settings = write("settings.yaml", "a: &first 1\nb: *\n")
+        val workspace = IdeTestWindow(directory)
+        workspace.open(settings)
+        val front = assertNotNull(workspace.front)
+        CodeScene(CodeEditor("", Language.PLAIN), width = 1400, height = 820, content = { workspace.Content() }).use { scene ->
+            scene.frames(5)
+            scene.click(900f, 400f)
+            front.editor.selectOne(Place(1, 4))
+            scene.frames(5)
+            val control = java.awt.event.InputEvent.CTRL_DOWN_MASK
+            scene.key(java.awt.event.KeyEvent.VK_SPACE, control or java.awt.event.InputEvent.SHIFT_DOWN_MASK, ' ')
+            scene.renderUntil("the anchor offered") { front.commands.offered() == listOf("first") }
+            assertFalse(workspace.searching, "asking for suggestions opened quick search")
+            scene.key(java.awt.event.KeyEvent.VK_ESCAPE)
+            scene.frames(5)
+            // On macOS the Control key with Space is the host's to bind; Cmd+K is quick search there.
+            if (!ditto.ide.code.onMac) {
+                scene.key(java.awt.event.KeyEvent.VK_SPACE, control, ' ')
+                scene.frames(5)
+                assertTrue(workspace.searching, "Ctrl+Space in the text did not open quick search")
+                assertEquals("a: &first 1\nb: *\n", front.editor.text, "Ctrl+Space typed into the text")
+            }
+        }
+        workspace.close()
+    }
+
+    @Test
+    fun findInFilesOpensByItsKeyWithNoFileInFrontAndInPreferences() {
+        val workspace = IdeTestWindow(directory)
+        val keys = com.isycat.editormodule.host.InputRouter(workspace.documents, toolkit.ui.TextFocus()) {}
+        val chord = ditto.ide.IdeKeys.of(ditto.ide.CODE_KEYS, CodeEditor.FIND_IN_FILES).defaults.first()
+        val find = workspace.code.projectFind
+        assertEquals(null, workspace.front)
+        assertTrue(keys.only(chord) && find.visible, "with no file in front")
+        find.close()
+        workspace.documents.openPreferences()
+        assertTrue(keys.only(chord) && find.visible, "in Preferences")
+        workspace.close()
+    }
+
+    @Test
+    fun theFilesShowBesideADirectoryAloneAndQuickSearchShowsAFileAsTheyDo() {
+        val place = object : com.isycat.editormodule.extension.PanelPlace {
+            lateinit var window: IdeTestWindow
+            override val documents get() = window.documents.documentContext
+        }
+        place.window = IdeTestWindow()
+        assertFalse(ditto.ide.module.FilesPanel.showsAlone(place), "beside the start page")
+        place.window.close()
+        place.window = IdeTestWindow(directory)
+        assertTrue(ditto.ide.module.FilesPanel.showsAlone(place), "with a directory open")
+        for (name in listOf("Main.kt", "data.csv", "picture.png", "plain")) {
+            val file = directory.resolve(name).filePath
+            val mark = ditto.ide.FileMark.of(file)
+            val shown = assertNotNull(toolkit.ui.FileIcons.of(file), name)
+            assertEquals(mark, ditto.ide.FileMark(shown.icon, shown.color), name)
+        }
+        place.window.close()
+    }
+
+    @Test
     fun altSpaceOpensQuickSearchWhichOpensAFileAndCtrlKRunsACodeCommand() {
         val game = write("src/Game.kt", "val a = 1\n")
         write("src/Other.kt", "val b = 2\n")
@@ -299,8 +449,9 @@ class IdeWindowTest {
             // The keyboard in the code, as a click there puts it.
             scene.click(700f, 300f)
             scene.frames(5)
-            // Alt+Space, and the space it types after it, which the code does not get.
-            scene.key(java.awt.event.KeyEvent.VK_SPACE, java.awt.event.InputEvent.ALT_DOWN_MASK, ' ')
+            // Alt+Space, and the space it types after it, which the code does not get; macOS types one of its own with it, and has Cmd+K.
+            if (ditto.ide.code.onMac) scene.key(java.awt.event.KeyEvent.VK_K, ditto.ide.code.COMMAND_MASK)
+            else scene.key(java.awt.event.KeyEvent.VK_SPACE, java.awt.event.InputEvent.ALT_DOWN_MASK, ' ')
             scene.frames(5)
             CodeScene.captures?.let { scene.save(scene.render(), it.resolve("ide-app-quick-search.png")) }
             scene.type("Other.kt")
@@ -314,7 +465,7 @@ class IdeWindowTest {
             scene.click(700f, 300f)
             front.editor.selectOne(Place(0, 0))
             scene.frames(5)
-            scene.key(java.awt.event.KeyEvent.VK_K, java.awt.event.InputEvent.CTRL_DOWN_MASK)
+            scene.key(java.awt.event.KeyEvent.VK_K, ditto.ide.code.COMMAND_MASK)
             scene.frames(5)
             scene.type("Duplicate")
             scene.frames(5)
@@ -377,7 +528,7 @@ class IdeWindowTest {
             // Closed, the tab after it comes forward with the keys.
             workspace.open(directory.resolve("src/Third.kt"))
             scene.frames(5)
-            scene.key(java.awt.event.KeyEvent.VK_W, java.awt.event.InputEvent.CTRL_DOWN_MASK)
+            scene.key(java.awt.event.KeyEvent.VK_W, ditto.ide.code.COMMAND_MASK)
             scene.frames(5)
             val left = assertNotNull(workspace.front)
             val before = left.editor.text
@@ -399,7 +550,7 @@ class IdeWindowTest {
         workspace.open(directory.resolve("src/Other.kt"))
         val front = assertNotNull(workspace.front)
         val keymap = workspace.documents.settings.keymap
-        val ctrl = java.awt.event.InputEvent.CTRL_DOWN_MASK
+        val ctrl = ditto.ide.code.COMMAND_MASK
         val ctrlShift = ctrl or java.awt.event.InputEvent.SHIFT_DOWN_MASK
         // Duplicate on Ctrl+Shift+D in place of Ctrl+D, Close tab on Ctrl+Shift+Q in place of Ctrl+W and Ctrl+F4.
         val duplicate = ditto.ide.IdeKeys.of(ditto.ide.CODE_KEYS, "duplicate-lines")
@@ -418,7 +569,7 @@ class IdeWindowTest {
             scene.frames(3)
             assertEquals("val b = 2\nval b = 2\n", front.editor.text, "Ctrl+Shift+D duplicates, as the keymap says")
             // Ctrl+Tab still goes to the other tab with the code focused, and Alt+1 hides the files.
-            scene.key(java.awt.event.KeyEvent.VK_TAB, ctrl)
+            scene.key(java.awt.event.KeyEvent.VK_TAB, java.awt.event.InputEvent.CTRL_DOWN_MASK)
             scene.frames(3)
             assertEquals("Game.kt", workspace.front?.name, "Ctrl+Tab brings the next tab to the front")
             // The tab brought forward, clicked in as the person would.
@@ -483,13 +634,7 @@ class IdeWindowTest {
             }
             // In the files: a file clicked there. (With the keyboard nowhere, the window's own hook hears the key,
             // after the scene: this scene has none.)
-            var y = 40f
-            while (workspace.front?.name != "Plan.md" && y < 400f) {
-                scene.click(60f, y)
-                scene.frames(3)
-                y += 11f
-            }
-            assertEquals("Plan.md", workspace.front?.name, "the file was clicked")
+            pickPlan(scene, workspace)
             altOneTwice("in the files")
             // In the code: clicked in.
             scene.click(700f, 300f)
@@ -505,14 +650,7 @@ class IdeWindowTest {
         val workspace = IdeTestWindow(directory)
         CodeScene(CodeEditor("", Language.PLAIN), width = 1400, height = 820, content = { workspace.Content() }).use { scene ->
             scene.frames(5)
-            // Click down the file pane's left edge till the one file is picked (it opens in front).
-            var y = 40f
-            while (workspace.front?.name != "Plan.md" && y < 400f) {
-                scene.click(60f, y)
-                scene.frames(3)
-                y += 11f
-            }
-            assertEquals("Plan.md", workspace.front?.name, "the file was clicked")
+            pickPlan(scene, workspace)
             scene.key(java.awt.event.KeyEvent.VK_F2, char = java.awt.event.KeyEvent.CHAR_UNDEFINED)
             scene.frames(5)
             // The name before its extension is picked, so typing replaces it.
@@ -555,14 +693,20 @@ class IdeWindowTest {
         workspace.close()
     }
 
+    /**
+     * Clicks down the file pane's left edge till its one file is picked (it opens in front), and again where it is not there
+     * yet: the pane reads its files beside the interface, in their own time on a busy machine.
+     */
     private fun pickPlan(scene: CodeScene, workspace: IdeTestWindow) {
-        var y = 40f
-        while (workspace.front?.name != "Plan.md" && y < 400f) {
-            scene.click(60f, y)
-            scene.frames(3)
-            y += 11f
-        }
-        assertEquals("Plan.md", workspace.front?.name, "the file was clicked")
+        val picked = { workspace.front?.name == "Plan.md" }
+        waitFor("Plan.md clicked in the file pane", step = {
+            var y = 40f
+            while (!picked() && y < 400f) {
+                scene.click(60f, y)
+                scene.frames(3)
+                y += 11f
+            }
+        }, done = picked)
     }
 
     @Test
@@ -572,8 +716,8 @@ class IdeWindowTest {
         CodeScene(CodeEditor("", Language.PLAIN), width = 1400, height = 820, content = { workspace.Content() }).use { scene ->
             scene.frames(5)
             pickPlan(scene, workspace)
-            scene.key(java.awt.event.KeyEvent.VK_C, java.awt.event.InputEvent.CTRL_DOWN_MASK)
-            scene.key(java.awt.event.KeyEvent.VK_V, java.awt.event.InputEvent.CTRL_DOWN_MASK)
+            scene.key(java.awt.event.KeyEvent.VK_C, ditto.ide.code.COMMAND_MASK)
+            scene.key(java.awt.event.KeyEvent.VK_V, ditto.ide.code.COMMAND_MASK)
             scene.frames(5)
             java.awt.EventQueue.invokeAndWait {}
             assertTrue(Files.exists(directory.resolve("Plan copy.md")), "Ctrl+V pasted the copy beside it")
@@ -594,7 +738,7 @@ class IdeWindowTest {
             assertTrue(!workspace.previews(workspace.tabs.single()), "Enter keeps its tab")
             scene.key(java.awt.event.KeyEvent.VK_DELETE, char = java.awt.event.KeyEvent.CHAR_UNDEFINED)
             scene.frames(5)
-            assertEquals(directory.resolve("Plan.md").filePath, workspace.files.deleting, "Delete asks about the file chosen")
+            assertEquals(listOf(directory.resolve("Plan.md").filePath), workspace.files.deleting, "Delete asks about the file chosen")
         }
         workspace.close()
     }
@@ -638,11 +782,44 @@ class IdeWindowTest {
         workspace.close()
     }
 
+    /** As README's "in your own status line" has it. */
+    @Test
+    fun aProgramThatEmbedsItSaysThePillsWordsInItsOwnStatusLine() {
+        val program = com.isycat.editormodule.host.EditorProgram(
+            id = "embedding", name = "Embedding", directories = true,
+            body = { content -> CompositionLocalProvider(LocalStatusPill provides false) { content() } },
+            statusBar = { documents ->
+                Row(Modifier.fillMaxWidth().height(24.dp).padding(horizontal = 7.dp), Arrangement.End, Alignment.CenterVertically) {
+                    (documents.front as? IdeTab)?.let { tab -> DocumentStatus(tab.document) { documents.keysToFront = true } }
+                }
+            },
+        ) {}
+        val config = write("settings.conf", "name: dittocode\n")
+        val workspace = IdeTestWindow(directory, program = program)
+        workspace.open(config)
+        val document = assertNotNull(workspace.front)
+        CodeScene(CodeEditor("", Language.PLAIN), width = 1400, height = 820, content = { workspace.Content() }).use { scene ->
+            scene.frames(5)
+            scene.click(1375f, 808f)
+            assertTrue(workspace.documents.frontTakesKeys, "the document keeps its keys")
+            scene.frames(5)
+            CodeScene.captures?.let { scene.save(scene.render(), it.resolve("ide-app-own-status-line.png")) }
+            scene.type("yml")
+            scene.frames(5)
+            scene.key(java.awt.event.KeyEvent.VK_ENTER, char = '\n')
+            scene.frames(5)
+            assertEquals(ditto.ide.code.languages.YamlLanguage, document.editor.language)
+            scene.type("x")
+            assertEquals("xname: dittocode\n", document.text, "typing goes on in it")
+        }
+        workspace.close()
+    }
+
     private companion object {
         const val EYE_X = 301f
         const val EYE_Y = 54f
-        // Where the status bar's language label lies in the 1400 by 820 window.
-        const val STATUS_LANGUAGE_X = 1365f
-        const val STATUS_Y = 808f
+        // Where the status pill's language lies in the 1400 by 820 window.
+        const val STATUS_LANGUAGE_X = 1350f
+        const val STATUS_Y = 793f
     }
 }

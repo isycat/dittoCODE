@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import ditto.ide.AnalysisServices
 import ditto.ide.code.CodeEditor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -25,8 +26,10 @@ import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.concurrent.atomics.incrementAndFetch
 import toolkit.files.FilePath
 
-/** Kotlin's analysis where this program has one ([KotlinAnalyses]): in the JVM directly, natively through the bridge. */
-internal expect val kotlinAnalyses: KotlinAnalyses?
+private val analyses by lazy { AnalysisServices.of(KotlinAnalysesCodec, KotlinAnalysesCodec.IMPLEMENTATION) }
+
+/** Kotlin's analysis, where this program has one. */
+val kotlinAnalyses: KotlinAnalyses? get() = if (AnalysisServices.available) analyses else null
 
 /**
  * IntelliJ's Kotlin colours for an open file, from [KotlinAnalyses]: after typing pauses for [PAUSE_MILLIS] (IntelliJ's
@@ -69,14 +72,15 @@ object KotlinFollow {
     suspend fun readWithModule(file: FilePath): Boolean {
         val extension = file.name.substringAfterLast('.', "").lowercase()
         if (extension == "kt") return true
-        val analyses = kotlinAnalyses ?: return false
+        // A dialect comes with a build. Asked of every file that opens, which is not to start the analysis for nothing.
+        val analyses = kotlinAnalyses?.takeIf { AnalysisServices.readsBuilds } ?: return false
         val known = extensions ?: analyses.declarationExtensions().toSet().also { extensions = it }
         return extension in known
     }
 
     // Each new read of a build, asked once for every file that follows them, and only while one does.
     private val builds = flow {
-        val analyses = kotlinAnalyses ?: return@flow
+        val analyses = kotlinAnalyses?.takeIf { AnalysisServices.readsBuilds } ?: return@flow
         var revision = 0L
         while (true) {
             revision = analyses.buildRead(revision)
@@ -84,14 +88,36 @@ object KotlinFollow {
         }
     }.shareIn(CoroutineScope(SupervisorJob() + Dispatchers.Default), SharingStarted.WhileSubscribed())
 
+    /** Where a project says which of its Kotlin files was analysed last, in the program's directory in it. */
+    internal const val LAST = "cache/kotlin-marks/last"
+
+    /**
+     * Makes ready, for the project whose directory [root] has just opened, what its Kotlin is analysed with, where Kotlin
+     * of it was analysed before: a project without starts no compiler. [sourceDirectory] is as in [follow].
+     */
+    suspend fun ready(root: FilePath, sourceDirectory: FilePath?) {
+        // The window, its files and what was open come first.
+        delay(READY_AFTER_MILLIS)
+        if (!ditto.ide.Disk.isFile(root.resolve(".${toolkit.files.Product.id}").resolve(LAST))) return
+        runCatching { kotlinAnalyses?.ready(root.text, sourceDirectory?.text) }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+    }
+    private const val READY_AFTER_MILLIS = 2_000L
+
+    /** Paints an analysis' [lines] of marks over [editor]'s text; where a theme's grammar colours it, the unused imports alone. */
+    private fun give(editor: CodeEditor, lines: List<IntArray?>) {
+        if (editor.colouredByKeys) editor.mark(lines) else editor.markSemantic(unusedImportsOf(lines))
+    }
+
     /**
      * Colours [editor]'s text, document [document] (from [newDocument]), the file [file] among the Kotlin sources under
      * [sourceDirectory], until cancelled. [open] gives the texts of the module's files open in editors. [failed] is
-     * told of an analysis that failed, which leaves the colours as they were; [problems] and [hints] of each analysis'.
+     * told of an analysis that failed, which leaves the colours as they were; [problems] and [hints] of each analysis',
+     * and before the first [hints] and usage [counts] of what was kept of the same text.
      */
     suspend fun follow(
         editor: CodeEditor, document: Long, file: FilePath, sourceDirectory: FilePath?, open: suspend () -> List<OpenText>,
         failed: (Throwable) -> Unit, problems: (List<KotlinProblem>) -> Unit = {}, hints: (List<KotlinHint>) -> Unit = {},
+        counts: (List<KotlinUsageCount>) -> Unit = {},
     ) {
         val analyses = kotlinAnalyses ?: return
         var seenRevision = editor.revision
@@ -101,27 +127,28 @@ object KotlinFollow {
         var givenRevision = -1L
         try {
             coroutineScope {
-                // The marks kept of this text with these inputs, shown until the analysis below gives its own.
+                // What was kept of this text's last analysis, shown until the analysis below gives its own.
                 launch(start = CoroutineStart.UNDISPATCHED) {
                     val revision = editor.revision
-                    val stored = runCatching { analyses.storedLines(file.text, editor.text, sourceDirectory?.text, open()) }.getOrNull()
+                    val stored = runCatching { analyses.stored(file.text, editor.text) }.getOrNull()
                     if (stored != null && givenLines == null && editor.revision == revision) {
-                        givenLines = stored.lines
+                        givenLines = stored.lines.lines
                         givenRevision = revision
-                        editor.mark(stored.lines)
+                        give(editor, stored.lines.lines)
+                        hints(stored.hints)
+                        stored.counts?.let(counts)
                         storedGiven++
                     }
                 }
-                // A change of theme alone analyses nothing: where the text is now coloured by keys, the last analysis'
-                // marks are given again (an analysis is the same under every theme; only its marks show or not).
+                // A change of theme alone analyses nothing: the last analysis' marks are given again (an analysis is the same under every theme; only its marks show or not).
                 launch {
                     snapshotFlow {
                         // Read for colouredByKeys, which is not state itself: it changes only with the style.
                         editor.styleRevision
-                        editor.colouredByKeys
-                    }.collect { byKeys ->
+                        editor.colouredByKeys to editor.takesSemantic
+                    }.collect {
                         val lines = givenLines
-                        if (byKeys && lines != null && givenRevision == editor.revision) editor.mark(lines)
+                        if (lines != null && givenRevision == editor.revision) give(editor, lines)
                     }
                 }
                 // Analysed again after an edit, and after a new read of a build where its own differs from what its last
@@ -146,7 +173,7 @@ object KotlinFollow {
                         if (editor.revision == revision) {
                             givenLines = colours.lines.lines
                             givenRevision = revision
-                            editor.mark(colours.lines.lines)
+                            give(editor, colours.lines.lines)
                             problems(colours.problems)
                             hints(colours.hints)
                             analysed++

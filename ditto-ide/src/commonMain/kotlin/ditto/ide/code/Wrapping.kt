@@ -26,6 +26,12 @@ interface RowMoves {
 
     /** Left/Right target from [place] by character or word; null to use the plain text step. */
     fun horizontal(buffer: TextBuffer, place: Place, right: Boolean, word: Boolean): Place? = null
+
+    /**
+     * What [asked], which typing, a paste, a cut or a delete (it [deletes]) would change at [selection], changes in this
+     * view; null for nothing. A view that draws text in cells keeps what stands between them.
+     */
+    fun fitted(buffer: TextBuffer, selection: Selection, asked: CodeEditor.Replacement, deletes: Boolean): CodeEditor.Replacement? = asked
 }
 
 /**
@@ -59,24 +65,20 @@ interface Rows : RowMoves {
     fun hidden(line: Int): Boolean = false
 
     /** Which of its line's rows [place] stands on: the last whose start is at or before it. */
-    fun segmentOf(place: Place): Int {
-        val breaks = breaks(place.line)
-        var segment = 0
-        while (segment < breaks.size && breaks[segment] <= place.column) segment++
-        return segment
-    }
+    fun segmentOf(place: Place): Int = segmentOf(breaks(place.line), place.column)
 
     /** The first column of [line]'s row [segment]. */
-    fun segmentStart(line: Int, segment: Int): Int = if (segment == 0) 0 else breaks(line)[segment - 1]
+    fun segmentStart(line: Int, segment: Int): Int = segmentStart(breaks(line), segment)
 
     /** The column [line]'s row [segment] ends at: where the next begins, or the line's end. */
-    fun segmentEnd(line: Int, segment: Int, length: Int): Int = breaks(line).getOrNull(segment) ?: length
+    fun segmentEnd(line: Int, segment: Int, length: Int): Int = segmentEnd(breaks(line), segment, length)
 
     override fun xOf(buffer: TextBuffer, place: Place): Int {
-        val segment = segmentOf(place)
+        val breaks = breaks(place.line)
+        val segment = segmentOf(breaks, place.column)
         val text = buffer.line(place.line)
         val lead = if (segment > 0) indent(place.line) else 0
-        return lead + CodeActions.visualColumn(text, place.column) - CodeActions.visualColumn(text, segmentStart(place.line, segment))
+        return lead + CodeActions.visualColumn(text, place.column) - CodeActions.visualColumn(text, segmentStart(breaks, segment))
     }
 
     override fun step(buffer: TextBuffer, place: Place, rows: Int, x: Int): Place {
@@ -87,34 +89,50 @@ interface Rows : RowMoves {
             else -> {
                 val line = lineAt(target)
                 val text = buffer.line(line)
-                val segment = target - rowOf(line)
-                val start = segmentStart(line, segment)
+                val breaks = breaks(line)
+                val segment = (target - rowOf(line)).coerceIn(0, breaks.size)
+                val start = segmentStart(breaks, segment)
                 val lead = if (segment > 0) indent(line) else 0
                 val column = CodeActions.columnAt(text, CodeActions.visualColumn(text, start) + max(0, x - lead))
-                Place(line, column.coerceIn(start, lastInRow(buffer, line, segment)))
+                Place(line, column.coerceIn(start, lastInRow(breaks, segment, text.length)))
             }
         }
     }
 
     /** Last caret column in [line]'s row [segment]: the line end on the last row, else before the trailing space. */
-    fun lastInRow(buffer: TextBuffer, line: Int, segment: Int): Int {
-        val length = buffer.lineLength(line)
-        val end = segmentEnd(line, segment, length)
-        return if (end == length) end else max(segmentStart(line, segment), end - 1)
-    }
+    fun lastInRow(buffer: TextBuffer, line: Int, segment: Int): Int = lastInRow(breaks(line), segment, buffer.lineLength(line))
 
-    /** Home: first non-space character, then column 0; on a continuation row, the row start. */
+    /** Home: first non-space character, then column 0; on a continuation row, the row start, where it stays. */
     override fun home(buffer: TextBuffer, place: Place): Place {
-        val segment = segmentOf(place)
-        val start = segmentStart(place.line, segment)
+        val breaks = breaks(place.line)
+        val segment = segmentOf(breaks, place.column)
+        if (segment > 0) return Place(place.line, segmentStart(breaks, segment))
         val code = buffer.line(place.line).takeWhile { it == ' ' || it == '\t' }.length
-        return Place(place.line, if (segment > 0 && place.column != start) start else if (place.column == code) 0 else code)
+        return Place(place.line, if (place.column == code) 0 else code)
     }
 
-    /** End: row end, then line end. */
+    /** End: the row's end, where it stays; never on to the next row. */
     override fun end(buffer: TextBuffer, place: Place): Place {
-        val rowEnd = lastInRow(buffer, place.line, segmentOf(place))
-        return Place(place.line, if (place.column != rowEnd) rowEnd else buffer.lineLength(place.line))
+        val breaks = breaks(place.line)
+        return Place(place.line, lastInRow(breaks, segmentOf(breaks, place.column), buffer.lineLength(place.line)))
+    }
+
+    companion object {
+        fun segmentOf(breaks: IntArray, column: Int): Int {
+            var segment = 0
+            while (segment < breaks.size && breaks[segment] <= column) segment++
+            return segment
+        }
+
+        fun segmentStart(breaks: IntArray, segment: Int): Int =
+            if (segment <= 0 || breaks.isEmpty()) 0 else breaks[(segment - 1).coerceAtMost(breaks.lastIndex)]
+
+        fun segmentEnd(breaks: IntArray, segment: Int, length: Int): Int = breaks.getOrNull(segment) ?: length
+
+        fun lastInRow(breaks: IntArray, segment: Int, length: Int): Int {
+            val end = segmentEnd(breaks, segment, length)
+            return if (end == length) end else max(segmentStart(breaks, segment), end - 1)
+        }
     }
 }
 

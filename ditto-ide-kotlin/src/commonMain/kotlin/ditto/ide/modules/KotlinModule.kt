@@ -15,7 +15,7 @@ import ditto.ide.code.jvmFormatter
 import ditto.ide.code.languages.KotlinLanguage
 import kotlinx.coroutines.CoroutineScope
 
-/** Kotlin: analysed by Kotlin's compiler, formatted by ktlint, both in the JVM part. */
+/** Kotlin: analysed by Kotlin's compiler, formatted by ktlint. Optional in-process kotl support lives in `ditto-ide-kotl`. */
 object KotlinModule : LanguageModule(KotlinLanguage) {
     override val formatting: SourceText get() = "Formatted with ktlint, the Kotlin standard formatter: its own style unless an .editorconfig above the file says otherwise"
     override val settings: List<LanguageSetting<*>> get() = listOf(ditto.ide.IntroduceVariableChoices.WITH_VAR, ditto.ide.IntroduceVariableChoices.WITH_TYPE)
@@ -24,10 +24,12 @@ object KotlinModule : LanguageModule(KotlinLanguage) {
     // A dialect's file (an embedding program's Kotlin) is named by its own language, and read as Kotlin.
     override fun nameIn(language: Language, fileName: String): String =
         KotlinDocumentAnalysis.dialectName(fileName)
-            ?: if (fileName.substringAfterLast('.', "").equals("kotl", ignoreCase = true)) "kotl" else language.displayName
+            ?: if (isKotl(fileName)) "kotl" else language.displayName
 
     override fun analysis(document: CodeDocument, documents: CodeDocuments, scope: CoroutineScope, marks: DocumentMarks): DocumentAnalysis? =
         KotlinDocumentAnalysis.create(document, documents, scope, marks)
+
+    private fun isKotl(name: String) = name.substringAfterLast('.', "").equals("kotl", ignoreCase = true)
 }
 
 class KotlinModules : ditto.ide.LanguageModules {

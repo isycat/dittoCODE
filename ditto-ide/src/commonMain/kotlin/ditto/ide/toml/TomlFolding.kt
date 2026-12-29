@@ -14,9 +14,7 @@ import ditto.ide.code.lineStarts
 object TomlFolding : FoldingProvider {
     override fun regions(text: CharSequence): List<FoldRegion> {
         // Read where it lies: a LinesText stops the pass once the text changes again.
-        val string = text
-        val syntax = TomlSyntax.read(string)
-        val starts = lineStarts(string)
+        val starts = lineStarts(text)
         fun lineOf(offset: Int): Int = starts.search(offset).let { if (it >= 0) it else -it - 2 }
         val out = ArrayList<FoldRegion>()
         fun fold(start: Int, end: Int, placeholder: String) {
@@ -41,7 +39,7 @@ object TomlFolding : FoldingProvider {
             val h = header ?: return
             last?.let { fold(h.end, it.end, "{...}") }
         }
-        for (statement in syntax.statements) {
+        val comments = TomlSyntax.each(text) { statement ->
             when (statement) {
                 is TomlSyntax.Header -> { closeTable(); header = statement; last = null }
                 is TomlSyntax.Pair -> { last = statement; value(statement.value) }
@@ -49,7 +47,7 @@ object TomlFolding : FoldingProvider {
             }
         }
         closeTable()
-        comments(string, syntax.comments, starts, ::lineOf, ::fold)
+        comments(text, comments, starts, ::lineOf, ::fold)
         return out.sortedBy { it.start }
     }
 

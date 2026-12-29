@@ -1,12 +1,17 @@
 package ditto.ide.textmate
 
+import kotlin.time.TimeSource
+
 /** vscode-textmate's `_tokenizeString` and its helpers, ported step for step, for one grammar. */
-internal class Tokenizer(private val grammar: Grammar) {
+internal class Tokenizer(private val grammar: Grammar, private val clock: TimeSource) {
     class Result(val stack: StateStack, val stoppedEarly: Boolean)
 
     private class LocalStackElement(val scopes: AttributedScopeStack, val endPos: Int)
 
     private class Match(val captures: Array<Capture>, val ruleId: Int, val priorityMatch: Boolean = false)
+
+    // One-time lazy rule/regex compilation (e.g. first embedded CSS/JS grammar load) is excluded from per-line time limits.
+    private var compileNanos = 0L
 
     fun tokenize(line: OnigString, firstLine: Boolean, startPos: Int, startStack: StateStack, tokens: LineTokens, checkWhileConditions: Boolean, timeLimitMillis: Long): Result {
         val lineLength = line.content.length
@@ -21,9 +26,20 @@ internal class Tokenizer(private val grammar: Grammar) {
             isFirstLine = checked.isFirstLine
             anchorPosition = checked.anchorPosition
         }
-        val started = kotlin.time.TimeSource.Monotonic.markNow()
+        val started = clock.markNow()
+        val compileBase = compileNanos
+        val timeLimitNanos = timeLimitMillis * 1_000_000L
+        // The clock also runs while the machine is busy elsewhere or asleep, so one match, however long it seems to have
+        // taken, uses up half the limit at most: a single pause never leaves a line plain.
+        var spentNanos = 0L
+        var readNanos = 0L
         while (true) {
-            if (timeLimitMillis != 0L && started.elapsedNow().inWholeMilliseconds > timeLimitMillis) return Result(stack, true)
+            if (timeLimitMillis != 0L) {
+                val now = started.elapsedNow().inWholeNanoseconds - (compileNanos - compileBase)
+                spentNanos += minOf(now - readNanos, timeLimitNanos / 2)
+                readNanos = now
+                if (spentNanos >= timeLimitNanos) return Result(stack, true)
+            }
             val r = matchRuleOrInjections(line, isFirstLine, linePos, stack, anchorPosition)
             if (r == null) {
                 tokens.produce(stack, lineLength)
@@ -155,7 +171,9 @@ internal class Tokenizer(private val grammar: Grammar) {
 
     private fun matchRule(line: OnigString, isFirstLine: Boolean, linePos: Int, stack: StateStack, anchorPosition: Int): Match? {
         val rule = stack.getRule(grammar)
+        val compileStart = clock.markNow()
         val scanner = rule.compileAG(grammar, stack.endRule, isFirstLine, linePos == anchorPosition)
+        compileNanos += compileStart.elapsedNow().inWholeNanoseconds
         val r = scanner.findNextMatch(line, linePos) ?: return null
         return Match(r.second, r.first)
     }
@@ -169,7 +187,9 @@ internal class Tokenizer(private val grammar: Grammar) {
         for (injection in injections) {
             if (!injection.matcher(scopes)) continue
             val rule = grammar.getRule(injection.ruleId)
+            val compileStart = clock.markNow()
             val scanner = rule.compileAG(grammar, null, isFirstLine, linePos == anchorPosition)
+            compileNanos += compileStart.elapsedNow().inWholeNanoseconds
             val r = scanner.findNextMatch(line, linePos) ?: continue
             val start = r.second[0].start
             if (start >= bestRating) continue

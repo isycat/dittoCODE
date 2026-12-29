@@ -221,6 +221,31 @@ class ShapedTextTest {
     }
 
     @Test
+    fun aKeyIntoALongLineMovesItsUnderlinesWithTheirWords() {
+        faces().use { faces ->
+            val text = "see link here ".repeat(1_000)
+            val underlined = TokenStyle(foreground = androidx.compose.ui.graphics.Color.Blue, effect = TextEffect.UNDERLINE)
+            val tokens = IntArray(3_000) { val at = it / 3 * 14 + 4; when (it % 3) { 0 -> at; 1 -> at + 4; else -> 1 } }
+            fun marked(laid: LaidLine): Set<String> {
+                val words = HashSet<String>()
+                for (run in laid.runs) laid.parts(run) { start, end, key -> if (key == 1) words += laid.text.substring(start, end) }
+                return words
+            }
+            LaidLine.lay(text, tokens, faces, { if (it == 1) underlined else TokenStyle.PLAIN }, TokenStyle.PLAIN).use { before ->
+                assertEquals(setOf("link"), marked(before))
+                val at = text.length / 2
+                before.edited(text.substring(0, at) + "x" + text.substring(at), at, 0, 1, null)!!.use { typed ->
+                    assertEquals(setOf("link"), marked(typed), "a letter typed")
+                    typed.edited(text, at, 1, 0, null)!!.use { assertEquals(setOf("link"), marked(it), "and taken out") }
+                    // A word and its spaces taken out: its span goes, the others keep theirs.
+                    val word = typed.text.indexOf("link", at)
+                    typed.edited(typed.text.removeRange(word, word + 5), word, 5, 0, null)!!.use { assertEquals(setOf("link"), marked(it), "a link taken out") }
+                }
+            }
+        }
+    }
+
+    @Test
     fun aLongLineInNewColoursIsLaidOutAwayFromTheViewWhatShowsKeepingItsGlyphs() {
         faces().use { faces ->
             LineLayouts().use { layouts ->

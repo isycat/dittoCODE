@@ -10,6 +10,7 @@ import kotlin.io.path.readText
 import toolkit.files.FilePath
 import toolkit.files.filePath
 import toolkit.files.path
+import toolkit.text.loc
 
 actual object Disk {
     actual fun text(file: FilePath): String? = file.path.takeIf { it.isRegularFile() }?.let { runCatching { it.readText() }.getOrNull() }
@@ -48,6 +49,24 @@ actual object Disk {
 
 
     actual fun bytes(file: FilePath): ByteArray? = runCatching { Files.readAllBytes(file.path) }.getOrNull()
+
+    actual fun readChunks(file: FilePath, chunkSize: Int, onChunk: (ByteArray, Int) -> Boolean): Boolean {
+        val path = file.path
+        if (!path.isRegularFile()) return false
+        return try {
+            Files.newInputStream(path).use { input ->
+                val buffer = ByteArray(chunkSize.coerceAtLeast(1))
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    if (count > 0 && !onChunk(buffer, count)) break
+                }
+                true
+            }
+        } catch (_: java.io.IOException) {
+            false
+        }
+    }
 
     actual fun isFile(path: FilePath): Boolean = path.path.isRegularFile()
 
@@ -91,6 +110,7 @@ actual object Disk {
         try {
             val path = file.path
             val target = if (Files.isSymbolicLink(path)) path.toRealPath() else path.toAbsolutePath()
+            if (Files.exists(target) && readOnly(target)) throw readOnlyFailure()
             val temp = Files.createTempFile(target.parent, ".${target.fileName}.", ".saving")
             try {
                 java.io.BufferedOutputStream(Files.newOutputStream(temp), 1 shl 16).use { out -> write { out.write(it) } }
@@ -102,8 +122,27 @@ actual object Disk {
                 Files.deleteIfExists(temp)
             }
         } catch (failure: java.io.IOException) {
-            throw DiskFailure(failure.message, failure)
+            throw DiskFailure(why(failure), failure)
         }
+    }
+
+    /** Why [failure] came, as the system said: Java's message for a refused file is its path alone. */
+    private fun why(failure: java.io.IOException): String = when (failure) {
+        is java.nio.file.AccessDeniedException -> "access is denied".loc
+        is java.nio.file.FileSystemException -> failure.reason ?: failure.message
+        else -> failure.message
+    } ?: failure::class.java.simpleName
+
+    /** Whether the person may not write [file], or no one may, as `chmod a-w` says: an administrator may write that too, unasked. */
+    private fun readOnly(file: java.nio.file.Path): Boolean = !Files.isWritable(file) ||
+        "posix" in file.fileSystem.supportedFileAttributeViews() && Files.getPosixFilePermissions(file).none { it in WRITES }
+
+    private val WRITES = setOf(java.nio.file.attribute.PosixFilePermission.OWNER_WRITE, java.nio.file.attribute.PosixFilePermission.GROUP_WRITE, java.nio.file.attribute.PosixFilePermission.OTHERS_WRITE)
+
+    actual fun realPath(path: FilePath): FilePath = try {
+        path.path.toRealPath().filePath
+    } catch (_: java.io.IOException) {
+        path
     }
 
     actual fun createFile(file: FilePath) = disk { Files.createFile(file.path) }

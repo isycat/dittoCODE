@@ -29,11 +29,20 @@ fun ideDirectoryOf(file: FilePath): FilePath? =
 
 /**
  * The IDE's documents of [session]: New makes a document, and a file opened works in its directory ([ideDirectoryOf]),
- * as the JVM program's do.
+ * on the JVM and natively alike. What the IDE keeps of its own goes in [preferences], or nowhere where the session keeps nothing.
  */
-fun ideDocuments(session: EditorSession): HostDocuments = with(session) {
+fun ideDocuments(session: EditorSession, preferences: Preferences? = session.home.preferences?.let { idePreferences(session.program) }): HostDocuments = with(session) {
     HostDocuments(
-        program.name, extensions, log, dialogs, scope, idePreferences(program), settings, onQuit, platform, home.recovery,
+        program.name, extensions, log, dialogs, scope, preferences, settings, onQuit, platform, home.recovery,
         newMakesDocument = true, worksWhereOpened = true, directoryOf = ::ideDirectoryOf,
     )
+}
+
+/**
+ * Where the reports filed from the IDE say they came from: the [product]'s id ([DittoCodeBrand.ID]), which its dittoSPACE
+ * project is named by, and not its program's (`ide`), which names none. Set before the host's window opens, which names
+ * the program itself where nothing is set. [name] is what the person reads, and [version] the build.
+ */
+fun reportAs(product: String, name: String, version: String, documents: HostDocuments) {
+    toolkit.bugs.BugFiling.source = toolkit.bugs.BugSource(product, version, name, project = { documents.front?.file?.text })
 }

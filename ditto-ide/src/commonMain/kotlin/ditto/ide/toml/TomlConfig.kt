@@ -7,8 +7,7 @@ import toolkit.files.FilePath
 class TomlConfigSchema(val off: Boolean, val uri: SchemaUri?)
 
 /**
- * What the nearest Taplo configuration says of [file]'s schema, as Taplo reads it; null where there is no configuration or
- * it cannot be read. Taplo is the Rust crate the JVM program carries; natively the host has not got it yet, so no
- * configuration is read (IDE-NATIVE-START).
+ * What the nearest Taplo configuration says of [file]'s schema, as Taplo reads it; null where there is no configuration, it
+ * cannot be read, or the build has no Taplo (the browser's).
  */
-internal expect fun tomlConfigSchema(file: FilePath): TomlConfigSchema?
+internal fun tomlConfigSchema(file: FilePath): TomlConfigSchema? = if (TomlFormat.available) TomlFormat.configSchema(file) else null

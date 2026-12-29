@@ -42,15 +42,37 @@ not.
 | Start to the file shown, coloured by its grammar | below both | 1.85 s | 4.5 to 5.3 s (plain text) | not yet measured | VS Code: yes |
 | Start to the file analysed (semantic colours, usages) | below IntelliJ | 9.6 to 10.3 s (11.4 to 11.8 s before 12-02) | no Kotlin analysis | not yet measured | open |
 | Memory once settled | below both | 747 MB | 921 MB | not yet measured | VS Code: yes |
-| Kotlin analysis of the file, warm | 100 ms | 260 to 303 ms | none | not yet measured | no |
-| Completion after a dot, warm | 100 ms | 335 to 478 ms | none | not yet measured | no |
-| Find Usages of a class (26 uses in 6 files), warm | 100 ms | 358 ms | none | not yet measured | no |
+| Kotlin analysis of the file, warm, after an edit (12-22) | 100 ms | 451 to 531 ms | none | not yet measured | no |
+| Completion after a dot, warm, after an edit (12-22) | 100 ms | 181 ms (378 ms before) | none | not yet measured | no |
+| Find Usages of a class, warm, after an edit (12-22) | 100 ms | 110 ms (431 ms before) | none | not yet measured | nearly |
 
 A tenth of a second is the target for each Kotlin action: what a person reads as at once. `IdeBudgetTest` prints each
 time beside its target and fails past a ceiling of the baseline measured on 12-02 with half again, so what has been
 reached holds and the gap stays in sight. A published reference: Pavel Fatin's Typometer measurements (2015,
 "Typing with pleasure") give IntelliJ IDEA's zero-latency typing 1.7 ms average on Linux on a laptop with a graphics
 card, and its default mode 69 ms; the same method run here will give today's numbers.
+
+## Scrolling
+
+Measured 12-22 as above: the native program beside VS Code 1.151.1, compost's `md3/chip.rs` (1,018 lines, coloured by
+rust-analyzer) and compost's file tree. Milliseconds from the wheel or the key to the first changed pixels, p50 / p95 of
+50; a steady wheel of 60 notches a second for 4 s, in frames a second.
+
+| | dittoCODE | VS Code |
+|---|---|---|
+| A wheel notch in the file | 12 / 13 | 20 / 26 |
+| Page Down and Page Up | 14 / 24 | 31 / 43 |
+| A wheel notch in the file tree | 12 / 17 | 15 / 24 |
+| A steady wheel in the file | 57 | 60 |
+| A steady wheel in the file tree | 58 | 60 |
+
+- The 57 and 58 are the scheduler's timer, which waits whole milliseconds, where a screen tells no refresh. The host's
+  `FrameScheduler` no longer adds them up (host dev 12-22, after 0.34.0); not yet measured in dittoCODE.
+- A steady wheel cannot be measured on Xvfb as it stands: it rounds its made-up refresh count to the nearest, so the
+  next refresh it tells is up to one and a half away, and dittoCODE, paced by it, drew 41 frames a second. The numbers
+  above had that clock taken away (`xcb_register_for_special_xge` preloaded to answer none), so both editors ran on
+  timers of their own. A picture is copied to the screen from the top down: count frames in a narrow band.
+- Not measured on Windows or macOS, or with a graphics card.
 
 ## Giant data files
 
@@ -147,8 +169,9 @@ from the archive and 12,690 from jars.
 - **The first analysis**, cold: the compiler's environment 1.3 s, its libraries' sessions 0.9 s, the first analysis of
   the module 5.1 s, mostly the JVM compiling the Kotlin compiler's code as it runs (its C2 compiler threads used most
   of the processor in the first seconds). A second analysis takes 1.75 s and a warm one 0.26 s.
-- **A warm analysis**: resolving 178 to 214 ms (every file's declarations, and every body of the open file) and
-  checking 71 to 92 ms. Completion resolves without the checks. Find Usages resolves every file's bodies.
+- **A warm analysis** after an edit: resolving 250 to 280 ms (every file's declarations, and every body of the open
+  file) and checking about 100 ms. Completion resolves the body the caret is in, without the checks. Find Usages
+  resolves only the bodies whose words may name what is looked for (`KotlinMentions`).
 
 ## Done
 
@@ -157,15 +180,62 @@ from the archive and 12,690 from jars.
   first start analyses a Kotlin file, so its class archive holds the compiler's classes. Start to analysed: 11.4 to
   11.8 s, now 9.6 to 10.3 s.
 - 12-02: completion runs no checks.
+- 12-22 (IDE-164, IDE-11): a module as analysed is kept until a text of it changes, for all its files and their usage
+  counts; a type left out is worked out when something asks for it; completion, Find Usages and usage counts resolve
+  only the bodies they need. Hints and counts are kept with a file's text and shown at once when it opens unchanged,
+  and the Kotlin of the file last opened is made ready as its directory opens. In a new JVM on the cloud machine,
+  CodeView.kt (2,514 lines, in a module of 190 files):
+
+  | What | Before | After |
+  |---|---|---|
+  | Hints, first analysis | 15.4 s | 12.5 s |
+  | Usage counts, first analysis | 51 to 55 s, every source set that can use the file | 23 s; after the hints, 9 s for the visible declarations and 3 s more for the rest |
+  | Usage counts, warm | 6 to 8 s, the file's own source set only | 1.9 to 2.6 s; 9 to 11 s after an edit of what the file declares, before 29 to 30 s |
+  | Hints and counts of a file unchanged since last opened | as the first | 0.5 s after the JVM starts |
+  | Hints once the project is ready | 12.6 s | 3.5 s (a 321-line file: 8.4 s, now 0.5 to 0.9 s) |
+- 12-22 (IDE-164): usage counts come for the visible declarations first. A file is analysed for a count only where it
+  names a declaration it can see (its package, its imports, a private one in its own file), and another platform's
+  compiler starts only where such a file is: 121 files for CodeView.kt's counts, before 340. MarkdownView.kt's first
+  count takes 21 s, before 39 to 41 s; after the hints, 7 s for the visible declarations and 2 s more for the rest. The
+  counts and Find Usages of 28 files of this repository are the same as before, all 874 of them.
+- 12-22: the package index of a classpath is read once, not again for each session and kept: after counting 7 files, 1.0 GB
+  held, before 2.2 GB.
+- 12-22 (IDE-164): only modules that use the file's own are searched for its declarations, for an `internal` one only its
+  own module and tests, and another platform's compiler, once started, counts all the file's declarations at once. A
+  count stops within 0.2 to 0.3 s for completion or any other question, and goes on after it. Counting 30 files in a row
+  stays within the 2 GB the IDE's JVM may use, where it ran out at the tenth. Their counts are the same as before; Find
+  Usages and rename now also find what overrides the same declaration in modules that don't use the asked one, and the
+  uses of a property that a private constructor declares.
+- 12-23 (IDE-164): of the visible declarations, those few files name are counted first: CodeEditor.kt's `start`, `end`,
+  `empty` and `text` take most of its time. Other platforms' code is counted on a thread beside the JVM's. CodeEditor.kt's
+  first counts come 21 s after the hints, before 44 to 49 s; all the visible ones after 38 s. The counts of 13 files in a
+  row are the same as before.
 
 ## Open
 
-- The Kotlin actions are 3 to 5 times their targets. Each analysis resolves the whole open file's bodies and every
+- A whole file's analysis after an edit is 4 to 5 times its target, no faster than before 12-22 (the same machine that
+  day gave the older code 457 to 541 ms). It resolves the whole open file's bodies and every
   other file's declarations again; IntelliJ resolves one declaration at a time and keeps the rest. Reaching 100 ms
   needs analysis that keeps what has not changed and resolves only what is asked (the Kotlin Analysis API, which
   IntelliJ's K2 mode and JetBrains' Kotlin language server are built on), a change of the IDE's analysis to decide.
-- Start to analysed: Java 25's AOT cache, which keeps the JVM's profiles of a training run (JEP 515), measured 8.9 s
-  against 11.3 s on the same build in a trial; the IDE runs on Java 21 today.
+- Usage counts take in the tests, the projects and the other platforms' code that can use a file (before 12-22 evening,
+  only its own source set, so they were too low). The first count of a file many projects use is slow for it, 7 to 9 s
+  after the hints against a target of 1 s: the code that can use the file is resolved for the first time then. For
+  CodeEditor.kt, which nearly every part of the editor uses, it is about 21 s. The counts
+  kept with an unchanged file show at once meanwhile.
+- 12-23 (CODE-26): a start makes ready only the languages it shows and lists no other program's themes. Processor time
+  of a start on a JSON file, Linux, medians of 3: the JVM program 4.6 s to 2.5 s; the native one 1.8 s to 1.5 s (its
+  "before" a build some hours older). Not measured on Windows or macOS.
+- 12-23 (CODE-29): a language's first file shows plain until the language is ready. The native program's start, Linux, 4
+  cores, one run each: 0.03 to 0.15 s after its text shows (JSON, Rust, Kotlin, YAML, CSS). A program that knows what its
+  person opens names those languages with `CodeThemes.readyAhead`; each costs its making ready at every start.
+  dittoCODE names none, as it can't know the next file's language.
+- Start to analysed is mostly the JVM compiling the Kotlin compiler as it runs: 28 to 50 s of processor time in a first
+  analysis of 7 to 14 s. On 4 cores in the cloud (12-22), a file never opened, the JVM part alone: a small module's
+  file 9.6 s to 7.6 s with its module's files read side by side and the class cache trained on a large file (both with
+  the cache and the 1 GB starting heap); a large file of a large module about 13.5 s to 12.6 s. The whole native
+  program with a plugin installed: 22 s to 16 s with the class cache in use. Gradle waiting for the first analysis takes
+  about 5 s more off (measured without the cache: 17 to 20 s to 13 to 15 s). Not yet timed on Windows or macOS.
 - Typing before the JVM has compiled the editor's code: p99 46 ms over the first keys, against VS Code's 32 ms. The
   same AOT cache would start it compiled; the frame drawing the whole window is the other part.
 - IntelliJ's column, once its agreement is accepted.

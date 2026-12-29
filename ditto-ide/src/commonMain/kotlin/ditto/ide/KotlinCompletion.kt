@@ -5,6 +5,7 @@ import ditto.ide.code.kotlin.KotlinSymbolKind
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.graphics.Color
@@ -14,14 +15,13 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.unit.IntOffset
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import toolkit.ui.EditorPopup
 import ditto.ide.code.CodeEditor
 import ditto.ide.code.CodeLayoutInfo
 import ditto.ide.code.EditKind
@@ -31,22 +31,23 @@ import ditto.ide.code.kotlin.KotlinAnalyses
 
 /**
  * Completion in a Kotlin document, as in the shader editor: it opens as a name is typed (two characters) or after a
- * dot, or with Ctrl+Space; ↑↓ and Page Up/Down choose, Enter completes (Tab replaces the rest of the word too), Esc
+ * dot, or with Ctrl+Shift+Space; ↑↓ and Page Up/Down choose, Enter completes (Tab replaces the rest of the word too), Esc
  * closes; it follows the caret while
  * the word is typed and closes once the caret leaves it. Offers are worked out off the interface's thread
  * ([KotlinAnalyses.complete]) and shown only if the text and caret are still as they were asked for.
  */
 class KotlinCompletion(private val analyses: KotlinAnalyses, private val editor: CodeEditor, private val document: CodeDocument, private val documents: CodeDocuments, private val scope: CoroutineScope) {
-    /** Completion open at the caret: its offers, the one chosen, where the word starts, and the text and caret it is for. */
-    class Open(val offers: List<KotlinOffer>, val starts: Place, val revision: Long, val caret: Place, val chosen: Int = 0)
+    /** Completion open at the caret: its offers, the one chosen (by the person, where they [moved] to it), where the word starts, and the text and caret it is for. */
+    class Open(val offers: List<KotlinOffer>, val starts: Place, val revision: Long, val caret: Place, val chosen: Int = 0, val asked: Boolean = false, val moved: Boolean = false)
 
     var open by mutableStateOf<Open?>(null)
         private set
 
     private var asking: Job? = null
+    private val awaited = OffersAwaited()
 
     /**
-     * Opens completion for the word the caret ends, or closes it where there is nothing to offer; [asked] by Ctrl+Space.
+     * Opens completion for the word the caret ends, or closes it where there is nothing to offer; [asked] by Ctrl+Shift+Space.
      * Returns the work of finding the offers, done once they are shown or the text has moved on; null where nothing is
      * looked for.
      */
@@ -65,21 +66,26 @@ class KotlinCompletion(private val analyses: KotlinAnalyses, private val editor:
         }
         val revision = editor.revision
         val caret = primary.caret
+        val starts = editor.buffer.placeOf(start)
         asking?.cancel()
+        // The offers for the word before a dot are none for the word after it: Enter would put one there.
+        if (open?.starts != starts) open = null
         return scope.launch {
-            val offers = try {
-                analyses.complete(document.file.text, text, start, offset, documents.sourceDirectory?.text, documents.openKotlinTexts())
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failure: Throwable) {
-                // Said where the person sees what went wrong, as colouring says its failures; nothing is offered.
-                documents.log.error("Kotlin completion in ${document.name} failed (${failure::class.simpleName}: ${failure.message})", failure)
-                emptyList()
+            awaited.during(starts) {
+                val offers = try {
+                    analyses.complete(document.file.text, text, start, offset, documents.sourceDirectory?.text, documents.openKotlinTexts())
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Throwable) {
+                    // Said where the person sees what went wrong, as colouring says its failures; nothing is offered.
+                    documents.log.error("Kotlin completion in ${document.name} failed (${failure::class.simpleName}: ${failure.message})", failure)
+                    emptyList()
+                }
+                if (editor.revision != revision || editor.primary.caret != caret) return@during
+                // The offer a person moved to stays chosen where it is still offered; else the best is.
+                val moved = open?.takeIf { it.moved }?.let { old -> offers.indexOfFirst { it.text == old.offers.getOrNull(old.chosen)?.text } }?.takeIf { it >= 0 }
+                open = if (offers.isEmpty()) null else Open(offers, starts, revision, caret, moved ?: 0, asked, moved != null)
             }
-            if (editor.revision != revision || editor.primary.caret != caret) return@launch
-            // The chosen offer stays chosen where it is still offered.
-            val chosen = open?.let { old -> offers.indexOfFirst { it.text == old.offers.getOrNull(old.chosen)?.text } }?.takeIf { it >= 0 } ?: 0
-            open = if (offers.isEmpty()) null else Open(offers, editor.buffer.placeOf(start), revision, caret, chosen)
         }.also { asking = it }
     }
 
@@ -102,7 +108,10 @@ class KotlinCompletion(private val analyses: KotlinAnalyses, private val editor:
         val next = line.getOrNull(to)
         val bare = next == '(' || line.trimStart().startsWith("import ") || line.substring(0, from.column).trimEnd().endsWith("::")
         val (insert, caretAt) = if (bare) offer.text to offer.text.length else offer.insert to offer.caretAt
-        editor.change(EditKind.COMPLETE, listOf(CodeEditor.Replacement(from, Place(caret.line, to), insert)), listOf(Selection(Place(from.line, from.column + caretAt))))
+        // Its import goes in with it, as one step, before the word, which moves down by the lines that takes.
+        val imports = offer.imports.map { CodeEditor.Replacement(editor.buffer.placeOf(it.start), editor.buffer.placeOf(it.end), it.text) }
+        val lines = imports.sumOf { edit -> edit.text.count { it == '\n' } }
+        editor.change(EditKind.COMPLETE, imports + CodeEditor.Replacement(from, Place(caret.line, to), insert), listOf(Selection(Place(from.line + lines, from.column + caretAt))))
         close()
     }
 
@@ -113,7 +122,10 @@ class KotlinCompletion(private val analyses: KotlinAnalyses, private val editor:
             if (now.revision == revision && now.caret == primary.caret && primary.empty) return@collect
             val caret = primary.caret
             // The list stays while the word is typed, until offers for it come; it closes once the caret leaves the word.
-            if (primary.empty && editor.selections.size == 1 && caret.line == now.starts.line && caret.column >= now.starts.column && revision != now.revision) offer(asked = true) else close()
+            if (primary.empty && editor.selections.size == 1 && caret.line == now.starts.line && caret.column >= now.starts.column && revision != now.revision) {
+                val shrankToStart = caret.column == now.starts.column && now.caret.column > now.starts.column
+                if (shrankToStart) offer(asked = false) else offer(asked = now.asked)
+            } else close()
         }
     }
 
@@ -126,21 +138,21 @@ class KotlinCompletion(private val analyses: KotlinAnalyses, private val editor:
         }
     }
 
-    /** The keys completion takes: choosing, completing and closing while open; Ctrl+Space to open. */
+    /** The keys completion takes: choosing, completing and closing while open; Ctrl+Shift+Space to open. */
     fun key(event: KeyEvent): Boolean {
         if (event.type != KeyEventType.KeyDown) return false
         val control = (event.isCtrlPressed && !event.isAltPressed) || event.isMetaPressed
         val now = open
         if (now != null) {
-            val step = when (event.key) {
-                Key.DirectionDown -> 1
-                Key.DirectionUp -> -1
-                Key.PageDown -> COMPLETION_ROWS
-                Key.PageUp -> -COMPLETION_ROWS
-                else -> 0
+            val nextChosen = when (event.key) {
+                Key.DirectionDown -> (now.chosen + 1) % now.offers.size
+                Key.DirectionUp -> (now.chosen - 1 + now.offers.size) % now.offers.size
+                Key.PageDown -> (now.chosen + COMPLETION_ROWS).coerceIn(0, now.offers.lastIndex)
+                Key.PageUp -> (now.chosen - COMPLETION_ROWS).coerceIn(0, now.offers.lastIndex)
+                else -> -1
             }
-            if (step != 0) {
-                open = Open(now.offers, now.starts, now.revision, now.caret, (now.chosen + step).coerceIn(0, now.offers.lastIndex))
+            if (nextChosen >= 0) {
+                open = Open(now.offers, now.starts, now.revision, now.caret, nextChosen, now.asked, moved = true)
                 return true
             }
             when (event.key) {
@@ -159,7 +171,7 @@ class KotlinCompletion(private val analyses: KotlinAnalyses, private val editor:
                 Key.DirectionLeft, Key.DirectionRight, Key.MoveHome, Key.MoveEnd -> close()
             }
         }
-        if (control && event.key == Key.Spacebar && CodeEditor.COMPLETE !in editor.keymapCommands) {
+        if (control && event.isShiftPressed && event.key == Key.Spacebar && CodeEditor.COMPLETE !in editor.keymapCommands) {
             offer(asked = true)
             return true
         }
@@ -169,11 +181,13 @@ class KotlinCompletion(private val analyses: KotlinAnalyses, private val editor:
     /** The list under the word it completes. */
     @Composable
     fun Popup(layout: CodeLayoutInfo) {
-        val now = open ?: return
-        val under = layout.caretRect(now.starts)
-        EditorPopup(offset = IntOffset(under.left.toInt(), (under.bottom + 2).toInt())) {
-            CompletionList(now.offers.map { offer -> mark(offer.kind).let { (letter, tint) -> CompletionItem(offer.text, letter, tint, offer.detail) } }, now.chosen) { accept(now.offers[it]) }
-        }
+        val now = open
+        val items = remember(now?.offers) { now?.offers.orEmpty().map { offer -> mark(offer.kind).let { (letter, tint) -> CompletionItem(offer.text, letter, tint, offer.detail) } } }
+        CompletionPopup(layout, now?.starts ?: awaited.starts ?: return, now?.let {
+            {
+                CompletionList(items, now.chosen, editor.typedFrom(now.starts)) { accept(now.offers[it]) }
+            }
+        })
     }
 
     internal companion object {

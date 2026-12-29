@@ -71,11 +71,9 @@ class KotlinAnalysesBridgeTest {
     }
 
     @Test
-    fun kotlinAndRustFoldAsTheJvmFindsThem() = runBlocking {
+    fun kotlinFoldsAsTheJvmFindsIt() = runBlocking {
         val kotlin = "import a.B\nimport a.C\n\nfun f() {\n    g()\n}\n"
         assertTrue(folding.regions("kotlin", kotlin).any { kotlin.substring(it.start, it.end).startsWith("{") }, "the body folds")
-        val rust = "fn f() {\n    g();\n}\n"
-        assertEquals(1, folding.regions("rust", rust).size)
         assertEquals(emptyList(), folding.regions("plaintext", "a\nb"))
     }
 
@@ -86,7 +84,7 @@ class KotlinAnalysesBridgeTest {
         try {
             systemFiles.write(file, "package a\n\nclass Alpha {\n    fun beta() = 1\n}\n".encodeToByteArray())
             symbols.read(dir.text)
-            symbols.next(dir.text, 0)
+            while (symbols.readOn(dir.text)) Unit
             val found = symbols.find(dir.text, "beta")
             assertEquals(listOf("beta"), found.map { it.name })
             assertEquals(KotlinSymbolKind.FUNCTION, found.single().kind)

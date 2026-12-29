@@ -1,10 +1,16 @@
 package ditto.ide.code
 
 import ditto.ide.code.languages.JsonLanguage
+import ditto.ide.code.languages.KotlinLanguage
+import ditto.ide.code.languages.TomlLanguage
+import ditto.ide.code.languages.YamlLanguage
 import ditto.ide.slang.SlangLanguage
+import ditto.ide.textmate.Grammars
+import ditto.ide.textmate.TextMateLexer
 import org.junit.jupiter.api.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 /** Highlighting worked out line by line as asked, and read again after a change only as far as it has to be. */
@@ -150,6 +156,55 @@ class HighlighterTest {
     }
 
     @Test
+    fun aLongLineOfATextMateGrammarChangedIsReadApartItsColoursMovedAlongMeanwhile() {
+        val grammars = Grammars.installed
+        val registry = grammars.registry(VsCodeThemes.bundled("Dark 2026")!!.textMateTheme())
+        val lexer = TextMateLexer(grammars.grammar(registry, "markdown")!!)
+        // Few spans, so a slow machine reads it well within the time a grammar gives one line, past which the rest stays plain.
+        val long = ("See **bold** and `code` at [a link](https://example.com/a). " + "words with nothing to colour ".repeat(18)).repeat(20)
+        val buffer = TextBuffer("# Title\n$long\n- after")
+        val highlighter = Highlighter(buffer, lexer)
+        val before = highlighter.tokens(1)
+        assertTrue(long.length > LaidLine.LONG_LINE && before.size > 300 && highlighter.linesRead == 2L, "read where it is asked for the first time, so it opens in its colours")
+        val at = long.length / 2 + 1
+        holdingLongLines(LongLines.reader) {
+            for (typed in 0 until 3) {
+                buffer.replace(Place(1, at + typed), Place(1, at + typed), "x")
+                val shown = highlighter.tokens(1)
+                assertEquals(2L, highlighter.linesRead, "the view's thread does not read it")
+                assertEquals(before.size, shown.size)
+                val moved = IntArray(before.size) { if (it % 3 != 2 && before[it] >= at) before[it] + typed + 1 else before[it] }
+                assertContentEquals(moved, shown, "what stood after the letter moves with it")
+            }
+            buffer.replace(Place(1, at), Place(1, at + 3), "")
+            assertContentEquals(before, highlighter.tokens(1), "taken out again, they stand as they stood")
+            buffer.replace(Place(1, 0), Place(1, 0), "**")
+        }
+        readAll(highlighter)
+        val alone = Highlighter(TextBuffer(buffer.text), lexer)
+        alone.readUpTo(2)
+        for (line in 0..2) assertContentEquals(alone.tokens(line), highlighter.tokens(line), "line $line")
+    }
+
+    @Test
+    fun oneGrammarReadFromSeveralThreadsReadsEachLineAsItWouldAlone() {
+        val grammars = Grammars.installed
+        fun lexer() = TextMateLexer(grammars.grammar(grammars.registry(VsCodeThemes.bundled("Dark 2026")!!.textMateTheme()), "markdown")!!)
+        val text = "# Title\n- a **bold** `code`\n```kotlin\nval a = \"b\"\n```\n> [link](https://example.com)\n<b>x</b>\n\n".repeat(60)
+        fun read(lexer: TextMateLexer): List<List<Int>> = Highlighter(TextBuffer(text), lexer).let { h ->
+            h.readUpTo(Int.MAX_VALUE)
+            List(text.count { it == '\n' }) { h.tokens(it).toList() }
+        }
+        val alone = read(lexer())
+        val shared = lexer()
+        val results = java.util.concurrent.ConcurrentLinkedQueue<List<List<Int>>>()
+        val threads = List(4) { kotlin.concurrent.thread { results += read(shared) } }
+        threads.forEach { it.join() }
+        assertEquals(4, results.size)
+        for (result in results) assertEquals(alone, result)
+    }
+
+    @Test
     fun aLongLineChangedWhileItIsReadIsReadAgainAsItNowStands() {
         val long = "{\"speed\":4.5,\"name\":\"a value\"} ".repeat(20_000)
         val buffer = TextBuffer("[\n$long\n1]")
@@ -210,9 +265,24 @@ class HighlighterTest {
         // Each character's key is the lexer's with every mark over it stacked, in the order given.
         val keyAt = IntArray(length) { -1 }
         for (i in merged.indices step 3) for (c in merged[i] until merged[i + 1]) keyAt[c] = merged[i + 2]
-        for (c in (0 until length).shuffled(random).take(20_000)) {
+        // Bucket marks by start/64 (every mark is <= 41 chars wide) so verifying 20,000 columns checks only overlapping marks.
+        val buckets = Array((length shr 6) + 2) { ArrayList<Int>(2) }
+        for (i in 0 until 3_000) {
+            val s = marks[i * 3]
+            val e = marks[i * 3 + 1]
+            for (b in (s shr 6)..((e - 1) shr 6)) buckets[b].add(i)
+        }
+        val seen = java.util.BitSet(length)
+        var checked = 0
+        val over = ArrayList<HighlightKey>(4)
+        while (checked < 20_000) {
+            val c = random.nextInt(length)
+            if (seen.get(c)) continue
+            seen.set(c)
+            checked++
             val lexed = if (c % 2 == 0) (if (c % 4 == 0) spanA else spanB) else null
-            val over = (0 until 3_000).filter { marks[it * 3] <= c && c < marks[it * 3 + 1] }.map { HighlightKey.byId(marks[it * 3 + 2]) }
+            over.clear()
+            for (i in buckets[c shr 6]) if (marks[i * 3] <= c && c < marks[i * 3 + 1]) over.add(HighlightKey.byId(marks[i * 3 + 2]))
             val expected = when {
                 lexed == null && over.isEmpty() -> -1
                 over.isEmpty() -> lexed!!.id
@@ -291,5 +361,74 @@ class HighlighterTest {
         // An edit lets the guesses go.
         buffer.replace(Place(far, 6), Place(far, 6), "x")
         assertTrue(highlighter.tokens(far, budgetNanos = 0, guess = true).isNotEmpty())
+    }
+
+    @Test
+    fun lexerStatesAreReusedAcrossPlainLines() {
+        val out = LineTokens()
+
+        // YAML: plain lines and flow lines reuse cached State instances instead of allocating per line.
+        val yaml = YamlLanguage.lexer()
+        var yState = yaml.start
+        for (line in listOf("a: 1", "  - item", "  - b: 2", "c: [1, 2]", "d: |", "  block line", "e: 3")) {
+            out.clear()
+            yState = yaml.line(line, yState, out)
+        }
+        assertSame(yaml.start, yState, "YAML returns to start singleton after block scalar")
+        out.clear()
+        val yFlow1 = yaml.line("a: [", yaml.start, out)
+        out.clear()
+        val yFlow2 = yaml.line("  1,", yFlow1, out)
+        assertSame(yFlow1, yFlow2, "YAML reuses cached flow state across lines")
+        out.clear()
+        val yClosed = yaml.line("]", yFlow2, out)
+        assertSame(yaml.start, yClosed, "YAML returns to start singleton when flow closes")
+
+        // TOML: top-level headers, pairs, and blank lines reuse TOP_KEY / TOP_VAL singletons.
+        val toml = TomlLanguage.lexer()
+        out.clear()
+        val tHeader = toml.line("[section]", toml.start, out)
+        out.clear()
+        val tPair = toml.line("key = \"value\"", tHeader, out)
+        assertSame(tHeader, tPair, "TOML reuses top-level post-value state singleton")
+        out.clear()
+        val tBlank = toml.line("", tPair, out)
+        assertSame(toml.start, tBlank, "TOML reuses start singleton on blank top-level line")
+
+        // Kotlin: plain lines, KDoc lines, and raw string lines reuse State singletons.
+        val kotlin = KotlinLanguage.lexer()
+        out.clear()
+        val kPlain = kotlin.line("val x = \"hello \$name\" + 1", kotlin.start, out)
+        assertSame(kotlin.start, kPlain, "Kotlin reuses start singleton on plain line")
+        out.clear()
+        val kTemplate = kotlin.line("val y = \"a \${1 + 2} b\"", kotlin.start, out)
+        assertSame(kotlin.start, kTemplate, "Kotlin reuses start singleton after single-line template")
+        out.clear()
+        val kDoc1 = kotlin.line("/**", kotlin.start, out)
+        out.clear()
+        val kDoc2 = kotlin.line(" * @param x value", kDoc1, out)
+        assertSame(kDoc1, kDoc2, "Kotlin reuses KDoc state singleton")
+        out.clear()
+        val kDocEnd = kotlin.line(" */", kDoc2, out)
+        assertSame(kotlin.start, kDocEnd, "Kotlin returns to start singleton after KDoc closes")
+        out.clear()
+        val kRaw1 = kotlin.line("val s = \"\"\"", kotlin.start, out)
+        out.clear()
+        val kRaw2 = kotlin.line("  body", kRaw1, out)
+        assertSame(kRaw1, kRaw2, "Kotlin reuses raw string state singleton")
+        out.clear()
+        val kRawEnd = kotlin.line("\"\"\"", kRaw2, out)
+        assertSame(kotlin.start, kRawEnd, "Kotlin returns to start singleton after raw string closes")
+
+        // JSON: unchanged nested lines reuse prev; returning to top level reuses start singleton.
+        val json = JsonLanguage.lexer()
+        out.clear()
+        val jOpen = json.line("{", json.start, out)
+        out.clear()
+        val jProp = json.line("  \"a\": true,", jOpen, out)
+        assertSame(jOpen, jProp, "JSON reuses state when nesting and expectsKey stay equal")
+        out.clear()
+        val jClose = json.line("}", jProp, out)
+        assertSame(json.start, jClose, "JSON returns to start singleton when root closes")
     }
 }

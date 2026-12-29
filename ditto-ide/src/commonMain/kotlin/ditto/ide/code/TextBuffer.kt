@@ -146,7 +146,14 @@ class TextChange private constructor(val start: Place, private val taken: Side, 
  *
  * Read and changed on the interface's thread; a [snapshot] of its lines is what other threads read.
  */
-class TextBuffer(text: String = "") {
+class TextBuffer private constructor(
+    initialBlocks: ArrayList<Block>?,
+    initialLineCount: Int,
+    initialLength: Int,
+    initialSeparator: String,
+    initialText: String?,
+) {
+    constructor(text: String = "") : this(null, 0, 0, "\n", text)
     /**
      * Lines 0 until [count]; [chars] their lengths summed. Held either packed, as one string of the lines joined by `\n`
      * ([packed], line i from [starts] i to [starts] i + 1 less its break), or as one string per line ([lines]), or both
@@ -157,7 +164,8 @@ class TextBuffer(text: String = "") {
     internal class Block(@Volatile @JvmField var lines: Array<String?>?, @JvmField var count: Int, @JvmField var chars: Int) {
         @JvmField var shared = false
 
-        // Written before [packed], which publishes both.
+        // Where each line starts in the block, and one past the last's end: written before [packed], which publishes both,
+        // or worked out by [starts] from the lines.
         @JvmField var starts: IntArray? = null
         @Volatile @JvmField var packed: String? = null
 
@@ -179,6 +187,16 @@ class TextBuffer(text: String = "") {
             packed!!
             val s = starts!!
             return s[i + 1] - s[i] - 1
+        }
+
+        /** Where each line starts in the block, and one past the last's end; worked out once after a change of its lines. */
+        fun starts(): IntArray {
+            starts?.let { return it }
+            val lines = lines!!
+            val made = IntArray(count + 1)
+            for (i in 0 until count) made[i + 1] = made[i] + lines[i]!!.length + 1
+            starts = made
+            return made
         }
 
         /** Its lines as strings, made from [packed] where it holds none yet; [packed] is kept. */
@@ -209,15 +227,12 @@ class TextBuffer(text: String = "") {
             val lines = lines ?: return
             for (i in 0 until count) if (lines[i]!!.length > LaidLine.LONG_LINE) return
             if (packed == null) {
-                val s = IntArray(count + 1)
+                starts()
                 val out = StringBuilder(chars + count)
                 for (i in 0 until count) {
                     if (i > 0) out.append('\n')
-                    s[i] = out.length
                     out.append(lines[i])
                 }
-                s[count] = out.length + 1
-                starts = s
                 packed = out.toString()
             }
             this.lines = null
@@ -346,7 +361,18 @@ class TextBuffer(text: String = "") {
     internal var unpackedMost = UNPACKED
 
     init {
-        setText(text)
+        if (initialBlocks != null) {
+            blockCount = initialBlocks.size
+            blocks = arrayOfNulls(maxOf(4, blockCount + blockCount / 4))
+            for (i in initialBlocks.indices) blocks[i] = initialBlocks[i]
+            lineCount = initialLineCount
+            length = initialLength
+            lineSeparator = initialSeparator
+            known = false
+            lastBlock = 0
+        } else {
+            setText(initialText ?: "")
+        }
     }
 
     /** [block]'s lines as strings, the block read longest ago of those holding them packed alone again past [UNPACKED]. */
@@ -540,10 +566,7 @@ class TextBuffer(text: String = "") {
     fun offsetOf(place: Place): Int {
         val at = clamp(place)
         val b = blockOf(at.line)
-        val block = blocks[b]!!
-        var offset = firstOffsets[b]
-        for (i in 0 until at.line - firstLines[b]) offset += block.lengthOf(i) + 1
-        return offset + at.column
+        return firstOffsets[b] + blocks[b]!!.starts()[at.line - firstLines[b]] + at.column
     }
 
     /** The place [offset] in [text] is at. */
@@ -552,15 +575,10 @@ class TextBuffer(text: String = "") {
         val at = offset.coerceIn(0, length)
         val b = search(firstOffsets, blockCount, at)
         val block = blocks[b]!!
-        var start = firstOffsets[b]
-        var i = 0
-        while (i < block.count - 1 && start + block.lengthOf(i) < at) {
-            start += block.lengthOf(i) + 1
-            i++
-        }
+        val starts = block.starts()
+        val i = search(starts, block.count, at - firstOffsets[b])
         // At a line's break: the place at that line's end.
-        val line = firstLines[b] + i
-        return Place(line, (at - start).coerceAtMost(block.lengthOf(i)))
+        return Place(firstLines[b] + i, (at - firstOffsets[b] - starts[i]).coerceAtMost(block.lengthOf(i)))
     }
 
     /** The block holding line [index], the blocks' starts worked out first where a change left them unknown. */
@@ -867,6 +885,99 @@ class TextBuffer(text: String = "") {
                 at = text.indexOf("\r\n", at + 2)
             }
             return count
+        }
+    }
+
+    /**
+     * Builds a [TextBuffer] directly into packed [Block]s from streamed text chunks, normalising `\r\n` and `\r` across
+     * chunk boundaries and detecting [lineSeparator] without ever holding the entire file in one flat [String].
+     */
+    class Builder {
+        private val blocks = ArrayList<Block>()
+        private val sb = StringBuilder()
+        private var starts = IntArray(BLOCK + 1)
+        private var count = 0
+        private var totalLines = 0
+        private var totalLength = 0
+        private var lf = 0
+        private var crlf = 0
+        private var pendingCr = false
+
+        fun append(chunk: String) {
+            val n = chunk.length
+            if (n == 0) return
+            var i = 0
+            if (pendingCr) {
+                pendingCr = false
+                if (chunk[0] == '\n') {
+                    crlf++
+                    lf++
+                    i = 1
+                }
+                emitBreak()
+            }
+            var runStart = i
+            while (i < n) {
+                val c = chunk[i]
+                if (c == '\n') {
+                    if (i > runStart) sb.append(chunk, runStart, i)
+                    lf++
+                    emitBreak()
+                    i++
+                    runStart = i
+                } else if (c == '\r') {
+                    if (i > runStart) sb.append(chunk, runStart, i)
+                    if (i + 1 < n) {
+                        if (chunk[i + 1] == '\n') {
+                            crlf++
+                            lf++
+                            i += 2
+                        } else {
+                            i++
+                        }
+                        emitBreak()
+                        runStart = i
+                    } else {
+                        pendingCr = true
+                        i++
+                        runStart = i
+                    }
+                } else {
+                    i++
+                }
+            }
+            if (runStart < n) sb.append(chunk, runStart, n)
+        }
+
+        private fun emitBreak() {
+            if (count + 1 == BLOCK) {
+                starts[BLOCK] = sb.length + 1
+                blocks += Block.packed(sb.toString(), starts, BLOCK, sb.length - (BLOCK - 1))
+                totalLines += BLOCK
+                totalLength += sb.length + 1
+                sb.setLength(0)
+                starts = IntArray(BLOCK + 1)
+                count = 0
+            } else {
+                sb.append('\n')
+                count++
+                starts[count] = sb.length
+            }
+        }
+
+        fun build(): TextBuffer {
+            if (pendingCr) {
+                pendingCr = false
+                emitBreak()
+            }
+            val finalCount = count + 1
+            starts[finalCount] = sb.length + 1
+            val finalStarts = if (finalCount == BLOCK) starts else starts.copyOf(finalCount + 1)
+            blocks += Block.packed(sb.toString(), finalStarts, finalCount, sb.length - (finalCount - 1))
+            totalLines += finalCount
+            totalLength += sb.length
+            val separator = if (lf > 0 && crlf * 2 > lf) "\r\n" else "\n"
+            return TextBuffer(blocks, totalLines, totalLength, separator, null)
         }
     }
 }

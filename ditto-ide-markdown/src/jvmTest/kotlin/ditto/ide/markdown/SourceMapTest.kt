@@ -99,11 +99,12 @@ class LiveReadingTest {
         val random = kotlin.random.Random(11)
         val pieces = listOf("a", " ", "\n", "\n\n", "```", "- ", "1. ", "# ", "> ", "|", "===", "    ", "*", "`", "[x]", "<div>", "\n---\n", "[link](x)", "\"Quote\"\n")
         val defined = "[a]: http://x\n\n\"Quote\"\n\nSee [a] and [b].\n\n> [b]: http://y\n\nhello\n"
-        for (name in listOf("markdown/sample.md", "conformance/editor.md", "defined")) {
+        // No paragraph but one of millions of characters is long in the program: here all are, too.
+        for (long in listOf(LiveState.LONG_PARAGRAPH, 0)) for (name in listOf("markdown/sample.md", "conformance/editor.md", "defined")) {
             val choices = if (name == "defined") pieces + listOf("[a]", "]:", ":") else pieces
             val start = if (name == "defined") defined else Fixtures.of(resources, name).readText().replace("\r\n", "\n").let { if (name.contains("sample")) it.substringBefore("Text with a footnote") else it }
             val editor = ditto.ide.code.CodeEditor(start, ditto.ide.markdown.MarkdownLanguage)
-            val state = LiveState(editor)
+            val state = LiveState(editor, longParagraph = long)
             state.open()
             state.reparse()
             repeat(300) { step ->
@@ -118,6 +119,20 @@ class LiveReadingTest {
             println("$name: the whole read again ${state.wholeReadings} times in 300 changes")
             if (name != "defined") assertTrue(state.wholeReadings < 150, "mostly read only around the change: ${state.wholeReadings} of 300 read whole")
         }
+    }
+
+    @Test
+    fun aPictureInBase64IsNotReadAgainForTypingBesideIt() {
+        val editor = ditto.ide.code.CodeEditor("Above.\n\n![](data:image/png;base64,${"iVBORw0K+/".repeat(20_000)})\n\nBelow.\n", ditto.ide.markdown.MarkdownLanguage)
+        val state = LiveState(editor)
+        state.open()
+        val picture = state.reparse()[1].node
+        for (beside in listOf("Above", "Below")) {
+            val at = editor.buffer.placeOf(editor.text.indexOf(beside))
+            editor.buffer.replace(at, at, "Typed ")
+            assertTrue(state.reparse()[1].node === picture, "typed in $beside")
+        }
+        assertEquals(1, state.wholeReadings)
     }
 
     /** [actual] is [expected], told by the first line where they part, with what stands around it. */

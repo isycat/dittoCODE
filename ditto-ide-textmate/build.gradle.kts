@@ -10,10 +10,21 @@ kotlin {
     jvmToolchain(21)
     jvm()
     @OptIn(org.jetbrains.kotlin.gradle.ExperimentalWasmDsl::class)
-    wasmJs { browser { testTask { enabled = false } } }
+    wasmJs { browser() }
     linuxX64()
     mingwX64()
     macosArm64()
+
+    // The browser has no Oniguruma, which the grammars' expressions run on: its tests run on the desktop's targets.
+    @OptIn(org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi::class)
+    applyDefaultHierarchyTemplate {
+        common {
+            group("desktop") {
+                withJvm()
+                group("native") { withNative() }
+            }
+        }
+    }
 
     sourceSets {
         commonMain.dependencies {
@@ -24,6 +35,6 @@ kotlin {
         jvmMain.dependencies {
             implementation(libs.joni)
         }
-        commonTest.dependencies { implementation(kotlin("test")) }
+        getByName("desktopTest").dependencies { implementation(kotlin("test")) }
     }
 }

@@ -292,8 +292,52 @@ class YamlChecksConformanceTest {
     @Test
     fun everyCasesProblemsAreVsCodes() {
         for (case in cases) {
-            val found = YamlChecks.problems(case.text).map { P(it.start, it.end, it.message).also { p -> assertTrue(it.error, "$p is no error") }.toString() }
-            assertEquals(case.problems.map { it.toString() }, found, "problems of ${case.text.replace("\n", "\\n").replace("\r", "\\r")}")
+            val expected = case.problems.map { it.toString() }
+            val label = case.text.replace("\n", "\\n").replace("\r", "\\r")
+            for (flushAt in listOf(Int.MAX_VALUE, 3)) {
+                val found = YamlChecks.problems(case.text, flushAt = flushAt).map {
+                    P(it.start, it.end, it.message).also { p -> assertTrue(it.error, "$p is no error") }.toString()
+                }
+                assertEquals(expected, found, "problems (flushAt=$flushAt) of $label")
+            }
+            val buffer = ditto.ide.code.TextBuffer(case.text)
+            val linesText = ditto.ide.code.LinesText(buffer.snapshot(), buffer.length)
+            val expectedNormalized = if ('\r' in case.text) {
+                YamlChecks.problems(buffer.text, flushAt = Int.MAX_VALUE).map { P(it.start, it.end, it.message).toString() }
+            } else {
+                expected
+            }
+            val fromLines = YamlChecks.problems(linesText, flushAt = 3).map { P(it.start, it.end, it.message).toString() }
+            assertEquals(expectedNormalized, fromLines, "LinesText problems of $label")
+        }
+    }
+
+    @Test
+    fun streamingMatchesNonStreamingAcrossLargeMapsSequencesAndNestedCollections() {
+        val yaml = buildString {
+            append("header: ok\n")
+            append("items:\n")
+            for (i in 0 until 80) {
+                append("  - id: $i\n")
+                append("    name: item_$i\n")
+                if (i == 42) append("    id: $i.0\n") // duplicate numeric key 42 === 42.0
+            }
+            append("flat:\n")
+            for (i in 0 until 120) append("  k$i: $i\n")
+            append("  k5: dup\n") // duplicate key across flushed batches
+            append("  # trailing comment\n")
+            append("header: dup_root\n") // duplicate root key after streamed child collection
+        }
+        val full = YamlChecks.problems(yaml, flushAt = Int.MAX_VALUE).map { P(it.start, it.end, it.message).toString() }
+        val streamed = YamlChecks.problems(yaml, flushAt = 3).map { P(it.start, it.end, it.message).toString() }
+        assertEquals(3, full.size, "expected 3 duplicate-key errors: $full")
+        assertEquals(full, streamed, "streamed problems must match non-streamed exactly")
+
+        // Cancelled LinesText job stops streaming cleanly via CancellationException.
+        val job = kotlinx.coroutines.Job().apply { cancel() }
+        val cancelledLines = ditto.ide.code.LinesText(ditto.ide.code.TextBuffer(yaml).snapshot(), yaml.length, job)
+        kotlin.test.assertFailsWith<kotlinx.coroutines.CancellationException> {
+            YamlChecks.problems(cancelledLines, flushAt = 3)
         }
     }
 }

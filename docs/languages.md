@@ -18,16 +18,18 @@ language from a sample written as its files are.
 | YAML (`.yaml`, `.yml`) | IntelliJ's YAML keys | `#` | `() [] {}`, `" '` | `:` `[` `{` `\|` `>` | IntelliJ's regions |
 | TOML (`.toml`) | IntelliJ's TOML keys | `#` | `[] {}`, `" '` | `[ {` | IntelliJ's regions |
 | Markdown (`.md`) | IntelliJ's Markdown | `<!-- -->` round the line, as VS Code | `() [] {}`, `" '` | lists go on | IntelliJ's regions |
+| Mermaid (`.mmd`, `.mermaid`) | VS Code's TextMate grammar | `%%` | `() [] {}`, `" '` | no | indentation |
+| SVG (`.svg`) | VS Code's XML grammar | `<!-- -->` | `() [] {}`, `" '` | no | indentation, `#region` |
 | CSV, TSV | each column its colour | none (the format has no comments) | none | no | none |
 | Plain text | none | none | none | no | none |
 
 Find (Ctrl+F), Replace, multiple carets, word and line commands, and spelling in comments and strings are the editor's
-own and the same in every language (`FindBarTest`, `CodeKeyCommandsTest`, `MultiCaretTest`, `SpellMarksTest`).
+own and the same in every language (`EditorFindPanelTest`, `CodeKeyCommandsTest`, `MultiCaretTest`, `SpellMarksTest`).
 
 ## Names: going to them, completing them, their errors
 
 Where a language has names, they are gone to with Ctrl+B (or F12, Ctrl+click), completed as they are typed (or with
-Ctrl+Space), and its errors are marked as the reference tool marks them.
+Ctrl+Shift+Space), and its errors are marked as the reference tool marks them.
 
 | Language | Go to definition | Completion | Errors and warnings | Tested |
 |---|---|---|---|---|
@@ -38,4 +40,5 @@ Ctrl+Space), and its errors are marked as the reference tool marks them.
 | YAML | an alias to its anchor, as IntelliJ's YAML | anchors, after an alias's `*` (not in comments, strings or plain text) | VS Code's YAML extension's (yaml-language-server 2.0.0, no schema), ported, 130 cases matched under Node | `YamlChecksConformanceTest`, `LanguageServicesTest` |
 | TOML | a version catalog's references | a version catalog's aliases and keys | every TOML file's, as IntelliJ's TOML | docs/toml.md |
 | Markdown | links (Ctrl+click), to files and addresses | none | none (VS Code's link checks are off by default) | `MarkdownLinksTest` |
+| Mermaid | none | none | Mermaid's own, over its diagram | `DiagramsTest`, `MermaidFileTest` |
 | CSV, TSV, plain text | no names | none | none | |

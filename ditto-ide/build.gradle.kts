@@ -21,7 +21,7 @@ kotlin {
     jvmToolchain(21)
     jvm()
     @OptIn(org.jetbrains.kotlin.gradle.ExperimentalWasmDsl::class)
-    wasmJs { browser { testTask { enabled = false } } }
+    wasmJs { browser() }
     linuxX64()
     mingwX64()
     macosArm64()
@@ -46,16 +46,20 @@ kotlin {
 
     sourceSets {
         commonMain.dependencies {
-            api("org.jetbrains.compose.foundation:foundation:${libs.versions.compose.get()}")
             api(libs.toolkit.files)
             // The keys and keymap every program on the host shares: the code editors' keys are declared and run through them.
             api(libs.toolkit.app.shell)
-            // The widgets and theme the code views draw with.
+            // The widgets and theme the code views draw with, and with them the ditto design standard's parts
+            // (com.isycat.compose:compose-lib-ditto), which what stands inside a document is made of (DittoParts):
+            // at the version the host brings, never one of our own, so every program on a host has the same. Compose comes
+            // with them too: isycat's build of it on Linux and Windows natively, JetBrains' everywhere else.
             api(libs.toolkit.widgets)
             // The TextMate engine (ditto-ide-textmate), with Oniguruma for the expressions joni cannot read.
             api(project(":ditto-ide-textmate"))
             // VS Code's grammars and themes, read as VS Code reads them (JSON among them).
             implementation(libs.kotlinx.serialization.json)
+            // Rust read as rust-analyzer reads it (its parser and folding, MIT or Apache 2.0) and TOML formatted by Taplo (MIT).
+            implementation(project(":ditto-ide-native"))
             // Markdown parsed as commonmark-java parses it, ported to common Kotlin (ditto-commonmark).
             implementation(project(":ditto-commonmark"))
             implementation(libs.kotlinx.coroutines.core)
@@ -71,10 +75,12 @@ kotlin {
         getByName("desktopMain").dependencies {
             // The system's file dialogs, on desktop targets (a theme imported from a file).
             implementation(libs.toolkit.dialogs)
+            // The breadcrumbs a crash report shows (OpenTrail).
+            implementation(libs.toolkit.crash)
         }
         nativeMain.dependencies {
-            // Kotlin's analysis in the JVM the program starts inside itself (KotlinAnalyses).
-            implementation(libs.editor.module.bridge)
+            // Kotlin's analysis in the JVM the program starts inside itself (KotlinAnalyses), which it may give (configureEditorRuntime).
+            api(libs.editor.module.bridge)
         }
         jvmMain.dependencies {
             // The services a host in another runtime calls (KotlinChecks), implemented here (JvmKotlinChecks).
@@ -91,23 +97,23 @@ kotlin {
             implementation(libs.gradle.tooling.api)
             implementation(libs.kotlin.sam.with.receiver.compiler)
             implementation(libs.kotlin.assignment.compiler)
-            // Rust read as rust-analyzer reads it (its parser and folding, MIT or Apache 2.0), in dittoCODE's native IDE library.
-            runtimeOnly(project(":ditto-ide-native"))
-            // Where it loads from.
-            implementation(libs.toolkit.libraries)
+            // Kotlin's own compiler plugins that code is resolved or checked with, at the analysis' version, in place of a
+            // build's own, which fits its compiler (ditto.ide.code.kotlin.CompilerPlugins). Any other is loaded as built.
+            implementation(libs.kotlin.serialization.compiler)
+            implementation(libs.kotlin.compose.compiler)
+            implementation(libs.kotlin.allopen.compiler)
+            implementation(libs.kotlin.noarg.compiler)
+            implementation(libs.kotlin.lombok.compiler)
+            implementation(libs.kotlin.parcelize.compiler)
             // Kotlin formatted by ktlint (MIT), the Kotlin standard formatter: Reformat Code, and on save where chosen.
             implementation(libs.ktlint.rule.engine)
             implementation(libs.ktlint.ruleset.standard)
             runtimeOnly(libs.slf4j.nop)
         }
-        nativeTest.dependencies {
-            // DeepNestingNativeTest checks folding and outlines together.
-            implementation(project(":ditto-ide-json"))
-        }
-        jvmTest.dependencies {
-            // The off-screen scene code views are tested in, which the IDE module and the program test with too.
-            implementation(project(":ditto-ide-testing"))
-            // Language modules for the editor's tests of spelling, typing and colours.
+        commonTest.dependencies {
+            implementation(kotlin("test"))
+            implementation(libs.kotlinx.coroutines.test)
+            // Language modules for the editor's tests of spelling, typing, folding and colours.
             implementation(project(":ditto-ide-kotlin"))
             implementation(project(":ditto-ide-rust"))
             implementation(project(":ditto-ide-json"))
@@ -116,9 +122,12 @@ kotlin {
             implementation(project(":ditto-ide-csv"))
             implementation(project(":ditto-ide-markdown"))
             implementation(project(":ditto-ide-slang"))
+        }
+        jvmTest.dependencies {
+            // The off-screen scene code views are tested in, which the IDE module and the program test with too.
+            implementation(project(":ditto-ide-testing"))
             // The bridge's JVM end, which the native tests' JVM runs Kotlin's analysis behind.
             implementation(libs.editor.module.bridge)
-            implementation(kotlin("test"))
             implementation(libs.compose.ui.test)
             runtimeOnly(libs.skiko.windows)
             runtimeOnly(libs.skiko.linux)
@@ -127,6 +136,9 @@ kotlin {
         }
     }
 }
+
+// Skia's wasm runtime beside the browser tests' bundle, which Compose's code imports there.
+ditto.gradle.WasmSkiko.add(project, libs.versions.skiko.get())
 
 /** Gradle's service for running programs, for a task that runs one only where what it makes is not kept already. */
 interface JdkNamesExec {
@@ -214,11 +226,11 @@ val rustAnalyzerAssets = mapOf(
     "x86_64-apple-darwin.gz" to "18a5a622ff6f14b01660d82636b5ea8fd65347099c0dddd10cf6876589c043da",
     "aarch64-apple-darwin.gz" to "47d30cff7d3437433e55f182fa60f44a5a71ae7133c177617140a59202adf2ae",
 )
-val rustAnalyzerProgram = if (System.getProperty("os.name").startsWith("Windows")) "rust-analyzer.exe" else "rust-analyzer"
+val rustAnalyzerProgram = if (ditto.gradle.Packaging.TARGET_OS.startsWith("Windows")) "rust-analyzer.exe" else "rust-analyzer"
 
 val rustAnalyzer by tasks.registering {
     description = "Fetches the rust-analyzer release dittoCODE ships, for this platform, into build/rust-analyzer."
-    val os = System.getProperty("os.name")
+    val os = ditto.gradle.Packaging.TARGET_OS
     val arch = if (System.getProperty("os.arch") in setOf("aarch64", "arm64")) "aarch64" else "x86_64"
     val asset = arch + when {
         os.startsWith("Windows") -> "-pc-windows-msvc.zip"
@@ -250,6 +262,14 @@ val rustAnalyzer by tasks.registering {
     }
 }
 
+/** Compose's compiler plugin as a build of this repository's Kotlin has it, which is not the analysis' version: what CompilerPluginsTest gives the analysis. */
+val composePluginOfBuild by configurations.creating { isTransitive = false }
+dependencies { composePluginOfBuild(libs.kotlin.compose.compiler.built) }
+
+/** Kotlin/Wasm's standard library, which Kotlin in a page is analysed over: for the tests of code that has no Java. */
+val wasmStdlib by configurations.creating { isTransitive = false }
+dependencies { wasmStdlib("org.jetbrains.kotlin:kotlin-stdlib-wasm-js:${libs.versions.embedded.kotlin.get()}@klib") }
+
 tasks.withType<Test>().configureEach {
     // Resolved before the tests run, so they find the sources in the cache rather than download them.
     inputs.files(stdlibSources).withPropertyName("stdlibSources").withNormalizer(ClasspathNormalizer::class.java)
@@ -268,6 +288,14 @@ tasks.withType<Test>().configureEach {
     systemProperty("ditto.ide.rustAnalyzer", layout.buildDirectory.file("rust-analyzer/$rustAnalyzerProgram").get().asFile.absolutePath)
     // The editor's tips and previews open off the screen: a test never shows anything on the screen of whoever uses the machine.
     systemProperty("toolkit.offScreen", "true")
+    if (name == "jvmTest") {
+        inputs.files(composePluginOfBuild).withNormalizer(ClasspathNormalizer::class.java)
+        val plugin = composePluginOfBuild.elements
+        jvmArgumentProviders += CommandLineArgumentProvider { listOf("-Dditto.ide.composePlugin=${plugin.get().single().asFile.absolutePath}") }
+        inputs.files(wasmStdlib).withNormalizer(ClasspathNormalizer::class.java)
+        val stdlib = wasmStdlib.elements
+        jvmArgumentProviders += CommandLineArgumentProvider { listOf("-Dditto.ide.wasmStdlib=${stdlib.get().single().asFile.absolutePath}") }
+    }
     // As the editor runs: AWT without Java2D's Direct3D pipeline.
     systemProperty("sun.java2d.d3d", "false")
     // Where tests write what they drew, to look at: none unless asked (-Pditto.ide.captures=<directory>).
@@ -293,6 +321,8 @@ tasks.withType<org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeTest
         environment("DITTO_IDE_TEST_JVM_CLASS_PATH", part.files.joinToString("\n"))
     }
     environment("DITTO_IDE_TEST_PREFERENCES", preferences.absolutePath)
+    // The analysis compiled natively (ditto-ide-kotlin-native), where a build has made it.
+    providers.gradleProperty("ditto.ide.library").orNull?.let(rootProject::file)?.let { inputs.file(it); environment("DITTO_IDE_TEST_LIBRARY", it.absolutePath) }
     environment("JAVA_HOME", project.extensions.getByType<JavaToolchainService>().launcherFor { languageVersion.set(JavaLanguageVersion.of(21)) }.get().metadata.installationPath.asFile.path)
 }
 
@@ -313,12 +343,47 @@ tasks.named<Test>("jvmTest") {
 val TIMED = listOf(
     // The median completion within half a second once warm.
     "ditto.ide.code.KotlinCompletionsTest.completionIsQuickOnceWarm",
-    // The IDE's measured targets for Kotlin, warm, on a module of the IDE's own code (IdeBudgetTest).
+    // The IDE's measured targets for Kotlin, warm, on a module of placeholder words (IdeBudgetTest).
     "ditto.ide.IdeBudgetTest",
     // How long ktlint takes on a file of the IDE's own code, warm.
     "ditto.ide.code.KotlinFormatTest.timesKtlintOnDittocodesOwnCode",
 )
-tasks.named<Test>("jvmTest") { filter { TIMED.forEach { excludeTestsMatching(it) } } }
+
+/*
+ * The tests that start Gradle, and those that start rust-analyzer or Cargo: about half of the time the tests take. Each
+ * kind runs in a process of its own, beside the others. In one with all of them they came last, nothing beside the Gradle
+ * ones, and a slow Mac's run was stopped at its limit.
+ */
+val TOOLS = mapOf(
+    "jvmGradleTest" to listOf(
+        "ditto.ide.gradle.GradleBuildsTest",
+        "ditto.ide.gradle.GradleDaemonsTest",
+    ),
+    "jvmRustTest" to listOf(
+        "ditto.ide.RustDocumentTest",
+        "ditto.ide.RustColoursTest",
+        "ditto.ide.GoToSymbolTest",
+        "ditto.ide.code.rust.BuildCauseTest",
+        "ditto.ide.code.rust.CompilerCheckedTest",
+        "ditto.ide.code.rust.CompilerTruthTest",
+        "ditto.ide.code.rust.ErrorsAsYouTypeTest",
+        "ditto.ide.code.rust.RustAnalyzerTest",
+        "ditto.ide.code.rust.RustResolutionCheckTest",
+    ),
+)
+tasks.named<Test>("jvmTest") { filter { (TIMED + TOOLS.values.flatten()).forEach { excludeTestsMatching(it) } } }
+for ((task, classes) in TOOLS) {
+    val tests = tasks.register<Test>(task) {
+        description = "Runs the JVM tests that start ${if (task == "jvmGradleTest") "Gradle" else "rust-analyzer or Cargo"}."
+        group = "verification"
+        val test = kotlin.jvm().compilations.getByName("test")
+        testClassesDirs = test.output.classesDirs
+        classpath = files(test.output.allOutputs, test.runtimeDependencyFiles)
+        filter { classes.forEach { includeTestsMatching(it) } }
+        useJUnitPlatform()
+    }
+    tasks.named("check") { dependsOn(tests) }
+}
 val timingBudgets by tasks.registering(Test::class) {
     description = "Runs the timed tests alone: how long completion, analysis, Find Usages and formatting take, warm."
     group = "verification"
@@ -334,6 +399,23 @@ val timingBudgets by tasks.registering(Test::class) {
 // compiles into each system's library, as compose-native's own shared code does, never as metadata of its own.
 tasks.matching { it.name == "compileComposeNativeMainKotlinMetadata" }.configureEach { enabled = false }
 
+// The fonts the ditto parts write in, from their library's jar as the host brings it, where the JVM reads them:
+// `ditto-fonts/` in this directory, which every native program and page carries beside itself, where the host reads them.
+val partFontsJar: FileCollection = configurations["jvmRuntimeClasspath"].incoming.artifactView {
+    componentFilter { it is org.gradle.api.artifacts.component.ModuleComponentIdentifier && it.module == "compose-lib-ditto-jvm" }
+}.files
+interface JarFiles {
+    @get:javax.inject.Inject val archives: ArchiveOperations
+}
+val partFonts by tasks.registering(Sync::class) {
+    description = "Unpacks the ditto parts' fonts, for the programs that read them as files."
+    val archives = objects.newInstance<JarFiles>().archives
+    from(partFontsJar.elements.map { jars -> jars.map { archives.zipTree(it.asFile) } }) { include("ditto-fonts/**") }
+    into(layout.buildDirectory.dir("part-fonts"))
+}
+// The browser's tests are served them too (karma.config.d).
+tasks.withType<org.jetbrains.kotlin.gradle.targets.js.testing.KotlinJsTest>().configureEach { inputs.files(partFonts).withPropertyName("partFonts") }
+
 // Natively the IDE reads its files (ditto/ide) from beside its executable (Bundled), as the program carries them: each
 // native test executable gets them beside it too.
 interface BesideOperations {
@@ -345,13 +427,19 @@ kotlin.targets.withType<org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarge
         val executable = this
         linkTaskProvider.configure {
             val directory = executable.outputDirectory
-            val files = bundled
+            val files = files(bundled)
+            val fonts = files(partFonts)
             val operations = objects.newInstance<BesideOperations>()
-            inputs.dir(files)
+            inputs.files(files)
+            inputs.files(fonts)
             doLast {
                 operations.files.sync {
                     from(files)
                     into(directory.resolve("ditto/ide"))
+                }
+                operations.files.copy {
+                    from(fonts)
+                    into(directory)
                 }
             }
         }

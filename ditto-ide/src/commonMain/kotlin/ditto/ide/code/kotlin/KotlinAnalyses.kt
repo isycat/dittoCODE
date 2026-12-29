@@ -7,6 +7,7 @@ import com.isycat.editormodule.services.MessageWriter
 import com.isycat.editormodule.services.ServiceCalls
 import com.isycat.editormodule.services.ServiceCodec
 import com.isycat.editormodule.services.call
+import ditto.ide.Inspection
 import ditto.ide.code.HighlightKey
 
 /**
@@ -19,16 +20,22 @@ interface KotlinAnalyses {
     suspend fun prepare(file: String, sourceDirectory: String?)
 
     /**
+     * Makes ready what the Kotlin of the project at [root] analysed last is analysed with, and analyses it, as the
+     * project's directory opens with no Kotlin file yet: a file of its module opened next waits for none of that.
+     */
+    suspend fun ready(root: String, sourceDirectory: String?)
+
+    /**
      * Document [document], the file [file] as [text], analysed among the Kotlin sources under [sourceDirectory], [open]
      * standing for what the module's open files hold: its colours, problems and hints. Kept as the document's last
      * analysis. Cancelled, it stops.
      */
     suspend fun colour(document: Long, file: String, text: String, sourceDirectory: String?, open: List<OpenText>): KotlinAnalysed
 
-    /** The colours kept on disk of [file] as [text] with these inputs (StoredMarks); null where none are. */
-    suspend fun storedLines(file: String, text: String, sourceDirectory: String?, open: List<OpenText>): KotlinLines?
+    /** What the last analysis of [file] as [text] gave, kept on disk (StoredMarks); null where none is kept of that text. */
+    suspend fun stored(file: String, text: String): KotlinStored?
 
-    /** Whether what is read of document [document]'s build now differs from what its last analysis was made with. */
+    /** Whether what is read of document [document]'s build now, or the host's compiler arguments for it, differ from what its last analysis was made with. */
     suspend fun buildChanged(document: Long): Boolean
 
     /** Returns once any build was read anew after [revision] (0 at first): the revision read then. */
@@ -49,20 +56,34 @@ interface KotlinAnalyses {
     /** Whether the name at [offset] of document [document]'s last analysis, if of [text], stands for a declaration to go to. */
     suspend fun hasDefinition(document: Long, file: String, text: String, offset: Int): Boolean
 
-    /** The documentation of what the name at [offset] stands for, as HTML, from document [document]'s last analysis of [text]. */
-    suspend fun documentation(document: Long, text: String, offset: Int): String?
+    /**
+     * What is from [start] to [end] of [text]: its type, the declaration it stands for and that one's documentation. Of a
+     * name alone, from document [document]'s last analysis if of [text]; [asked] for by the person, of an expression
+     * too, the text analysed first where it was not. Null where there is nothing to say.
+     */
+    suspend fun inspect(document: Long, file: String, text: String, start: Int, end: Int, asked: Boolean, sourceDirectory: String?, open: List<OpenText>): Inspection?
 
     /** The uses in document [document]'s last analysis of [text] of what the name at [offset] stands for, read and written. */
     suspend fun occurrences(document: Long, text: String, offset: Int): List<KotlinOccurrence>?
 
-    /** The declarations of [file] as [text] whose uses across the module are counted above them, with their counts. */
-    suspend fun usageCounts(file: String, text: String, sourceDirectory: String?, open: List<OpenText>): List<KotlinUsageCount>?
+    /**
+     * The declarations of [file] as [text] whose uses across the module are counted above them, with their counts; with
+     * [within], only those named there and those only the file itself can use; with [quick], of those the ones few files name,
+     * which are soon counted.
+     */
+    suspend fun usageCounts(file: String, text: String, sourceDirectory: String?, open: List<OpenText>, within: IntRange?, quick: Boolean): List<KotlinUsageCount>?
 
     /**
      * The uses across the module of what the name at [offset] stands for; of the declaration alone where [exact], not of
      * its overrides; with operators and other conventions where [conventions]. Null where it stands for nothing declared.
      */
     suspend fun uses(file: String, text: String, offset: Int, sourceDirectory: String?, open: List<OpenText>, exact: Boolean, conventions: Boolean): KotlinUses?
+
+    /**
+     * The uses across the project's Kotlin files of the Java declaration ([packageName], [className], [member], [arity]:
+     * parameter count for a method or constructor, -1 otherwise), starting from [file]; null where none use it.
+     */
+    suspend fun javaUses(file: String, packageName: String, className: String, member: String?, arity: Int, sourceDirectory: String?, open: List<OpenText>): KotlinUses?
 
     /** The implementations across the module of the class, interface or member at [offset]. */
     suspend fun implementations(file: String, text: String, offset: Int, sourceDirectory: String?, open: List<OpenText>): KotlinUses?
@@ -122,6 +143,12 @@ class KotlinLines(val lines: List<IntArray?>)
 /** What an analysis gives an editor: its colours, its problems, and the parameters' names and types to draw. */
 class KotlinAnalysed(val lines: KotlinLines, val problems: List<KotlinProblem>, val hints: List<KotlinHint>)
 
+/**
+ * What is kept of a file's last analysis: its colours without its errors, its hints, and its declarations' usages where
+ * they were counted. What the rest of its module changed since is not in it.
+ */
+class KotlinStored(val lines: KotlinLines, val hints: List<KotlinHint>, val counts: List<KotlinUsageCount>?)
+
 /** A compiler's error or warning: from [start] to [end] of the text analysed, painted with [key] where coloured by keys. */
 class KotlinProblem(val start: Int, val end: Int, val error: Boolean, val message: String, val key: HighlightKey?)
 
@@ -134,7 +161,7 @@ class KotlinHint(val offset: Int, val text: String)
  */
 object KotlinAnalysesCodec : ServiceCodec<KotlinAnalyses> {
     override val id = "ditto.ide.code.kotlin.KotlinAnalyses"
-    override val version = 5
+    override val version = 10
 
     /** The JVM's implementation, with [classPath] (ditto-ide's jars and theirs). */
     const val IMPLEMENTATION = "ditto.ide.code.kotlin.JvmKotlinAnalyses"
@@ -148,7 +175,7 @@ object KotlinAnalysesCodec : ServiceCodec<KotlinAnalyses> {
     private const val DECLARATION_EXTENSIONS = 6
     private const val DEFINITION = 7
     private const val HAS_DEFINITION = 8
-    private const val DOCUMENTATION = 9
+    private const val INSPECT = 9
     private const val OCCURRENCES = 10
     private const val USAGE_COUNTS = 11
     private const val USES = 12
@@ -165,16 +192,21 @@ object KotlinAnalysesCodec : ServiceCodec<KotlinAnalyses> {
     private const val INLINE_OFFER = 23
     private const val INLINE = 24
     private const val STRUCTURE = 25
+    private const val READY = 26
+    private const val JAVA_USES = 27
 
     override fun client(calls: ServiceCalls): KotlinAnalyses = object : KotlinAnalyses {
         override suspend fun prepare(file: String, sourceDirectory: String?) =
             calls.call(PREPARE, { string(file); optional(sourceDirectory) }) { }
 
+        override suspend fun ready(root: String, sourceDirectory: String?) = calls.call(READY, { string(root); optional(sourceDirectory) }) { }
+
         override suspend fun colour(document: Long, file: String, text: String, sourceDirectory: String?, open: List<OpenText>) =
             calls.call(COLOUR, { long(document); string(file); string(text); optional(sourceDirectory); open(open) }) { colours() }
 
-        override suspend fun storedLines(file: String, text: String, sourceDirectory: String?, open: List<OpenText>) =
-            calls.call(STORED, { string(file); string(text); optional(sourceDirectory); open(open) }) { if (boolean()) Keys.read(this).let { lines(it) } else null }
+        override suspend fun stored(file: String, text: String) = calls.call(STORED, { string(file); string(text) }) {
+            if (boolean()) KotlinStored(lines(Keys.read(this)), hints(), if (boolean()) counts() else null) else null
+        }
 
         override suspend fun buildChanged(document: Long) = calls.call(BUILD_CHANGED, { long(document) }) { boolean() }
 
@@ -192,19 +224,24 @@ object KotlinAnalysesCodec : ServiceCodec<KotlinAnalyses> {
         override suspend fun hasDefinition(document: Long, file: String, text: String, offset: Int) =
             calls.call(HAS_DEFINITION, { long(document); string(file); string(text); int(offset) }) { boolean() }
 
-        override suspend fun documentation(document: Long, text: String, offset: Int) =
-            calls.call(DOCUMENTATION, { long(document); string(text); int(offset) }) { optional() }
+        override suspend fun inspect(document: Long, file: String, text: String, start: Int, end: Int, asked: Boolean, sourceDirectory: String?, open: List<OpenText>) =
+            calls.call(INSPECT, { long(document); string(file); string(text); int(start); int(end); boolean(asked); optional(sourceDirectory); open(open) }) {
+                if (boolean()) Inspection(optional(), optional(), optional(), optional()) else null
+            }
 
         override suspend fun occurrences(document: Long, text: String, offset: Int) =
             calls.call(OCCURRENCES, { long(document); string(text); int(offset) }) { if (boolean()) list { KotlinOccurrence(int(), int(), boolean()) } else null }
 
-        override suspend fun usageCounts(file: String, text: String, sourceDirectory: String?, open: List<OpenText>) =
-            calls.call(USAGE_COUNTS, { string(file); string(text); optional(sourceDirectory); open(open) }) {
-                if (boolean()) list { KotlinUsageCount(int(), int(), int()) } else null
+        override suspend fun usageCounts(file: String, text: String, sourceDirectory: String?, open: List<OpenText>, within: IntRange?, quick: Boolean) =
+            calls.call(USAGE_COUNTS, { string(file); string(text); optional(sourceDirectory); open(open); boolean(within != null); if (within != null) range(within); boolean(quick) }) {
+                if (boolean()) counts() else null
             }
 
         override suspend fun uses(file: String, text: String, offset: Int, sourceDirectory: String?, open: List<OpenText>, exact: Boolean, conventions: Boolean) =
             calls.call(USES, { string(file); string(text); int(offset); optional(sourceDirectory); open(open); boolean(exact); boolean(conventions) }) { uses() }
+
+        override suspend fun javaUses(file: String, packageName: String, className: String, member: String?, arity: Int, sourceDirectory: String?, open: List<OpenText>) =
+            calls.call(JAVA_USES, { string(file); string(packageName); string(className); optional(member); int(arity); optional(sourceDirectory); open(open) }) { uses() }
 
         override suspend fun implementations(file: String, text: String, offset: Int, sourceDirectory: String?, open: List<OpenText>) =
             calls.call(IMPLEMENTATIONS, { string(file); string(text); int(offset); optional(sourceDirectory); open(open) }) { uses() }
@@ -214,7 +251,7 @@ object KotlinAnalysesCodec : ServiceCodec<KotlinAnalyses> {
 
         override suspend fun complete(file: String, text: String, wordStart: Int, offset: Int, sourceDirectory: String?, open: List<OpenText>) =
             calls.call(COMPLETE, { string(file); string(text); int(wordStart); int(offset); optional(sourceDirectory); open(open) }) {
-                list { KotlinOffer(string(), KotlinSymbolKind.entries[int()], string(), string(), int()) }
+                list { KotlinOffer(string(), KotlinSymbolKind.entries[int()], string(), string(), int(), list { KotlinEdit(int(), int(), string()) }) }
             }
 
         override suspend fun intentions(document: Long, text: String, offset: Int, file: String?, sourceDirectory: String?, open: List<OpenText>) =
@@ -273,15 +310,20 @@ object KotlinAnalysesCodec : ServiceCodec<KotlinAnalyses> {
 
     override suspend fun dispatch(service: KotlinAnalyses, method: Int, request: MessageReader, reply: MessageWriter) = when (method) {
         PREPARE -> service.prepare(request.string(), request.optional())
+        READY -> service.ready(request.string(), request.optional())
         COLOUR -> reply.colours(service.colour(request.long(), request.string(), request.string(), request.optional(), request.open()))
         STORED -> {
-            val stored = service.storedLines(request.string(), request.string(), request.optional(), request.open())
+            val stored = service.stored(request.string(), request.string())
             reply.boolean(stored != null)
             if (stored != null) {
                 val keys = Keys()
-                stored.lines.forEach { keys.addLine(it) }
+                stored.lines.lines.forEach { keys.addLine(it) }
                 keys.write(reply)
-                reply.lines(stored, keys)
+                reply.lines(stored.lines, keys)
+                reply.hints(stored.hints)
+                val counts = stored.counts
+                reply.boolean(counts != null)
+                if (counts != null) reply.counts(counts)
             }
             Unit
         }
@@ -296,7 +338,12 @@ object KotlinAnalysesCodec : ServiceCodec<KotlinAnalyses> {
             Unit
         }
         HAS_DEFINITION -> reply.boolean(service.hasDefinition(request.long(), request.string(), request.string(), request.int()))
-        DOCUMENTATION -> reply.optional(service.documentation(request.long(), request.string(), request.int()))
+        INSPECT -> {
+            val found = service.inspect(request.long(), request.string(), request.string(), request.int(), request.int(), request.boolean(), request.optional(), request.open())
+            reply.boolean(found != null)
+            if (found != null) { reply.optional(found.type); reply.optional(found.declaration); reply.optional(found.place); reply.optional(found.documentation) }
+            Unit
+        }
         OCCURRENCES -> {
             val found = service.occurrences(request.long(), request.string(), request.int())
             reply.boolean(found != null)
@@ -304,16 +351,18 @@ object KotlinAnalysesCodec : ServiceCodec<KotlinAnalyses> {
             Unit
         }
         USAGE_COUNTS -> {
-            val counted = service.usageCounts(request.string(), request.string(), request.optional(), request.open())
+            val counted = service.usageCounts(request.string(), request.string(), request.optional(), request.open(), if (request.boolean()) request.range() else null, request.boolean())
             reply.boolean(counted != null)
-            if (counted != null) reply.list(counted) { int(it.start); int(it.name); int(it.count) }
+            if (counted != null) reply.counts(counted)
             Unit
         }
         USES -> reply.uses(service.uses(request.string(), request.string(), request.int(), request.optional(), request.open(), request.boolean(), request.boolean()))
+        JAVA_USES -> reply.uses(service.javaUses(request.string(), request.string(), request.string(), request.optional(), request.int(), request.optional(), request.open()))
         IMPLEMENTATIONS -> reply.uses(service.implementations(request.string(), request.string(), request.int(), request.optional(), request.open()))
         PARAMETER_INFO -> reply.parameterInfo(service.parameterInfo(request.string(), request.string(), request.int(), request.optional(), request.open()))
         COMPLETE -> reply.list(service.complete(request.string(), request.string(), request.int(), request.int(), request.optional(), request.open())) { offer ->
             string(offer.text); int(offer.kind.ordinal); string(offer.detail); string(offer.insert); int(offer.caretAt)
+            list(offer.imports) { int(it.start); int(it.end); string(it.text) }
         }
         INTENTIONS -> {
             val actions = service.intentions(request.long(), request.string(), request.int(), request.optional(), request.optional(), request.open())
@@ -561,15 +610,22 @@ object KotlinAnalysesCodec : ServiceCodec<KotlinAnalyses> {
             string(problem.message)
             int(problem.key?.let(keys::indexOf) ?: -1)
         }
-        list(colours.hints) { int(it.offset); string(it.text) }
+        hints(colours.hints)
     }
+
+    private fun MessageWriter.hints(hints: List<KotlinHint>) = list(hints) { int(it.offset); string(it.text) }
+
+    private fun MessageReader.hints(): List<KotlinHint> = list { KotlinHint(int(), string()) }
+
+    private fun MessageWriter.counts(counts: List<KotlinUsageCount>) = list(counts) { int(it.start); int(it.name); int(it.count) }
+
+    private fun MessageReader.counts(): List<KotlinUsageCount> = list { KotlinUsageCount(int(), int(), int()) }
 
     private fun MessageReader.colours(): KotlinAnalysed {
         val keys = Keys.read(this)
         val lines = lines(keys)
         val problems = list { KotlinProblem(int(), int(), boolean(), string(), int().let { if (it < 0) null else keys[it] }) }
-        val hints = list { KotlinHint(int(), string()) }
-        return KotlinAnalysed(lines, problems, hints)
+        return KotlinAnalysed(lines, problems, hints())
     }
 
     /** Lines whose key ids are written as indices in [keys]. */

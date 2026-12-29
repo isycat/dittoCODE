@@ -11,7 +11,7 @@ class BlockQuote : Block() {
     override fun accept(visitor: Visitor) = visitor.visit(this)
 }
 
-class Paragraph : Block() {
+open class Paragraph : Block() {
     override fun accept(visitor: Visitor) = visitor.visit(this)
 }
 

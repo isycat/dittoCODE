@@ -9,6 +9,8 @@ plugins {
 kotlin {
     jvmToolchain(21)
     jvm()
+    @OptIn(org.jetbrains.kotlin.gradle.ExperimentalWasmDsl::class)
+    wasmJs { browser() }
     linuxX64()
     mingwX64()
     macosArm64()
@@ -42,9 +44,16 @@ kotlin {
             api(libs.toolkit.ui)
             implementation(libs.compose.foundation)
         }
-        jvmTest.dependencies {
-            implementation(project(":ditto-ide-testing"))
+        commonTest.dependencies {
             implementation(kotlin("test"))
+        }
+        jvmTest.dependencies {
+            // A language whose blocks draw pictures.
+            implementation(project(":ditto-ide-python"))
+            implementation(project(":ditto-ide-testing"))
+            // kotl's blocks run, as a program with both modules runs them.
+            implementation(project(":ditto-ide-kotlin"))
+            implementation(project(":ditto-ide-kotl"))
             implementation(libs.compose.ui.test)
             implementation(libs.kotlinx.serialization.json)
             runtimeOnly(libs.skiko.windows)
@@ -54,6 +63,9 @@ kotlin {
         }
     }
 }
+
+// Skia's wasm runtime beside the browser tests' bundle, which Compose's code imports there.
+ditto.gradle.WasmSkiko.add(project, libs.versions.skiko.get())
 
 tasks.withType<Test>().configureEach {
     // Preferences in a directory of the tests' own, made fresh each run: a test neither reads the person's choices nor changes them.

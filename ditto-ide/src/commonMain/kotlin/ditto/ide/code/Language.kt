@@ -12,7 +12,7 @@ abstract class Language(
     vararg extensions: String,
 ) {
     /** Its files' extensions, lowercase, without the dot. */
-    val extensions: List<String> = extensions.toList()
+    open val extensions: List<String> = extensions.toList()
 
     /** Whole names its files go by whatever their extension, as `Makefile`; matched before any extension, as VS Code matches its `filenames`. */
     open val fileNames: List<String> get() = emptyList()
@@ -99,6 +99,9 @@ interface LanguageEditing {
 
     /** What goes in for [text] pasted over [selected] with one caret; null for [text] itself. */
     fun pasted(selected: String, text: String): String? = null
+
+    /** What goes in for an [image] pasted from the clipboard over [selected] into [file] (null where it has none); null where the language ignores images. */
+    fun pastedImage(selected: String, image: ClipboardImage, file: toolkit.files.FilePath?): String? = null
 }
 
 /** Where a language's text is prose ([Language.prose]). */

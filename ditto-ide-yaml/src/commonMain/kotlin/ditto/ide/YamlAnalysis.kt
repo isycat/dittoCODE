@@ -18,12 +18,14 @@ internal class YamlAnalysis(
     @Composable
     override fun Run() {
         RunChecks(document, marks, CheckMemory.YAML) { text ->
-            ditto.ide.yaml.YamlChecks.problems(text.toString()).map { TextProblem(it.start, it.end, it.error, it.message) }
+            ditto.ide.yaml.YamlChecks.problems(text).map { TextProblem(it.start, it.end, it.error, it.message) }
         }
         RunCompletion()
     }
 
-    private fun anchorAt(place: Place) = ditto.ide.yaml.YamlAnchors.definitionAt(editor.text, editor.buffer.offsetOf(place))
+    private fun mayBeAlias(place: Place) = ditto.ide.yaml.YamlAnchors.mayBeAt(editor.buffer.line(place.line), place.column)
+
+    private fun anchorAt(place: Place) = if (!mayBeAlias(place)) null else ditto.ide.yaml.YamlAnchors.definitionAt(editor.text, editor.buffer.offsetOf(place))
 
     override val goToDefinition: (Place) -> Unit get() = { place -> anchorAt(place)?.let { documents.jumpTo(editor, it.start) } }
 
@@ -31,7 +33,8 @@ internal class YamlAnalysis(
 
     // An alias's name underlined whole, its `*` left out.
     override val linkAt: (Place) -> Pair<Place, Place>? get() = { place ->
-        ditto.ide.yaml.YamlAnchors.aliasRange(editor.text, editor.buffer.offsetOf(place))?.let { editor.buffer.placeOf(it.first) to editor.buffer.placeOf(it.last + 1) }
+        if (!mayBeAlias(place)) null
+        else ditto.ide.yaml.YamlAnchors.aliasRange(editor.text, editor.buffer.offsetOf(place))?.let { editor.buffer.placeOf(it.first) to editor.buffer.placeOf(it.last + 1) }
     }
 }
 

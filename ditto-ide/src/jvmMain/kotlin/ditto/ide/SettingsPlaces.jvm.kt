@@ -13,3 +13,9 @@ internal actual fun dittoHomeDirectory(): FilePath =
 internal actual fun runningProduct(): String? = runCatching { toolkit.files.Product.id }.getOrNull()
 
 internal actual fun programHome(): FilePath? = runCatching { Preferences.home().filePath }.getOrNull()
+
+// jpackage's launcher names itself; the single file is named by its own launcher (toolkit.shell.Launcher). An absolute path
+// alone, so a project's working directory is never read for plugins.
+internal actual fun installDirectories(): List<FilePath> =
+    listOfNotNull(System.getProperty("jpackage.app-path"), toolkit.shell.Launcher.singleFile)
+        .map { java.nio.file.Path.of(it) }.filter { it.isAbsolute }.mapNotNull { it.parent?.filePath }.distinct()

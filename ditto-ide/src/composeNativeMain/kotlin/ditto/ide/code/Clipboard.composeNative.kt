@@ -9,4 +9,12 @@ internal actual val systemClipboard: CodeClipboard = object : CodeClipboard {
         set(value) {
             hostClipboard?.setText(value ?: "")
         }
+
+    override fun hasImage(): Boolean = nativeClipboardHasImage()
+
+    override fun image(): ClipboardImage? = nativeClipboardImage()
 }
+
+internal expect fun nativeClipboardHasImage(): Boolean
+
+internal expect fun nativeClipboardImage(): ClipboardImage?

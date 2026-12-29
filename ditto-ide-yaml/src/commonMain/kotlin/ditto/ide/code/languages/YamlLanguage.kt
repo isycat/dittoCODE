@@ -38,7 +38,9 @@ object YamlLanguage : Language("yaml", "YAML", "yaml", "yml") {
     private object YamlLexer : Lexer {
         data class State(val block: Char?, val blockIndent: Int, val flow: Int)
 
-        override val start: Any = State(null, -1, 0)
+        private val PLAIN_STATES = Array(17) { State(null, -1, it) }
+
+        override val start: Any = PLAIN_STATES[0]
         // Keeps nothing but its locals: a long line may be read on a thread of its own.
         override val concurrent: Boolean get() = true
 
@@ -72,7 +74,9 @@ object YamlLanguage : Language("yaml", "YAML", "yaml", "yml") {
                     c == '-' && flow == 0 && !expectingValue && (i + 1 == n || line[i + 1] == ' ') -> {
                         out.add(i, i + 1, SIGN)
                         i++
-                        lineIndent = i + (line.substring(i).length - line.substring(i).trimStart(' ').length)
+                        var spaces = i
+                        while (spaces < n && line[spaces] == ' ') spaces++
+                        lineIndent = spaces
                     }
                     c == '?' && (i + 1 == n || line[i + 1] == ' ') -> {
                         out.add(i, i + 1, SIGN)
@@ -109,10 +113,15 @@ object YamlLanguage : Language("yaml", "YAML", "yaml", "yml") {
                         while (j < n && (line[j] in "+-" || line[j].isDigit())) j++
                         out.add(i, j, if (c == '|') SCALAR_LIST else SCALAR_TEXT)
                         i = j
-                        val rest = line.substring(i).trimStart()
-                        if (rest.isEmpty() || rest.startsWith("#")) {
-                            if (rest.startsWith("#")) out.add(n - rest.length, n, COMMENT)
-                            return State(c, lineIndent, flow)
+                        var k = i
+                        while (k < n && line[k].isWhitespace()) k++
+                        if (k == n || line[k] == '#') {
+                            if (k < n) out.add(k, n, COMMENT)
+                            return if (current.block == c && current.blockIndent == lineIndent && current.flow == flow) {
+                                current
+                            } else {
+                                State(c, lineIndent, flow)
+                            }
                         }
                     }
                     c == '\'' -> {
@@ -147,7 +156,11 @@ object YamlLanguage : Language("yaml", "YAML", "yaml", "yml") {
                     }
                 }
             }
-            return State(null, -1, flow)
+            return when {
+                flow in PLAIN_STATES.indices -> PLAIN_STATES[flow]
+                current.block == null && current.blockIndent == -1 && current.flow == flow -> current
+                else -> State(null, -1, flow)
+            }
         }
 
         /** Whether a quoted scalar ending at [end] is a key: a `:` follows it. */

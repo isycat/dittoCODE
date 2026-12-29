@@ -1,11 +1,8 @@
 package ditto.ide
 
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.graphics.vector.ImageVector
 import ditto.ide.code.CodeFormat
 import toolkit.text.SourceText
-import toolkit.ui.Icons
 import ditto.ide.code.Language
 import kotlinx.coroutines.CoroutineScope
 
@@ -27,8 +24,8 @@ abstract class LanguageModule(vararg languages: Language) {
     /** What its Preferences page under Code is called: its first language's name. */
     open val name: SourceText get() = languages.first().displayName
 
-    /** Its Preferences page's icon. */
-    open val icon: ImageVector get() = Icons.Code
+    /** What its files are known by in the file tree and their tabs, and its Preferences page, which shows the icon. */
+    open val mark: FileMark get() = FileMark.Code
 
     /** What its default formatter does, said under Format on save on its page: its formatter's name; null where it has none. */
     open val formatting: SourceText? get() = languages.firstNotNullOfOrNull { formatter(it) }?.let { "Formatted with ${it.name}" }
@@ -69,6 +66,15 @@ abstract class LanguageModule(vararg languages: Language) {
     /** How [document] can show besides its source, and what it shows first; null where it shows only its source. */
     open fun modes(document: CodeDocument): com.isycat.editormodule.ui.DocumentModes? = null
 
+    /** How a block of [language] shows in another document (Markdown's fences); null, as by default, where as code. */
+    open fun block(language: Language): CodeBlockView? = null
+
+    /**
+     * What runs [language]'s code where a block names it [name] (a fence's first word, as `kotl`), a notebook's blocks
+     * as one program; null, as by default, where it cannot run.
+     */
+    open fun runner(language: Language, name: String): CodeRunner? = null
+
     /** Its languages' own keys, for the keys page: declared there before any of its documents opens. */
     open val keys: List<toolkit.appshell.keys.KeyDeclaration> get() = emptyList()
 
@@ -81,11 +87,18 @@ abstract class LanguageModule(vararg languages: Language) {
     /** The largest file named [fileName] it opens, where that is not the editor's own ([CodeDocuments.MAX_BYTES]); null where it is. */
     open fun largestFile(fileName: String): Long? = null
 
-    /** What the bar over [document] shows at its right end, after its views' tools (a table's separator). */
+    /**
+     * What floats over [document] in the middle of its foot, whichever way it shows: its own tools, in a [DocumentBar]
+     * (Markdown's Run all); nothing by default.
+     */
     @Composable
-    open fun RowScope.BarEnd(document: CodeDocument) {}
+    open fun Floating(document: CodeDocument) {}
 
-    /** What the status bar calls [language] in a file named [fileName]: a dialect's own name where the file is one. */
+    /** What the [StatusPill] shows of [document], before its encoding (a table's separator). */
+    @Composable
+    open fun StatusEnd(document: CodeDocument) {}
+
+    /** What the [StatusPill] calls [language] in a file named [fileName]: a dialect's own name where the file is one. */
     open fun nameIn(language: Language, fileName: String): String = language.displayName
 
     /** The declarations of a text, for File Structure where its analysis gives none; null where the language cannot say. */
@@ -113,6 +126,8 @@ abstract class LanguageModule(vararg languages: Language) {
                 check(all.containsAll(modules)) { "language modules are installed before any language is read" }
                 return
             }
+            // A superset already installed (e.g. a program adding optional modules beside the defaults): keep it.
+            if (given != null && given!!.containsAll(modules)) return
             given = modules
         }
 
@@ -122,7 +137,8 @@ abstract class LanguageModule(vararg languages: Language) {
          */
         val all: List<LanguageModule> by lazy {
             read = true
-            val modules = given ?: foundModules()
+            val base = given ?: foundModules()
+            val modules = if (given != null) base + foundModules().filter { it !in base } else base
             modules + ditto.ide.plugins.Plugins.modules(ditto.ide.plugins.Plugins.all, modules.flatMap { it.languages })
         }
 
@@ -146,6 +162,10 @@ abstract class LanguageModule(vararg languages: Language) {
         /** [document]'s analysis: its language's own module's, else the first another module adds; null where none has one. */
         fun analysisOf(document: CodeDocument, documents: CodeDocuments, scope: CoroutineScope, marks: DocumentMarks): DocumentAnalysis? =
             serving(document.editor.language).firstNotNullOfOrNull { it.analysis(document, documents, scope, marks) }
+
+        /** What runs [language]'s code where a block names it [name]: its own module's, else the first another module adds; null where none does. */
+        fun runnerFor(language: Language, name: String): CodeRunner? =
+            serving(language).firstNotNullOfOrNull { it.runner(language, name) }
     }
 }
 

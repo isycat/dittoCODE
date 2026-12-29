@@ -6,9 +6,12 @@ import com.isycat.editormodule.extension.EditorExtension
 import com.isycat.editormodule.extension.EditorExtensionHost
 import com.isycat.editormodule.extension.FileDocumentType
 import toolkit.text.SourceText
-import ditto.ide.CodeThemePage
+import ditto.ide.FileMark
+import ditto.ide.codePage
 import ditto.ide.IdeKeys
 import ditto.ide.code.CodeThemes
+import toolkit.ui.FileIcon
+import toolkit.ui.FileIcons
 import toolkit.ui.Icons
 
 /**
@@ -38,10 +41,12 @@ class IdeModule : EditorExtension {
         host.keysKeptIn { ditto.ide.IdeSettings.keymap }
         // IntelliJ IDEA's and VS Code's keys for the code editors and the shared commands, offered on the host's first start.
         host.keyPresets(ditto.ide.keys.KeyPresets.forThisSystem)
-        host.preferences(toolkit.appshell.PreferencesPage("Code", Icons.Code, "The colour theme of the code editors", pages = ditto.ide.languagePages()) { CodeThemePage(it) })
+        host.preferences(codePage())
         host.files(CodeFiles)
         // The directory's files at the left, in a host that works in a directory.
         host.panel(FilesPanel)
+        // Quick search shows a file as the tree does.
+        FileIcons.of = { file -> FileMark.of(file).let { FileIcon(it.icon, it.color) } }
         host.layer { place -> IdeLayer(place) }
     }
 
@@ -59,5 +64,9 @@ class IdeModule : EditorExtension {
 
         /** An empty text file, never saved, as a text editor's New makes. */
         override fun new(context: DocumentContext): EditorDocument = IdeCode.of(context).untitled()
+
+        /** Unsaved text a crash left, never saved until the person says where. */
+        override suspend fun recover(context: DocumentContext, copy: toolkit.files.FilePath, file: toolkit.files.FilePath?): EditorDocument =
+            IdeCode.of(context).recovered(context.files.read(copy), file)
     }
 }

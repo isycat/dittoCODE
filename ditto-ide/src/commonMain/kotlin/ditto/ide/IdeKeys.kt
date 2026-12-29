@@ -47,7 +47,7 @@ object IdeKeys {
         return CodeKeyCommands.ALL.map { command ->
             KeyAction(of(CODE_KEYS, command.id), enabled = { command.canRun(editor) }, fromWindow = command.id in WINDOW_COMMANDS) { command.perform(editor) }
         } + DocumentCommands.ALL.map { command ->
-            KeyAction(of(CODE_KEYS, command.id), enabled = { command.canRun(document) }) { command.run(document) }
+            KeyAction(of(CODE_KEYS, command.id), enabled = { command.canRun(document) }, hold = command.holdIn(document)) { command.run(document) }
         } + StringManipulation.commands.map { command ->
             KeyAction(of(STRING_KEYS, command.id), enabled = { command.applies(editor) }) { command.run(editor) }
         }
@@ -86,7 +86,7 @@ class DocumentKeys(
      * editor command that did nothing (no fold at the caret) lets its key go on, to the window's commands.
      */
     fun press(document: CodeDocument, chord: KeyChord): Boolean {
-        val action = document.keyActions.firstOrNull { it.enabled() && runs(it, chord) } ?: return false
+        val action = document.keyActions.firstOrNull { runs(it, chord) && it.enabled() } ?: return false
         if (action.context == CODE_KEYS) CodeKeyCommands.find(action.id)?.let { return it.perform(document.editor) }
         action.run()
         return true
@@ -108,7 +108,7 @@ val CODE_COMMANDS: Set<String> = CodeKeyCommands.ALL.mapTo(LinkedHashSet()) { it
 /** The keys each code command has until the person chooses others, as IntelliJ has them. */
 fun codeChords(id: String, mac: Boolean = MAC): List<KeyChord> {
     DocumentCommands.find(id)?.macChords?.takeIf { mac }?.let { return it }
-    return DocumentCommands.find(id)?.chords ?: CodeKeyCommands[id].chords
+    return DocumentCommands.find(id)?.chords ?: CodeKeyCommands[id].chordsFor(mac)
 }
 
 /** Whether this runs on macOS, where a command's own keys may differ ([DocumentCommand.macChords]). */

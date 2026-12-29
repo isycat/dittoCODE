@@ -1,6 +1,7 @@
 package ditto.ide.markdown
 
 import ditto.commonmark.node.FencedCodeBlock
+import ditto.commonmark.node.HtmlBlock
 import ditto.commonmark.node.Paragraph
 import ditto.commonmark.node.Text
 import java.nio.file.Path
@@ -48,4 +49,31 @@ class HtmlTablesTest {
         val starts = MarkdownSections.starts(lines, least = 1)
         assertTrue(starts.none { it in opening + 1..closing }, "a part starts inside the table: ${starts.filter { it in opening + 1..closing }}")
     }
+
+    @Test
+    fun aTableWrittenWithoutABlankLineIsDrawnToo() {
+        for (table in listOf("<table><tr><td>one line</td></tr></table>", "<table>\n<tr><td>one line</td></tr>\n</table>")) {
+            val read = HtmlTables.single(html(table))!!
+            val cell = read.rows.single().cells.single()
+            assertEquals("one line", ((cell.blocks.single() as Paragraph).firstChild as Text).literal)
+            assertEquals(table.indexOf("one line"), cell.at)
+        }
+    }
+
+    @Test
+    fun htmlThatCannotBeDrawnShowsItsSource() {
+        for (table in listOf(
+            "<table><tr><td colspan=\"2\">a</td></tr></table>",
+            "<table><tr><td><ul><li>a</li></ul></td></tr></table>",
+            "<table><tr><td>a</td></tr></table> and more",
+            "<table><tr><td><table><tr><td>a</td></tr></table></td></tr></table>",
+        )) assertTrue(HtmlTables.single(html(table)) == null, table)
+        for (shown in listOf("<div>words</div>", "<p><img src=\"a.png\"></p>", "<hr>")) assertTrue(HtmlTables.shows(shown), shown)
+        for (hidden in listOf("<!-- words -->", "<div align=\"center\">", "</div>", "<br/>")) assertTrue(!HtmlTables.shows(hidden), hidden)
+        // Find reads what shows: a table's words, other HTML's source.
+        val found = ShownText("<table><tr><td>one</td></tr></table>\n\n<div>two</div>\n\n<!-- three -->\n").text
+        assertEquals("one\n<div>two</div>", found)
+    }
+
+    private fun html(text: String) = topBlocks(Markdown.parse(text)).first() as HtmlBlock
 }

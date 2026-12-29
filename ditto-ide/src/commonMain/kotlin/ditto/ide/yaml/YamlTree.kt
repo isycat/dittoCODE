@@ -88,8 +88,8 @@ internal object YamlKinds {
 internal class YamlTokens(text: CharSequence, cancelled: () -> Unit = {}, val length: Int = text.length, checkAt: Int = -1) {
     var count = 0
         private set
-    private val kinds = ArrayList<ByteArray>()
-    private val starts = ArrayList<IntArray>()
+    private val kinds = ArrayList<ByteArray>(1).also { it += ByteArray(minOf(CHUNK, maxOf(64, length + 1))) }
+    private val starts = ArrayList<IntArray>(1).also { it += IntArray(kinds[0].size) }
 
     /**
      * Whether a lexer starting at [checkAt] reads on as this one; false where no line break ends there, or
@@ -150,13 +150,27 @@ internal class YamlTokens(text: CharSequence, cancelled: () -> Unit = {}, val le
             }
             if (end > length) continue
             if (kind == textKind && last == textKind) continue
-            if (count and MASK == 0) {
-                cancelled()
-                kinds += ByteArray(CHUNK)
-                starts += IntArray(CHUNK)
+            if (count < CHUNK) {
+                if (count == 0) cancelled()
+                var k0 = kinds[0]
+                if (count == k0.size) {
+                    val grown = minOf(CHUNK, k0.size * 2)
+                    k0 = k0.copyOf(grown)
+                    kinds[0] = k0
+                    starts[0] = starts[0].copyOf(grown)
+                }
+                k0[count] = kind.toByte()
+                starts[0][count] = lexer.tokenStart
+            } else {
+                val at = count and MASK
+                if (at == 0) {
+                    cancelled()
+                    kinds += ByteArray(CHUNK)
+                    starts += IntArray(CHUNK)
+                }
+                kinds.last()[at] = kind.toByte()
+                starts.last()[at] = lexer.tokenStart
             }
-            kinds.last()[count and MASK] = kind.toByte()
-            starts.last()[count and MASK] = lexer.tokenStart
             last = kind
             count++
         }
@@ -392,16 +406,16 @@ internal class YamlBuilder(private val text: CharSequence, private val cancelled
 
     // The production.
     // Sized from the tokens (a production has fewer entries than its text tokens), so a huge one is not copied as it grows.
-    private var entries = IntArray(count + 1024)
-    private var lexemes = IntArray(count + 1024)
+    private var entries = IntArray(maxOf(32, count + minOf(1024, count / 4 + 16)))
+    private var lexemes = IntArray(entries.size)
     private var size = 0
 
     // Each marker's kind and binders, by its number; numbers let go of are used again.
-    private var kinds = ByteArray(count / 2 + 256)
-    private var lefts = ByteArray(count / 2 + 256)
-    private var rights = ByteArray(count / 2 + 256)
+    private var kinds = ByteArray(maxOf(16, count / 2 + minOf(256, count / 8 + 8)))
+    private var lefts = ByteArray(kinds.size)
+    private var rights = ByteArray(kinds.size)
     // Each number's use: a marker of an earlier use is stale.
-    private var uses = ByteArray(count / 2 + 256)
+    private var uses = ByteArray(kinds.size)
     private var free = IntArray(64)
     private var freeCount = 0
     private var markers = 0

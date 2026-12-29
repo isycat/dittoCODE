@@ -10,7 +10,7 @@ class ParameterHintsTest {
         .filter { it.fileName.toString().matches(Regex("""kotlin-stdlib-\d.*\.jar""")) }.map { it.toFile() }
 
     /** [text] with each hint written in as `‹name:›` before its argument. */
-    private fun hinted(text: String): String = KotlinAnalysis(libraries()).use { analysis ->
+    private fun hinted(text: String): String = SharedTestAnalysis.use(libraries()) { analysis ->
         val resolved = analysis.analyse(KotlinAnalysis.Source("Hints.kt", text), emptyList()) ?: error("no tree")
         val out = StringBuilder(text)
         for (hint in KotlinParameterHints.of(resolved).sortedByDescending { it.offset }) out.insert(hint.offset, "‹${hint.text}›")
@@ -61,7 +61,7 @@ class ParameterHintsTest {
     @Test fun aPackagedIdeReadsThemFromItsIndex() {
         assumeJdkSources()
         val text = "fun f() { Thread.sleep(5); java.util.ArrayList<String>(10) }\n"
-        KotlinAnalysis(libraries()).use { analysis ->
+        SharedTestAnalysis.use(libraries()) { analysis ->
             val home = java.io.File(System.getProperty("java.home"))
             val written = java.io.ByteArrayOutputStream()
             JdkParameterNames.writeIndex(JdkParameterNames.sources(home)!!, "21.0.0", written, analysis::parseJava) { it == "java.lang.Thread" || it == "java.util.ArrayList" }
@@ -70,6 +70,23 @@ class ParameterHintsTest {
             assertEquals(listOf("millis:", "initialCapacity:"), KotlinParameterHints.of(resolved).map { it.text })
             // An index made from another JDK is not read.
             assertEquals(null, JdkParameterNames.ofIndex(written.toByteArray().inputStream(), "25.0.1"))
+        }
+    }
+
+    /** A JDK's source that can't be read costs that call's names alone, never the file's (CODE-51: all were gone, and nothing said so). */
+    @Test fun aSourceThatCantBeReadCostsItsOwnNamesAlone() {
+        val text = declarations + "fun f() { one(1); Thread.sleep(5); one(2) }\n"
+        val home = kotlin.io.path.createTempDirectory("ditto-jdk").toFile()
+        try {
+            val zip = java.io.File(home, "src.zip")
+            java.util.zip.ZipOutputStream(zip.outputStream()).use { it.putNextEntry(java.util.zip.ZipEntry("java.base/java/lang/Thread.java")); it.write("package java.lang;\n".toByteArray()) }
+            SharedTestAnalysis.use(libraries()) { analysis ->
+                val resolved = analysis.analyse(KotlinAnalysis.Source("Hints.kt", text), emptyList()) ?: error("no tree")
+                resolved.jdkNames = JdkParameterNames.of(home) { _, _ -> error("unreadable") }
+                assertEquals(listOf("value:", "value:"), KotlinParameterHints.of(resolved).map { it.text })
+            }
+        } finally {
+            home.deleteRecursively()
         }
     }
 

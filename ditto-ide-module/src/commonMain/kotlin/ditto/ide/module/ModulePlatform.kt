@@ -7,13 +7,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.key.KeyEvent
+import com.isycat.compose.ditto.Along
+import com.isycat.compose.ditto.DittoIcons
+import com.isycat.compose.ditto.IconButton
+import com.isycat.compose.ditto.Menu
+import com.isycat.compose.ditto.MenuItem
+import ditto.ide.filesNow
 import toolkit.files.FilePath
 import toolkit.text.loc
-import toolkit.ui.IconButton
-import toolkit.ui.Icons
-import toolkit.ui.MenuItem
-import toolkit.ui.PopupMenu
 
 /** The person's documents directory, else their home directory: where a file never saved is offered to go. */
 internal expect fun documentsDirectory(): FilePath
@@ -21,8 +22,18 @@ internal expect fun documentsDirectory(): FilePath
 /** Moves [path] to the system's recycle bin, where it has one: whether it went. */
 internal expect fun systemTrash(path: FilePath): Boolean
 
+/** Whether the system has a recycle bin [systemTrash] puts files in: a browser has none. */
+internal expect val hasTrash: Boolean
+
 /** The id of the program the module runs in (`dittocode`), whose directory in a project is its own: dimmed in the files. */
-internal expect val productId: String
+internal val productId: String get() = toolkit.files.Product.id
+
+/** Reads git's ignore rules for the work tree holding [dir]; null where it is in none. */
+internal fun gitIgnoreOf(dir: FilePath): toolkit.files.GitIgnore? = filesNow { toolkit.files.GitIgnore.of(dir, files = it) }
+
+/** Returns the per-entry git-ignore predicate for [within] under [visibility] and [ignore]. */
+internal fun gitFilterWithin(visibility: toolkit.ui.FileVisibility, ignore: toolkit.files.GitIgnore?, within: FilePath): (name: String, directory: Boolean) -> Boolean =
+    filesNow { visibility.filter(ignore).within(within) }
 
 /**
  * What the file tree shows of the directory [dir]: dotfiles, git-ignored files, and naturally ignored build/framework
@@ -36,8 +47,8 @@ internal class TreeVisibility(
 ) {
     private val natural = NaturalIgnores(dir)
 
-    // git's rules for the work tree holding the directory, read once as the tree opens it (the rows are made as it draws).
-    private val ignore = kotlinx.coroutines.runBlocking { toolkit.files.GitIgnore.of(dir) }
+    // git's rules for the work tree holding the directory, read once, as the rows are first read (off the interface's thread).
+    private val ignore by lazy { gitIgnoreOf(dir) }
 
     /** The choice as it stands, read as state: what the rows are remembered by. */
     val choice: Any get() = Triple(visibility.dotfiles, visibility.ignored, naturalVisibility.shown)
@@ -51,7 +62,7 @@ internal class TreeVisibility(
         val showDotfiles = visibility.dotfiles
         val showNatural = naturalVisibility.shown
         val insideNatural = natural.isWithinIgnored(within)
-        val gitFilter = kotlinx.coroutines.runBlocking { visibility.filter(ignore).within(within) }
+        val gitFilter = gitFilterWithin(visibility, ignore, within)
         return { name, directory ->
             if (name.startsWith(".") && !showDotfiles) {
                 false
@@ -68,22 +79,17 @@ internal class TreeVisibility(
     fun Menu(modifier: Modifier) {
         var open by remember { mutableStateOf(false) }
         Box(modifier) {
-            IconButton(Icons.Eye, "What the files show".loc, selected = open) { open = true }
-            if (open) PopupMenu(
+            IconButton(DittoIcons.Visibility, "What the files show".loc, { open = true }, on = open)
+            if (open) Menu({ open = false }, along = Along.End) {
                 listOf(
                     MenuItem("Dotfiles".loc, checked = visibility.dotfiles) { visibility.showDotfiles(!visibility.dotfiles) },
                     MenuItem("Git-ignored files".loc, checked = visibility.ignored) { visibility.showIgnored(!visibility.ignored) },
                     MenuItem("Build & generated directories".loc, checked = naturalVisibility.shown) { naturalVisibility.show(!naturalVisibility.shown) },
-                ),
-                onDismiss = { open = false }, below = true,
-            )
+                )
+            }
         }
     }
 }
-
-/** [content] as a dialog [title]d over the program's window, closed by [onClose]; [onPreviewKey] sees its keys first. */
-@Composable
-internal expect fun ModuleDialog(title: String, onClose: () -> Unit, onPreviewKey: (KeyEvent) -> Boolean, content: @Composable (Modifier) -> Unit)
 
 /**
  * The files copied in the file pane, on the system clipboard as a file list where the platform keeps one, so a file

@@ -30,6 +30,9 @@ class DeepNestingNativeTest {
         assertEquals(emptyList(), YamlFolding.regions(nested("[", "]", DEEP)))
     }
 
+    @Test
+    fun tomlNestedPastWhatIsReadSaysSo() = checkDeepToml(DEEP)
+
     private companion object {
         const val DEEP = 100_000
     }

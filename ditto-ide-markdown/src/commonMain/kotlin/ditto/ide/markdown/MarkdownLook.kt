@@ -49,7 +49,11 @@ class MarkdownLook(
     val success: Color = if (dark) Color(0xFF3FB950) else Color(0xFF1A7F37),
     /** The text's size; what is sized in ems follows it. */
     val fontSize: Float = 16f,
+    /** Each alert's colours, the kinds in order. */
+    private val alerts: List<AlertColours> = AlertKind.entries.map { if (dark) it.dark else it.light },
 ) {
+    internal fun alert(kind: AlertKind): AlertColours = alerts[kind.ordinal]
+
     val lineHeight = CssText.unit(fontSize * 1.5f)
 
     /** Code, inline and in blocks: 85% of the text. */
@@ -67,7 +71,7 @@ class MarkdownLook(
     fun sized(size: Float): MarkdownLook = MarkdownLook(
         dark, background, foreground, link, inlineCode, inlineCodeBackground, quoteBorder, codeBlockBackground,
         codeBlockBorder, rule, keyBackground, keyForeground, keyBorder, body, code, key, bodyFamilyName, codeFamilyName,
-        keyFamilyName, muted, hover, success, size,
+        keyFamilyName, muted, hover, success, size, alerts,
     )
 
     companion object {
@@ -81,17 +85,19 @@ class MarkdownLook(
             val background = theme.palette.background
             val foreground = colour("editor.foreground") ?: theme.style(DefaultKeys.TEXT).foreground ?: theme.palette.foreground
             val bodyName = CssText.installed(BODY_FAMILIES) ?: CssText.generic(SANS_SERIF)
-            val keyName = CssText.installed(MONO_FAMILIES) ?: CssText.generic(MONOSPACE)
+            val keyName = CssText.installed(MONO_FAMILIES) ?: CssText.monospace()
             val codeName = CssText.installed(theme.font?.families.orEmpty().filter { it !in GENERIC }) ?: keyName
             return MarkdownLook(
                 dark = dark,
                 background = background,
                 foreground = foreground,
                 link = colour("textLink.foreground") ?: registry("textLink.foreground"),
-                inlineCode = colour("textPreformat.foreground") ?: registry("textPreformat.foreground"),
-                inlineCodeBackground = colour("textPreformat.background") ?: registry("textPreformat.background"),
+                // Code's surfaces are the text's own colour, thinned over the background, as the program's own surfaces
+                // are: a theme's greys for them are made for its own window, and stand out of this one.
+                inlineCode = foreground,
+                inlineCodeBackground = foreground.copy(alpha = CHIP),
                 quoteBorder = colour("textBlockQuote.border") ?: registry("textBlockQuote.border"),
-                codeBlockBackground = colour("textCodeBlock.background") ?: registry("textCodeBlock.background"),
+                codeBlockBackground = foreground.copy(alpha = SURFACE),
                 codeBlockBorder = colour("widget.border"),
                 rule = if (dark) Color(1f, 1f, 1f, 0.18f) else Color(0f, 0f, 0f, 0.18f),
                 keyBackground = colour("keybindingLabel.background") ?: if (dark) Color(128, 128, 128, (0.17f * 255).toInt()) else Color(221, 221, 221, (0.4f * 255).toInt()),
@@ -106,8 +112,16 @@ class MarkdownLook(
                 muted = colour("descriptionForeground") ?: foreground.copy(alpha = 0.6f),
                 hover = colour("toolbar.hoverBackground") ?: (colour("descriptionForeground") ?: foreground).copy(alpha = 0.2f),
                 success = colour("testing.iconPassed") ?: if (dark) Color(0xFF3FB950) else Color(0xFF1A7F37),
+                // The theme's one colour for both, as VS Code draws an alert; GitHub's own two where it has none.
+                alerts = AlertKind.entries.map { kind ->
+                    kind.colours.firstNotNullOfOrNull(::colour)?.let { AlertColours(it, it) } ?: if (dark) kind.dark else kind.light
+                },
             )
         }
+
+        /** How much of the text's colour a code block and a table's striped rows hold, and inline code's box. */
+        private const val SURFACE = 0.05f
+        private const val CHIP = 0.1f
 
         /** The browser's own fonts, where none of a list is on the system. */
         private const val SANS_SERIF = "sans-serif"
@@ -121,11 +135,26 @@ class MarkdownLook(
          * every Windows has, before the system's `monospace`, which Windows does not name. */
         private val MONO_FAMILIES = listOf("SF Mono", "SFMono-Regular", "Menlo", "Consolas", "Liberation Mono", "Courier New")
 
-        /** [name] as a family with its regular, semibold and bold faces, upright and italic. */
+        /** [name] as a family with its regular, semibold and bold faces, upright and italic, and its medium one upright (an alert's title). */
         @OptIn(ExperimentalTextApi::class)
         private fun family(name: String): FontFamily {
+            if (CssText.installed(listOf(name)) == null) carried(name)?.let { return it }
             val weights = listOf(FontWeight.Normal, FontWeight.SemiBold, FontWeight.Bold)
-            return FontFamily(weights.flatMap { listOf(SystemFont(name, it, FontStyle.Normal), SystemFont(name, it, FontStyle.Italic)) })
+            return FontFamily(weights.flatMap { listOf(SystemFont(name, it, FontStyle.Normal), SystemFont(name, it, FontStyle.Italic)) } + SystemFont(name, FontWeight.Medium, FontStyle.Normal))
+        }
+
+        /** [name] as a family of the faces the IDE carries for it, where the system has no such family; null where it carries none. */
+        private fun carried(name: String): FontFamily? {
+            if (ditto.ide.code.BundledFonts.bytes(name, bold = false, italic = false) == null) return null
+            val fonts = listOf(FontWeight.Normal to false, FontWeight.Medium to false, FontWeight.SemiBold to true, FontWeight.Bold to true).flatMap { (weight, bold) ->
+                listOf(FontStyle.Normal, FontStyle.Italic).mapNotNull { style ->
+                    val italic = style == FontStyle.Italic
+                    ditto.ide.code.BundledFonts.bytes(name, bold, italic)?.let { bytes ->
+                        androidx.compose.ui.text.platform.Font("$name ${weight.weight} $italic", bytes, weight, style)
+                    }
+                }
+            }
+            return FontFamily(fonts)
         }
 
         /** A CSS colour as themes write it: `#RGB`, `#RGBA`, `#RRGGBB` or `#RRGGBBAA`. */
@@ -143,17 +172,11 @@ class MarkdownLook(
         // VS Code's colour registry: what the preview's colours are where a theme gives none.
         private val DARK_DEFAULTS = mapOf(
             "textLink.foreground" to "#3794FF",
-            "textPreformat.foreground" to "#D7BA7D",
-            "textPreformat.background" to "#FFFFFF1A",
             "textBlockQuote.border" to "#007ACC80",
-            "textCodeBlock.background" to "#0A0A0A66",
         )
         private val LIGHT_DEFAULTS = mapOf(
             "textLink.foreground" to "#006AB1",
-            "textPreformat.foreground" to "#A31515",
-            "textPreformat.background" to "#0000001A",
             "textBlockQuote.border" to "#007ACC80",
-            "textCodeBlock.background" to "#DCDCDC66",
         )
     }
 }

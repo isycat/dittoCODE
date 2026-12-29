@@ -27,6 +27,12 @@ interface IdeCodeHost {
     /** Called as [file] is about to open as code: a host whose own documents hold their files' code opens that document. */
     fun opening(file: FilePath) {}
 
+    /**
+     * [document]'s file went, deleted, renamed or moved by another program, or one is there again, as its
+     * [CodeDocument.missing] says. Its tab says so itself, and its Save asks where to write it ([IdeTab.untitled]).
+     */
+    fun missing(document: CodeDocument) {}
+
     /** Texts the host has open elsewhere, each with its file, which Find in Files searches with the code documents'. */
     fun otherTexts(): Map<FilePath, String> = emptyMap()
 

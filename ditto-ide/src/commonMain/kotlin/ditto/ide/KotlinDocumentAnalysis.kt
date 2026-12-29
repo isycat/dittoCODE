@@ -11,6 +11,7 @@ import androidx.compose.ui.unit.dp
 import ditto.ide.code.CodeEditor
 import ditto.ide.code.CodeLayoutInfo
 import ditto.ide.code.Place
+import ditto.ide.code.Selection
 import ditto.ide.code.kotlin.KotlinAnalyses
 import ditto.ide.code.kotlin.KotlinFollow
 import kotlinx.coroutines.CoroutineScope
@@ -32,7 +33,9 @@ class KotlinDocumentAnalysis internal constructor(
     private val marks: DocumentMarks,
 ) : DocumentAnalysis {
     companion object {
-        fun dialectName(fileName: String): String? = LanguageServices.dialectName(fileName)
+        /** The name of the Kotlin dialect a file named [fileName] is written in, as the class path or the program gives it; null where it is none. */
+        fun dialectName(fileName: String): String? =
+            LanguageServices.dialectName(fileName) ?: ditto.ide.code.kotlin.KotlinDialectFiles.of(fileName)?.displayName
 
         fun create(document: CodeDocument, documents: CodeDocuments, scope: CoroutineScope, marks: DocumentMarks): DocumentAnalysis? =
             ditto.ide.code.kotlin.kotlinAnalyses?.let { KotlinDocumentAnalysis(it, document, documents, scope, marks) }
@@ -91,6 +94,7 @@ class KotlinDocumentAnalysis internal constructor(
 
     @Composable
     override fun Popups(layout: CodeLayoutInfo) {
+        androidx.compose.runtime.SideEffect { queries.layout = layout }
         completion.Popup(layout)
         parameters.Popup(layout)
         intentions.Popup(layout)
@@ -103,16 +107,13 @@ class KotlinDocumentAnalysis internal constructor(
     override fun Status() {
         renaming.Status()
         introduce.naming?.let { naming ->
-            Spacer(Modifier.width(10.dp))
-            Label(
+            StatusText(
                 if (naming.parts > 1) "Name each part: Tab goes to the next, Shift+Tab back; Enter past the last or Esc keeps them".loc
                 else "Name the variable: typed at every use; ↑↓ a name suggested, Enter or Esc keeps it".loc,
-                style = Theme.type.small, color = Theme.colors.textSecondary,
             )
         }
         if (extract.naming != null) {
-            Spacer(Modifier.width(10.dp))
-            Label("Name the function: typed in its declaration and its call; ↑↓ a name suggested, Enter or Esc keeps it".loc, style = Theme.type.small, color = Theme.colors.textSecondary)
+            StatusText("Name the function: typed in its declaration and its call; ↑↓ a name suggested, Enter or Esc keeps it".loc)
         }
     }
 
@@ -132,7 +133,7 @@ class KotlinDocumentAnalysis internal constructor(
 
     override val linkable: suspend (Place) -> Boolean = queries.linkable
 
-    override val documentation: suspend (Place) -> String? = queries.documentation
+    override val inspect: suspend (Selection, Boolean) -> Inspection? = queries.inspect
 
     override val rename: () -> Unit = {
         introduce.finish()

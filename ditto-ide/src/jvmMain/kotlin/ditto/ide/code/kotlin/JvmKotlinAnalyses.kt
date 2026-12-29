@@ -8,11 +8,12 @@ import java.nio.file.Path
 class JvmKotlinAnalyses : KotlinAnalyses {
     override suspend fun prepare(file: String, sourceDirectory: String?) = KotlinColouring.prepare(Path.of(file), sourceDirectory?.let(Path::of))
 
+    override suspend fun ready(root: String, sourceDirectory: String?) = KotlinColouring.ready(Path.of(root), sourceDirectory?.let(Path::of))
+
     override suspend fun colour(document: Long, file: String, text: String, sourceDirectory: String?, open: List<OpenText>) =
         KotlinColouring.colour(document, Path.of(file), text, sourceDirectory?.let(Path::of), open.paths())
 
-    override suspend fun storedLines(file: String, text: String, sourceDirectory: String?, open: List<OpenText>) =
-        KotlinColouring.storedLines(Path.of(file), text, sourceDirectory?.let(Path::of), open.paths())?.let(::KotlinLines)
+    override suspend fun stored(file: String, text: String) = KotlinColouring.stored(Path.of(file), text)
 
     override suspend fun buildChanged(document: Long) = KotlinColouring.buildChanged(document)
 
@@ -25,15 +26,19 @@ class JvmKotlinAnalyses : KotlinAnalyses {
 
     override suspend fun hasDefinition(document: Long, file: String, text: String, offset: Int) = KotlinColouring.hasDefinition(document, Path.of(file), text, offset)
 
-    override suspend fun documentation(document: Long, text: String, offset: Int) = KotlinColouring.documentation(document, text, offset)
+    override suspend fun inspect(document: Long, file: String, text: String, start: Int, end: Int, asked: Boolean, sourceDirectory: String?, open: List<OpenText>) =
+        KotlinColouring.inspect(document, Path.of(file), text, start, end, asked, sourceDirectory?.let(Path::of), open.paths())
 
     override suspend fun occurrences(document: Long, text: String, offset: Int) = KotlinColouring.occurrences(document, text, offset)
 
-    override suspend fun usageCounts(file: String, text: String, sourceDirectory: String?, open: List<OpenText>) =
-        KotlinColouring.usageCounts(Path.of(file), text, sourceDirectory?.let(Path::of), open.paths())
+    override suspend fun usageCounts(file: String, text: String, sourceDirectory: String?, open: List<OpenText>, within: IntRange?, quick: Boolean) =
+        KotlinColouring.usageCounts(Path.of(file), text, sourceDirectory?.let(Path::of), open.paths(), within, quick)
 
     override suspend fun uses(file: String, text: String, offset: Int, sourceDirectory: String?, open: List<OpenText>, exact: Boolean, conventions: Boolean) =
         KotlinColouring.uses(Path.of(file), text, offset, sourceDirectory?.let(Path::of), open.paths(), exact, conventions)?.named()
+
+    override suspend fun javaUses(file: String, packageName: String, className: String, member: String?, arity: Int, sourceDirectory: String?, open: List<OpenText>) =
+        KotlinColouring.javaUses(Path.of(file), packageName, className, member, arity, sourceDirectory?.let(Path::of), open.paths())?.named()
 
     override suspend fun implementations(file: String, text: String, offset: Int, sourceDirectory: String?, open: List<OpenText>) =
         KotlinColouring.implementations(Path.of(file), text, offset, sourceDirectory?.let(Path::of), open.paths())?.named()
@@ -99,6 +104,3 @@ class JvmKotlinAnalyses : KotlinAnalyses {
 
     private fun List<OpenText>.paths(): Map<Path, String> = associate { Path.of(it.file) to it.text }
 }
-
-// The JVM program's analysis is its own: called directly.
-internal actual val kotlinAnalyses: KotlinAnalyses? = JvmKotlinAnalyses()

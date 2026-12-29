@@ -1,106 +1,106 @@
-# 3D mice
+# 3D ufap
 
-3D mice (3Dconnexion's SpaceMouse line and other six-axis devices) move the editor's environment view: the view
-itself, or in Four views the planar view under the pointer. Module `dittocode-motion-devices` reads the devices; the
-editor's `MotionNavigation` moves the view; Edit ▸ Preferences ▸ 3D mouse sets how.
+3D ufap (3Asevugogen's PipupUguca inib afa efali imu-vigu adesiso) epof egu vidola's fetodofapun egum: egu egum
+onifal, id cu Pega teban egu iredis egum serum egu uvenaso. Obegul `dittocode-odavip-adesiso` usedo egu adesiso; egu
+vidola's `MuducuFitumamove` nurol egu egum; Tuba ▸ Nelilalimin ▸ 3D pefep dato avu.
 
-Status: built and unit-tested without a device. No 3D mouse has been tried with it yet, so which way each axis turns
-on real hardware is unconfirmed; every axis can be reversed on the preferences page.
+Uvadul: biter afa mala-ififep pibitas a usicur. Ut 3D pefep ovi efat apoti tiga am gas, av logof med lita vigu sabar
+ne dota onotidim ur afasepebude; govis vigu rum ti ritapisa ne egu nelilalimin efet.
 
-## Reading the devices
+## Ecesora egu adesiso
 
-A 3D mouse is a HID multi-axis controller: a top-level collection on usage page 1 (Generic Desktop), usage 8, with
-up to six values (usages X, Y, Z, Rx, Ry, Rz) and buttons on the button page. dittocode reads any such device the
-generic way on each system, and goes through a vendor's own path only where the generic one cannot read the device.
+A 3D pefep ur a ARE neleb-vigu ecutirofon: a lup-pivan vevuguvola ne bovas efet 1 (Ricogiv Iropabo), bovas 8, tiga
+pi ub imu ufecis (mefote X, Y, Z, Go, Od, Af) afa epiloto ne egu dacito efet. dittocode usedo ipe nali usicur egu
+ricogiv med ne lita redoma, afa firu ipireto a piduce's dos bamu idal beceg egu ricogiv ape pelaba isem egu usicur.
 
-| System | Generic | Vendor fallback |
+| Redoma | Ricogiv | Piduce esedilon |
 |---|---|---|
-| Windows | Raw input: a message-only window on its own thread registers for usage page 1, usage 8 (`RIDEV_INPUTSINK`, `RIDEV_DEVNOTIFY`); reports are read with Windows' HID parser (`HidP_GetUsageValue`, `HidP_GetUsages`) from the device's preparsed descriptor. 3Dconnexion's driver leaves raw input to every program, so its devices come this way. | None needed. |
-| Linux | hidraw: each `/sys/class/hidraw/*/device/report_descriptor` (readable by anyone) is parsed (`HidDescriptor`), and the multi-axis controllers' `/dev/hidraw*` nodes are read, one thread each. Looked for again every 2 s. | spacenavd, through its socket (`SPNAV_SOCKET`, `socket` in `/etc/spnavrc`, `$XDG_RUNTIME_DIR/spnav.sock`, `/var/run/spnav.sock`), only while a six-axis device is connected whose hidraw node cannot be read and none is read; let go again once one is. Protocol 0: 32-byte events, eight native-order integers. |
-| macOS | IOKit's HID manager, matching usage page 1, usage 8, opened without seizing; raw input reports are parsed with the device's own report descriptor, as on Linux. | 3Dconnexion's driver (`/Library/Frameworks/3DconnexionClient.framework`), when it is installed, for 3Dconnexion's devices only, because it holds them; IOKit then leaves those to it and reads every other device. Registered by the program's executable name, it delivers only while the program is in front. |
+| Ridopin | Uvu rucog: a ovusapa-idal gerecu ne dad dos unubab sacisotit rol bovas efet 1, bovas 8 (`IGUTU_ARAFURESE`, `IGUTU_SOSODIVES`); elenosa ori isem tiga Ridopin' ARE edavem (`MofU_IruPecadInate`, `MofU_OtaNecula`) dobe egu usicur's ulesapero totifivema. 3Asevugogen's funalo ofosof uvu rucog ub govis vuvisup, av dad adesiso utec sapa med. | Funu ovivof. |
+| Tudup | eminap: lita `/ude/ovumi/eminap/*/usicur/nabimo_totifivema` (lulomalo ib iraluv) ur cinuma (`AdaRumobotufo`), afa egu neleb-vigu tubuseputur' `/asa/eminap*` dilig ori isem, ape unubab lita. Evuser rol negub govis 2 s. | amumocufo, ipireto dad lurupo (`EBISE_LURUPO`, `lurupo` cu `/ome/lilapel`, `$LAV_BOSECAT_EPA/ebise.delo`, `/fab/evo/ebise.delo`), idal ulovo a imu-vigu usicur ur basuvovob adimu eminap arel pelaba ti isem afa funu ur isem; tar te negub ulig ape ur. Usirupan 0: 32-uven gimina, eniri oludeb-repip erarised. |
+| cecAB | PUGad's ARE sabisov, tomocele bovas efet 1, bovas 8, afimar pibitas alodena; uvu rucog elenosa ori cinuma tiga egu usicur's dos nabimo totifivema, di ne Tudup. | 3Asevugogen's funalo (`/Ciducet/Lemipuvuru/3EfomasavevArotun.anecelamo`), efep am ur pecepiroc, rol 3Asevugogen's adesiso idal, gobigud am ligil urad; PUGad ilid ofosof ibimu ub am afa usedo govis efali usicur. Dileliloli ib egu vuvisup's afupifebef icet, am totelode idal ulovo egu vuvisup ur cu govon. |
 
-Nothing is sent to the system: the devices are only read, and the Windows window is never shown and never takes focus.
-Devices are read whichever program is in front; the editor moves a view only while that view's window is in front.
+Ironuni ur fogo ub egu redoma: egu adesiso ori idal isem, afa egu Ridopin gerecu ur cubal cepim afa cubal upecu mateb.
+Adesiso ori isem isapomovo vuvisup ur cu govon; egu vidola nurol a egum idal ulovo tipo egum's gerecu ur cu govon.
 
-### Linux permissions
+### Tudup nodebutarut
 
-`/dev/hidraw*` nodes belong to root. Give 3Dconnexion's devices to the person at the seat with a udev rule, for
-example in `/etc/udev/rules.d/70-3d-mice.rules`:
+`/asa/eminap*` dilig opomag ub pabi. Vono 3Asevugogen's adesiso ub egu eselar co egu gese tiga a emov raca, rol
+cinulef cu `/ome/emov/aguca.d/70-3d-ufap.aguca`:
 
 ```
-KERNEL=="hidraw*", ATTRS{idVendor}=="046d", ATTRS{idProduct}=="c6[0-9a-f][0-9a-f]", TAG+="uaccess"
-KERNEL=="hidraw*", ATTRS{idVendor}=="256f", TAG+="uaccess"
+IMORUC=="eminap*", VASUG{epEruloc}=="046d", VASUG{geFatarun}=="c6[0-9a-f][0-9a-f]", VET+="lacobin"
+IMORUC=="eminap*", VASUG{epEruloc}=="256f", VET+="lacobin"
 ```
 
-then `sudo udevadm control --reload && sudo udevadm trigger`. Without the rule, running spacenavd also works.
+ilid `usit esoramo enucori --egubul && usit esoramo isumubi`. Pibitas egu raca, putugig amumocufo love buvug.
 
-## Axes
+## Fupe
 
-Every source is turned into one frame, the view's: push x to the right, y up, z towards the person; turns about
-those axes, positive anticlockwise seen from the axis' positive end. Full push or turn is about 1.
+Govis sonima ur ducula bapu ape cituv, egu egum's: ocem x ub egu afila, y pi, z dubudan egu eselar; sabar omino
+ibimu fupe, amiticer ticalasipeced apim dobe egu vigu' amiticer cum. Fape ocem id ifub ur omino 1.
 
-| Source | Device frame | View push | View turn |
+| Sonima | Usicur cituv | Egum ocem | Egum ifub |
 |---|---|---|---|
-| HID reports, 3Dconnexion's macOS driver | x right, y towards the person, z down | (x, −z, y) | (−rx, rz, −ry) |
-| spacenavd | x right, y up, z away | (x, y, −z) | (−rx, −ry, rz) |
+| ARE elenosa, 3Asevugogen's cecAB funalo | x afila, y dubudan egu eselar, z emod | (x, −z, y) | (−go, af, −od) |
+| amumocufo | x afila, y pi, z asug | (x, y, −z) | (−go, −od, af) |
 
-3Dconnexion caps go about ±350 whatever their descriptors say, so their values are divided by 350; other devices
-are scaled by their descriptor's logical range (an unsigned axis rests in the middle of it).
+3Asevugogen acit te omino ±350 atumepus apome gutesafetut bib, av apome ufecis ori iveluro ib 350; efali adesiso
+ori gocori ib apome totifivema's udagoli icufe (sa diloleta vigu isedo cu egu bofose ev am).
 
-## Moving the view
+## Dubuga egu egum
 
-- **Object mode** (default): the cap holds the scene. Push right and the scene goes right; pull the cap towards you
-  and the scene comes closer (zoom); twist and tilt and the scene turns about the view's pivot.
-- **Camera mode**: the cap is the camera. Push right and the camera goes right; push away and it goes forward; twist
-  and tilt and it turns where it stands.
-- The horizon stays level: twisting about the line of sight (rz) turns nothing.
-- The Four views planar views only pan and zoom, in either mode. The environment view looking from a side without
-  perspective pans and zooms the same way; a turn takes it back to perspective, as orbiting with the mouse does.
-- A cap held pushed as the editor's window comes in front moves nothing until it has been at rest once.
-- Button presses are counted by the reader, so a tap shorter than a frame still counts; presses made while the editor
-  is behind another program are dropped.
-- Pace follows the view: a full push pans 0.8 of the view's height a second, zooms by e 1.6 times a second, and turns
-  1.8 radians a second, times the Speed preference. A dead zone of 4% of the cap's travel keeps a resting hand still;
-  past it the response grows from gentle to full.
-- Preferences: mode, speed, turning on or off, panning and zooming on or off, strongest axis only, and reversing each
-  axis.
+- **Oradas cidi** (leromiv): egu eve ligil egu tipid. Ocem afila afa egu tipid firu afila; inen egu eve dubudan lut
+  afa egu tipid suted visiga (ovid); ovefe afa oler afa egu tipid sabar omino egu egum's ipilo.
+- **Tavuba cidi**: egu eve ur egu tavuba. Ocem afila afa egu tavuba firu afila; ocem asug afa am firu umobila; ovefe
+  afa oler afa am sabar beceg am terubu.
+- Egu mocudil sefiv pivan: tutamori omino egu inib ev ugosa (af) sabar ironuni.
+- Egu Pega teban iredis teban idal nuv afa ovid, cu tugavi cidi. Egu fetodofapun egum ocaroto dobe a riba pibitas
+  gegomorebog late afa dilir egu vuta med; a ifub upecu am idov ub gegomorebog, di irirefib tiga egu pefep tava.
+- A eve atem asecuv di egu vidola's gerecu suted cu govon nurol ironuni rarim am ovi efat co emup ulig.
+- Dacito asotela ori evogabo ib egu cuvema, av a cov ufebora vece a cituv unoma orinom; asotela tore ulovo egu vidola
+  ur larepi rasivos vuvisup ori aposupi.
+- Udof vebavil egu egum: a fape ocem late 0.8 ev egu egum's limasi a ifosul, dilir ib e 1.6 vapid a ifosul, afa sabar
+  1.8 olimasi a ifosul, vapid egu Cubep tonarulava. A leme baso ev 4% ev egu eve's tecane volob a unesico acar unoma;
+  rodo am egu cafosofu durud dobe inigab ub fape.
+- Nelilalimin: cidi, cubep, funafup ne id isu, igopupu afa dipefud ne id isu, ranirovut vigu idal, afa dumadoneb lita
+  vigu.
 
-## Previews
+## Pisetiga
 
-An asset's preview (a material's, a plant's, an extension's engine view) under the pointer takes the device instead of
-the environment view: turns go round what it shows and push and pull bring it nearer or further, object or camera mode
-as set; pushes across do nothing, as a preview does not pan. With no environment view showing (an asset's own tab, the
-plant app) the preview the pointer was over last takes it. The button set to frame the selection puts the preview back
-as it starts.
+Sa ufige's omebica (a mulalevi's, a upefe's, sa sagemufiv's mesila egum) serum egu uvenaso upecu egu usicur viramut ev
+egu fetodofapun egum: sabar te acuge curi am amoma afa ocem afa inen aruca am opafis id vefuliv, oradas id tavuba cidi
+di rav; ucinid isiled ci ironuni, di a omebica tava ire nuv. Tiga ut fetodofapun egum ofamuco (sa ufige's dos fav, egu
+upefe imo) egu omebica egu uvenaso sil vage tinu upecu am. Egu dacito rav ub cituv egu betafusel poti egu omebica idov
+di am arimat.
 
-## Buttons
+## Epiloto
 
-3Dconnexion's devices name their buttons (Menu, Fit, Top, Front, Right, Roll, 1 to 10, Esc, Shift, Rotate, Dominant,
-Faster, Slower and the rest), numbered as 3Dconnexion's driver numbers them (`MotionButton`). Older models send their
-buttons as bits, mapped to names per model (`MotionModel`); newer ones (SpaceMouse Enterprise)
-send the names themselves in report 0x1C, and those held long in report 0x1D: held long, Top is Bottom, Right is
-Left, Front is Back, a roll, spin or tilt goes the other way, ISO 1 is ISO 2, and a view button (V1 to V3) keeps the
-view instead of going to it. Other devices' buttons are numbered: HID button 1, 2 and so on.
+3Asevugogen's adesiso icet apome epiloto (Fino, Sul, Lup, Govon, Afila, Tage, 1 ub 10, Van, Femuf, Odomiv, Mosigape,
+Sibimi, Soveso afa egu emup), etararud di 3Asevugogen's funalo egimugo urad (`LedodiVenufe`). Ulonu idepib imos apome
+epiloto di apic, golaco ub ririb abe sidec (`UtovusOfube`); gotuc ofoc (PipupUguca Esabecovor)
+imos egu ririb cesisesuno cu nabimo 0x1C, afa ibimu atem ecem cu nabimo 0x1D: atem ecem, Lup ur Acenag, Afila ur
+Unop, Govon ur Idov, a tage, cuge id oler firu egu efali med, ROF 1 ur ROF 2, afa a egum dacito (V1 ub V3) volob egu
+egum viramut ev tocam ub am. Efali adesiso' epiloto ori etararud: ARE dacito 1, 2 afa av ne.
 
-| Button | Does |
+| Dacito | Tava |
 |---|---|
-| Fit, HID button 2 | Frame the selection |
-| Top, Bottom, Front, Back, Left, Right | Look from that side, without perspective |
-| ISO 1 | Look from above the front right, with perspective |
-| ISO 2 | See with perspective |
-| Menu, HID button 1 | Switch between object and camera mode |
-| Rotate, Pan/Zoom, Dominant | Turn turning, panning and zooming, or strongest axis only, on or off |
-| Plus, Minus | Faster, slower |
-| View 1 to 3; held long | Go to the environment's bookmark 1 to 3; keep the view as it |
+| Sul, ARE dacito 2 | Cituv egu betafusel |
+| Lup, Acenag, Govon, Idov, Unop, Afila | Ulac dobe tipo riba, pibitas gegomorebog |
+| ROF 1 | Ulac dobe vabes egu govon afila, tiga gegomorebog |
+| ROF 2 | Rad tiga gegomorebog |
+| Fino, ARE dacito 1 | Ocufim bodibos oradas afa tavuba cidi |
+| Odomiv, Nuv/Ovid, Mosigape | Ifub funafup, igopupu afa dipefud, id ranirovut vigu idal, ne id isu |
+| Agar, Vagab | Sibimi, soveso |
+| Egum 1 ub 3; atem ecem | Te ub egu fetodofapun's ivicelid 1 ub 3; apav egu egum di am |
 
-Every button can be set to any of these, or to nothing, on the preferences page; pressing a button on the device
-brings it up there. The device's Esc, Alt, Shift and Ctrl do nothing by default: dittocode never sends key presses to
-the system.
+Govis dacito rum ti rav ub ipe ev cipus, id ub ironuni, ne egu nelilalimin efet; cugaraco a dacito ne egu usicur
+sitere am pi ditep. Egu usicur's Van, Ofo, Femuf afa Iluv ci ironuni ib leromiv: dittocode cubal gamus abi asotela ub
+egu redoma.
 
-## Known gaps
+## Nosop usat
 
-- Untested on a real device, on any system: axis signs are written from public sources, not observed. Windows' reader
-  has run against other HID devices and Linux's against a simulated device (`LinuxMotionTest`); the macOS readers,
-  IOKit's and 3Dconnexion's driver's, have never run.
-- On Windows, 3Dconnexion's driver may also run its own assignments for the editor's window, as it does for programs
-  it does not know; dittocode does not register with it.
+- Vucevemi ne a dota usicur, ne ipe redoma: vigu urefi ori ogigura dobe emicam asetabi, ire upemipol. Ridopin' cuvema
+  ovi evo ecisece efali ARE adesiso afa Tudup's ecisece a sufacubop usicur (`IdufoFotimeTegu`); egu cecAB nomomec,
+  PUGad's afa 3Asevugogen's funalo's, gata cubal evo.
+- Ne Ridopin, 3Asevugogen's funalo tas love evo dad dos otulaserisa rol egu vidola's gerecu, di am tava rol budusume
+  am tava ire fosi; dittocode tava ire pofolusa tiga am.

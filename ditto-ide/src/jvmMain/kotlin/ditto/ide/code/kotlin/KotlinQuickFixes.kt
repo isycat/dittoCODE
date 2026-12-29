@@ -6,30 +6,44 @@ import ditto.ide.code.kotlin.KotlinIntentions.Intention
 import ditto.ide.code.kotlin.KotlinActionKind
 import org.jetbrains.kotlin.com.intellij.openapi.util.TextRange
 import org.jetbrains.kotlin.com.intellij.psi.PsiElement
+import org.jetbrains.kotlin.fir.resolve.defaultType
+import org.jetbrains.kotlin.fir.symbols.impl.FirCallableSymbol
+import org.jetbrains.kotlin.fir.symbols.impl.FirClassSymbol
+import org.jetbrains.kotlin.fir.symbols.impl.FirNamedFunctionSymbol
+import org.jetbrains.kotlin.fir.symbols.impl.FirVariableSymbol
 import org.jetbrains.kotlin.fir.types.ConeErrorType
 import org.jetbrains.kotlin.fir.types.ConeKotlinType
 import org.jetbrains.kotlin.fir.types.typeContext
 import org.jetbrains.kotlin.lexer.KtTokens
+import org.jetbrains.kotlin.name.FqName
 import org.jetbrains.kotlin.psi.KtArrayAccessExpression
 import org.jetbrains.kotlin.psi.KtBinaryExpression
 import org.jetbrains.kotlin.psi.KtBinaryExpressionWithTypeRHS
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtCallableDeclaration
+import org.jetbrains.kotlin.psi.KtDestructuringDeclaration
+import org.jetbrains.kotlin.psi.KtElement
 import org.jetbrains.kotlin.psi.KtExpression
+import org.jetbrains.kotlin.psi.KtFile
+import org.jetbrains.kotlin.psi.KtForExpression
 import org.jetbrains.kotlin.psi.KtIfExpression
 import org.jetbrains.kotlin.psi.KtIsExpression
 import org.jetbrains.kotlin.psi.KtNameReferenceExpression
 import org.jetbrains.kotlin.psi.KtNamedFunction
+import org.jetbrains.kotlin.psi.KtOperationReferenceExpression
 import org.jetbrains.kotlin.psi.KtPostfixExpression
 import org.jetbrains.kotlin.psi.KtProperty
+import org.jetbrains.kotlin.psi.KtPropertyDelegate
 import org.jetbrains.kotlin.psi.KtQualifiedExpression
 import org.jetbrains.kotlin.psi.KtReturnExpression
+import org.jetbrains.kotlin.psi.KtSimpleNameExpression
 import org.jetbrains.kotlin.psi.KtThrowExpression
 import org.jetbrains.kotlin.psi.KtTryExpression
 import org.jetbrains.kotlin.psi.KtTypeReference
 import org.jetbrains.kotlin.psi.KtUnaryExpression
 import org.jetbrains.kotlin.psi.KtWhenExpression
 import org.jetbrains.kotlin.psi.psiUtil.collectDescendantsOfType
+import org.jetbrains.kotlin.types.expressions.OperatorConventions
 import toolkit.text.SourceText
 import toolkit.text.loc
 
@@ -42,7 +56,7 @@ import toolkit.text.loc
  */
 internal object KotlinQuickFixes {
     val ALL: List<Intention<*>> = listOf(
-        AddImport, RemoveUselessCast, RemoveUnnecessaryAssertion, RemoveUnusedVariable, ChangeToVal, AddOverride, CastToExpected, ChangeDeclaredType,
+        AddImport, ImportConvention, UseKotlinsMath, RemoveUselessCast, RemoveUnnecessaryAssertion, RemoveUnusedVariable, ChangeToVal, AddOverride, CastToExpected, ChangeDeclaredType,
     )
 
     private fun Analysis.diagnostic(vararg names: String): List<TextRange> =
@@ -228,25 +242,127 @@ internal object KotlinQuickFixes {
         }
     }
 
-    /** A name nothing declares, imported from where the project or its libraries do. */
-    object AddImport : Intention<KtNameReferenceExpression>(KtNameReferenceExpression::class.java) {
+    /** The imports for [names], all from one place, that code at [element] could use: each of [found], of which one is chosen where there are several. */
+    private fun Intention<*>.import(element: KtElement, found: List<List<FqName>>): Action? {
+        fun import(names: List<FqName>) =
+            action("Import '{name}'".loc("name" to names.joinToString("', '") { it.asString() }), KotlinIntentions.Priority.TOP) { KotlinChange(KotlinIntentions.importEdits(element.containingKtFile, names)) }
+        return when (found.size) {
+            0 -> null
+            1 -> import(found.single())
+            else -> Action("Import…".loc, family, kind, { error("choose one of its actions") }, KotlinIntentions.Priority.TOP, KotlinIntentions.Choice("Import".loc, found.map(::import)))
+        }
+    }
+
+    /** What importing [name] may bring for [receivers], where the functions for them [fit]; not what the file sees and cannot use. */
+    private fun Analysis.imports(name: String, wanted: KotlinImportIndex.Wanted, receivers: List<ConeKotlinType>, file: KtFile, fit: (FirCallableSymbol<*>) -> Boolean = { true }): List<FqName> {
+        val seen = file.importDirectives.mapNotNull { it.importedFqName }.toSet() + KotlinCompletions.packagesSeenWhole(resolved)
+        return KotlinImportIndex.candidates(name, resolved, wanted, receivers).filter { it !in seen && it.parent() !in seen && (wanted != KotlinImportIndex.Wanted.MEMBER || KotlinImportIndex.callables(resolved, it).any(fit)) }
+    }
+
+    /** The type of [expression]'s value, or of an object or class it names; null where it has none. */
+    private fun Analysis.receiverType(expression: KtExpression): ConeKotlinType? =
+        KotlinCompletions.valueType(resolved, expression) ?: (resolved.references[expression] as? FirClassSymbol<*>)?.defaultType()
+
+    /** A name nothing declares, or an operator's function, imported from where the project or its libraries do. */
+    object AddImport : Intention<KtSimpleNameExpression>(KtSimpleNameExpression::class.java) {
         override val family: SourceText = "Import"
         override val kind = KotlinActionKind.ERROR_FIX
-        override fun byPsi(element: KtNameReferenceExpression) = element.getReferencedName().isNotEmpty() && element.parent !is org.jetbrains.kotlin.psi.KtImportDirective
+        override fun byPsi(element: KtSimpleNameExpression) = element.text.isNotEmpty() && element.parent !is org.jetbrains.kotlin.psi.KtImportDirective
 
-        override fun offer(analysis: Analysis, element: KtNameReferenceExpression): Action? {
+        /** What the compiler says where nothing it sees fits. */
+        private val UNRESOLVED = setOf("UNRESOLVED_REFERENCE", "UNRESOLVED_REFERENCE_WRONG_RECEIVER", "NONE_APPLICABLE")
+
+        override fun offer(analysis: Analysis, element: KtSimpleNameExpression): Action? {
             val range = element.textRange
-            if (analysis.resolved.diagnostics.none { it.name == "UNRESOLVED_REFERENCE" && it.ranges.any { r -> r == range } } || !analysis.within(range)) return null
-            // Only a name written alone: not the selector after a dot, nor the end of a qualified type.
-            val parent = element.parent
-            if (parent is KtQualifiedExpression && parent.selectorExpression === element) return null
-            if (parent is org.jetbrains.kotlin.psi.KtUserType && parent.qualifier != null) return null
+            val problems = analysis.resolved.diagnostics.filter { it.name in UNRESOLVED && it.ranges.any { r -> r == range } }.map { it.name }
+            if (problems.isEmpty() || !analysis.within(range)) return null
             val file = element.containingKtFile
-            val found = KotlinImportIndex.candidates(element.getReferencedName(), file, analysis.resolved.others, analysis.resolved.libraries)
-            if (found.isEmpty()) return null
-            fun import(fq: org.jetbrains.kotlin.name.FqName) = action("Import '{name}'".loc("name" to fq.asString()), KotlinIntentions.Priority.TOP) { KotlinChange(KotlinIntentions.importEdits(file, listOf(fq))) }
-            if (found.size == 1) return import(found.first())
-            return Action("Import…".loc, family, kind, { error("choose one of its actions") }, KotlinIntentions.Priority.TOP, KotlinIntentions.Choice("Import".loc, found.map(::import)))
+            if (element is KtOperationReferenceExpression) return import(element, operator(analysis, element, file).map(::listOf))
+            val name = element.getReferencedName()
+            val type = element.parent as? org.jetbrains.kotlin.psi.KtUserType
+            val before = KotlinCompletions.receiverOf(element)
+            val found = when {
+                before != null -> analysis.imports(name, KotlinImportIndex.Wanted.MEMBER, listOf(analysis.receiverType(before) ?: return null), file)
+                // Not the end of a qualified type, nor a function given what it does not take.
+                type?.qualifier != null || "UNRESOLVED_REFERENCE" !in problems -> return null
+                type != null -> analysis.imports(name, KotlinImportIndex.Wanted.TYPE, emptyList(), file)
+                else -> analysis.imports(name, KotlinImportIndex.Wanted.NAME, KotlinCompletions.receiversAround(analysis.resolved, element), file)
+            }
+            return import(element, found.map(::listOf))
+        }
+
+        /** The functions for [element]: an infix one by its name, an operator's by what it stands for (`+` is `plus`, `+=` `plusAssign` or `plus`). */
+        private fun operator(analysis: Analysis, element: KtOperationReferenceExpression, file: KtFile): List<FqName> {
+            val binary = element.parent as? KtBinaryExpression
+            val operand = when {
+                binary == null -> (element.parent as? KtUnaryExpression)?.baseExpression
+                element.getReferencedNameElementType() in OperatorConventions.IN_OPERATIONS -> binary.right
+                else -> binary.left
+            } ?: (element.parent as? org.jetbrains.kotlin.psi.KtWhenConditionInRange)?.rangeExpression ?: return emptyList()
+            val receiver = listOf(analysis.receiverType(operand) ?: return emptyList())
+            if (element.getReferencedNameElementType() == KtTokens.IDENTIFIER) return analysis.imports(element.getReferencedName(), KotlinImportIndex.Wanted.MEMBER, receiver, file) { (it as? FirNamedFunctionSymbol)?.rawStatus?.isInfix == true }
+            val token = element.getReferencedNameElementType() as? org.jetbrains.kotlin.lexer.KtToken ?: return emptyList()
+            return listOfNotNull(token, OperatorConventions.ASSIGNMENT_OPERATION_COUNTERPARTS[token])
+                .mapNotNull { OperatorConventions.getNameForOperationSymbol(it, binary == null && element.parent is KtUnaryExpression, binary != null || element.parent !is KtUnaryExpression)?.asString() }.distinct()
+                .flatMap { name -> analysis.imports(name, KotlinImportIndex.Wanted.MEMBER, receiver, file, ::isOperator) }
+        }
+    }
+
+    private fun isOperator(symbol: FirCallableSymbol<*>) = (symbol as? FirNamedFunctionSymbol)?.rawStatus?.isOperator == true
+
+    /** The functions the language calls by itself, imported where they are missing: `getValue` for `by`, `get` for `a[i]`, `component1` for `(a, b)`, `iterator` for a loop. */
+    object ImportConvention : Intention<KtElement>(KtElement::class.java) {
+        override val family: SourceText = "Import"
+        override val kind = KotlinActionKind.ERROR_FIX
+        override fun byPsi(element: KtElement) = element is KtPropertyDelegate || element is KtDestructuringDeclaration || element is KtForExpression || element is KtArrayAccessExpression
+
+        override fun offer(analysis: Analysis, element: KtElement): Action? {
+            val (receiver, problem) = when (element) {
+                is KtPropertyDelegate -> element.expression to "DELEGATE_SPECIAL_FUNCTION_MISSING"
+                is KtDestructuringDeclaration -> element.initializer to "COMPONENT_FUNCTION_MISSING"
+                is KtForExpression -> element.loopRange to "ITERATOR_MISSING"
+                is KtArrayAccessExpression -> element.arrayExpression to "NO_[GS]ET_METHOD"
+                else -> return null
+            }
+            // A lambda's or a loop's parameter taken apart has no value written: it has its own type.
+            val type = listOf((if (receiver != null) analysis.receiverType(receiver) else analysis.resolved.declarations[element.parent]?.firstNotNullOfOrNull { it as? FirVariableSymbol<*> }?.resolvedReturnType) ?: return null)
+            // Each says which function is missing; the caret is not in the loop's or the value's own code.
+            val missing = analysis.resolved.diagnostics.filter { problem.toRegex().matches(it.name) && it.ranges.any(element.textRange::contains) && (element !is KtForExpression || it.ranges.any { range -> analysis.within(range) }) }
+            val names = missing.mapNotNull { FUNCTION.find(it.message)?.value }.distinct().ifEmpty { return null }
+            val found = names.map { name -> analysis.imports(name, KotlinImportIndex.Wanted.MEMBER, type, element.containingKtFile, ::isOperator) }
+            // All from the same place.
+            return import(element, found.first().map { first -> names.map { first.parent().child(org.jetbrains.kotlin.name.Name.identifier(it)) } }.filter { all -> all.withIndex().all { (i, one) -> one in found[i] } })
+        }
+
+        private val FUNCTION = Regex("(?<=')(getValue|setValue|provideDelegate|component\\d+|iterator|get|set)\\b")
+    }
+
+    /** Java's `Math`, where the code has no Java: its functions are `kotlin.math`'s, by the same names. */
+    object UseKotlinsMath : Intention<KtQualifiedExpression>(KtQualifiedExpression::class.java) {
+        override val family: SourceText = "Replace with Kotlin's function"
+        override val kind = KotlinActionKind.ERROR_FIX
+        private val MATH = org.jetbrains.kotlin.name.FqName("kotlin.math")
+        override fun byPsi(element: KtQualifiedExpression) = (element.receiverExpression as? KtNameReferenceExpression)?.getReferencedName() == "Math"
+
+        override fun ranges(element: KtQualifiedExpression): List<IntRange> = listOf(0..((name(element) ?: element).textRange.endOffset - element.textRange.startOffset))
+
+        private fun name(element: KtQualifiedExpression): KtNameReferenceExpression? =
+            element.selectorExpression.let { (it as? KtCallExpression)?.calleeExpression ?: it } as? KtNameReferenceExpression
+
+        override fun offer(analysis: Analysis, element: KtQualifiedExpression): Action? {
+            val math = element.receiverExpression.textRange
+            if (analysis.resolved.diagnostics.none { it.name == "UNRESOLVED_REFERENCE" && math in it.ranges }) return null
+            // Java's rounds to a whole number's type, Kotlin's to a Double.
+            val name = name(element)?.getReferencedName()?.takeIf { it != "round" } ?: return null
+            val given = (element.selectorExpression as? KtCallExpression)?.valueArguments?.size
+            val found = MATH.child(org.jetbrains.kotlin.name.Name.identifier(name))
+            val there = KotlinImportIndex.callables(analysis.resolved, found).any {
+                it.receiverParameterSymbol == null && (it as? org.jetbrains.kotlin.fir.symbols.impl.FirFunctionSymbol<*>)?.valueParameterSymbols?.size == given
+            }
+            if (!there) return null
+            return action("Replace with '{name}'".loc("name" to found.asString()), KotlinIntentions.Priority.TOP) {
+                KotlinChange(KotlinIntentions.importEdits(element.containingKtFile, listOf(found)) + KotlinEdit(math.startOffset, element.selectorExpression!!.textRange.startOffset, ""))
+            }
         }
     }
 }

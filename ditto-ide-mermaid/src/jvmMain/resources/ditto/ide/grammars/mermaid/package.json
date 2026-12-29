@@ -1,0 +1,31 @@
+{
+  "name": "mermaid",
+  "version": "1.0.0",
+  "publisher": "bpruitt-goddard",
+  "license": "MIT",
+  "contributes": {
+    "languages": [
+      {
+        "id": "mermaid",
+        "aliases": [
+          "Mermaid"
+        ],
+        "extensions": [
+          ".mmd",
+          ".mermaid"
+        ]
+      }
+    ],
+    "grammars": [
+      {
+        "scopeName": "markdown.mermaid.codeblock",
+        "path": "./syntaxes/mermaid.tmLanguage.json"
+      },
+      {
+        "language": "mermaid",
+        "scopeName": "source.mermaid",
+        "path": "./syntaxes/mermaid-file.tmLanguage.json"
+      }
+    ]
+  }
+}

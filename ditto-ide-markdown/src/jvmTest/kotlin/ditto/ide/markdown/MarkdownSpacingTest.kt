@@ -15,7 +15,7 @@ import org.junit.jupiter.api.Test
 class MarkdownSpacingTest {
     private val resources = Path.of(System.getProperty("user.dir")).resolve("src/jvmTest/resources")
     private val green by lazy { VsCodeThemes.fromSettings(Fixtures.editor.resolve("themes/green.vscode-settings.jsonc").readText(), "green", "test", install = null) }
-    private val context by lazy { RenderContext(MarkdownLook.of(green), green, null, {}) }
+    private val context by lazy { RenderContext(MarkdownLook.of(green), Page(green, null, {})) }
     private val sample by lazy { topBlocks(Markdown.parse(resources.resolve("markdown/sample.md").readText())) }
 
     @Test

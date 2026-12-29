@@ -27,6 +27,9 @@ object SemanticTokenClasses {
         }
     }
 
+    /** Code that does nothing, as VS Code calls it, which a theme fades whatever else it is: no server's token. */
+    val UNNECESSARY = of("", "ditto.unnecessary", emptyList())
+
     /** The class numbered [id]. */
     fun byId(id: Int): SemanticTokenClass = synchronized(lock) { byId[id] }
 }

@@ -70,6 +70,8 @@ class LinesText private constructor(val lines: List<String>, override val length
     }
 
     override fun subSequence(startIndex: Int, endIndex: Int): CharSequence {
+        if (startIndex == endIndex) return ""
+        if (startIndex >= start && endIndex <= end) return current.substring(startIndex - start, endIndex - start)
         val out = StringBuilder(endIndex - startIndex)
         for (i in startIndex until endIndex) out.append(get(i))
         return out.toString()

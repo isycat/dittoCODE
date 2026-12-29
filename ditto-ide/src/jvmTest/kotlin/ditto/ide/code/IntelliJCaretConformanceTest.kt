@@ -126,14 +126,8 @@ class IntelliJCaretConformanceTest {
             }
         }
         // One analysis for each set of libraries, as the editor keeps one: starting the compiler is most of the cost.
-        val analysis = analyses.getOrPut(stdlib) { KotlinAnalysis(stdlib) }
-        body(analysis.analyse(KotlinAnalysis.Source(path.name, text), sources) ?: error("no tree for ${path.name}"))
-    }
-
-    private val analyses = HashMap<List<java.io.File>, KotlinAnalysis>()
-
-    @org.junit.jupiter.api.AfterEach
-    fun closeAnalyses() {
-        analyses.values.forEach { it.close() }
+        ditto.ide.code.kotlin.SharedTestAnalysis.use(stdlib) { analysis ->
+            body(analysis.analyse(KotlinAnalysis.Source(path.name, text), sources) ?: error("no tree for ${path.name}"))
+        }
     }
 }

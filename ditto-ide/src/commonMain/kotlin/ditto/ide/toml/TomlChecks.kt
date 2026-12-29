@@ -14,6 +14,16 @@ object TomlChecks {
         return found.sortedBy { it.start }.map { visible(syntax.text, it) }
     }
 
+    /**
+     * Syntax and table-rule problems streamed over [text] without retaining its syntax tree or closed values, for huge
+     * files whose full tree would not fit [ditto.ide.code.CheckMemory.TOML].
+     */
+    fun streamProblems(text: CharSequence): List<TomlError> {
+        val tables = TomlTables.Stream()
+        val syntaxErrors = TomlSyntax.stream(text, keepInlineTable = tables::hasErrors, each = tables::feed)
+        return (syntaxErrors + tables.errors).sortedBy { it.start }.map { visible(text, it) }
+    }
+
     /** A problem of no width covers the character it stands at, or at a line's end the one before, so it shows. */
     private fun visible(text: CharSequence, problem: TomlError): TomlError = when {
         problem.end > problem.start -> problem

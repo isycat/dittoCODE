@@ -1,0 +1,65 @@
+name: Build on macOS
+
+# Build's parts on macOS (build.yml), which queue as one.
+on:
+    workflow_call:
+        inputs:
+            only:
+                type: string
+                default: ''
+            tasks:
+                type: string
+                default: ''
+
+jobs:
+    part:
+        name: ${{ matrix.system }} ${{ matrix.part }}
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    # The JVM's unit and integration tests and every module's checks.
+                    - { os: macos-latest, system: macos, part: jvm, tasks: 'check integrationTest -Pditto.part=jvm' }
+                    # The native target's tests; its program is linked where it is packaged.
+                    - { os: macos-latest, system: macos, part: native, tasks: 'check -Pditto.part=native -Pkotlin.native.disableCompilerDaemon=true --max-workers=2' }
+        uses: ./.github/workflows/check.yml
+        permissions:
+            contents: read
+        with:
+            os: ${{ matrix.os }}
+            system: ${{ matrix.system }}
+            part: ${{ matrix.part }}
+            tasks: ${{ inputs.tasks || matrix.tasks }}
+            only: ${{ inputs.only || '' }}
+
+    # The Kotlin analysis the program carries, compiled natively.
+    analysis:
+        if: ${{ inputs.only == '' || endsWith(inputs.only, ' package') || endsWith(inputs.only, ' analysis') }}
+        uses: ./.github/workflows/analysis.yml
+        permissions:
+            contents: read
+            actions: read
+        with:
+            systems: '[{ "os": "macos-latest", "system": "macos" }]'
+
+    program:
+        name: ${{ matrix.system }} ${{ matrix.part }}
+        needs: analysis
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    # The packaged program, made and started (JVM and native smoke tests), and the rust-analyzer it ships, over a Cargo fixture.
+                    - { os: macos-latest, system: macos, part: package, tasks: ':ditto-ide-app:smokeIde :ditto-ide-app:singleIdeNative :ditto-ide-app:smokeIdeNative :ditto-ide-app:smokeRustAnalyzer' }
+                    # The native analysis asked as the program asks it, and Java where it can't answer.
+                    - { os: macos-latest, system: macos, part: analysis, tasks: ':ditto-ide:macosArm64Test --tests *AnalysisLibraryTest* -Pkotlin.native.disableCompilerDaemon=true --max-workers=2' }
+        uses: ./.github/workflows/check.yml
+        permissions:
+            contents: read
+        with:
+            os: ${{ matrix.os }}
+            system: ${{ matrix.system }}
+            part: ${{ matrix.part }}
+            tasks: ${{ inputs.tasks || matrix.tasks }}
+            only: ${{ inputs.only || '' }}
+            analysis: true

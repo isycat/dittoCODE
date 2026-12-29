@@ -8,6 +8,7 @@ import org.jetbrains.kotlin.fir.declarations.FirClass
 import org.jetbrains.kotlin.fir.declarations.FirRegularClass
 import org.jetbrains.kotlin.fir.declarations.FirTypeAlias
 import org.jetbrains.kotlin.fir.resolve.providers.symbolProvider
+import org.jetbrains.kotlin.fir.resolve.toSymbol
 import org.jetbrains.kotlin.fir.symbols.FirBasedSymbol
 import org.jetbrains.kotlin.fir.symbols.impl.FirCallableSymbol
 import org.jetbrains.kotlin.fir.symbols.impl.FirClassLikeSymbol
@@ -137,8 +138,8 @@ internal class KDocLinks(private val resolved: KotlinAnalysis.Resolved) {
         fun collect(s: FirClassSymbol<*>) {
             if (!classes.add(s)) return
             for (superType in s.fir.superTypeRefs) {
-                val classId = ((superType as? FirResolvedTypeRef)?.coneType as? ConeClassLikeType)?.lookupTag?.classId ?: continue
-                (provider.getClassLikeSymbolByClassId(classId) as? FirClassSymbol<*>)?.let(::collect)
+                val tag = ((superType as? FirResolvedTypeRef)?.coneType as? ConeClassLikeType)?.lookupTag ?: continue
+                (tag.toSymbol(session) as? FirClassSymbol<*>)?.let(::collect)
             }
         }
         collect(symbol)
@@ -238,8 +239,8 @@ internal class KDocLinks(private val resolved: KotlinAnalysis.Resolved) {
         fun collect(s: FirClassSymbol<*>) {
             if (!out.add(s.classId)) return
             for (superType in (s.fir as FirClass).superTypeRefs) {
-                val classId = ((superType as? FirResolvedTypeRef)?.coneType as? ConeClassLikeType)?.lookupTag?.classId ?: continue
-                (provider.getClassLikeSymbolByClassId(classId) as? FirClassSymbol<*>)?.let(::collect)
+                val tag = ((superType as? FirResolvedTypeRef)?.coneType as? ConeClassLikeType)?.lookupTag ?: continue
+                (tag.toSymbol(session) as? FirClassSymbol<*>)?.let(::collect)
             }
         }
         collect(symbol)

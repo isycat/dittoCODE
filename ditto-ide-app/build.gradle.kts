@@ -1,12 +1,21 @@
+import java.io.ByteArrayOutputStream
+import java.util.concurrent.Executors
 import ditto.gradle.fileServices
 import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.nio.file.attribute.FileTime
 import java.net.URI
 import java.security.MessageDigest
+import java.util.zip.CRC32
 import java.util.zip.GZIPInputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
 import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
 import ditto.gradle.linuxFront
 import ditto.gradle.packagingToolJars
 import ditto.gradle.singleFileTask
+import ditto.gradle.thirdPartyNotices
 
 // dittoCODE: the code editors (ditto-ide) as an application of their own (runIde), run as `./gradlew :ditto-ide-app:run`.
 plugins {
@@ -73,16 +82,31 @@ tasks.named<Test>("integrationTest") {
 // first start, and on Windows and Linux as the single program build/package/ditto-ide(.exe), which unpacks itself once
 // into apps beside itself; on macOS as the bundle ditto-ide.app, which shows its card as it starts.
 
+/** The package Java's desktop is in on the packaged system. */
+val desktopPackage = ditto.gradle.Packaging.TARGET_OS.let { os ->
+    if (os.startsWith("Windows")) "sun.awt.windows" else if (os.startsWith("Mac")) "sun.lwawt.macosx" else "sun.awt.X11"
+}
+
 /**
- * The Java options dittoCODE's JVM runs with, the JVM program's and the one the native program starts for its analysis
- * alike: native access for its libraries; a heap of at most 2 GB, given back to the system once idle (G1's periodic
- * collection, JEP 346), not kept at its high mark: a 100 MB file's editor holds about 1 GB after a key, as VS Code does,
- * not 1.7.
+ * The Java options dittoCODE's JVM runs with, the JVM program's and the one the native program starts for its
+ * analysis alike: native access for its libraries; a heap of at most 2 GB, given back to the system seconds after
+ * the work that filled it (ditto.ide.HeapRest, with G1's periodic collection, JEP 346), not kept at
+ * its high mark. It starts at 1 GB, of which only what is written to is taken: from Java's own 1/64 of the memory, a
+ * first Kotlin analysis spends seconds collecting and growing it. Object headers take 8 bytes, not 12 (JEP 519): a
+ * Kotlin analysis is millions of small objects. The class cache is mapped at the address it was made for: moved to a
+ * random one, Java's default, every page of it is written to, about 100 MB of the process's own. That gives up
+ * address randomisation for Java's own class data; to have it back, take out `-XX:ArchiveRelocationMode=0` and
+ * `-XX:+UnlockDiagnosticVMOptions`. On Linux, what C's allocator holds free is given back too (glibc keeps it,
+ * thread by thread; the option does nothing elsewhere). The desktop's own package is open to a plugin's editor,
+ * which draws in the native program's window: here, for every start, as the JVM takes its class cache only with the
+ * module options the cache was made with.
  */
 val ideJavaOptions = listOf(
-    "--enable-native-access=ALL-UNNAMED", "-Xmx2g",
-    "-XX:+UseG1GC", "-XX:G1PeriodicGCInterval=5000", "-XX:MinHeapFreeRatio=10", "-XX:MaxHeapFreeRatio=30",
-)
+    "--enable-native-access=ALL-UNNAMED", "--add-exports=java.desktop/$desktopPackage=ALL-UNNAMED", "-Xmx2g",
+    "-XX:InitialHeapSize=1g", "-XX:MinHeapSize=64m",
+    "-XX:+UseG1GC", "-XX:G1PeriodicGCInterval=5000", "-XX:MinHeapFreeRatio=5", "-XX:MaxHeapFreeRatio=10",
+    "-XX:+UseCompactObjectHeaders", "-XX:+UnlockDiagnosticVMOptions", "-XX:ArchiveRelocationMode=0",
+) + if (ditto.gradle.Packaging.TARGET_OS.startsWith("Linux")) listOf("-XX:+UnlockExperimentalVMOptions", "-XX:TrimNativeHeapInterval=5000") else emptyList()
 
 /** The modules of Java dittoCODE runs on: the desktop, and what the Kotlin compiler it analyses with reaches into. */
 val javaModules = listOf("java.se", "jdk.unsupported", "jdk.accessibility", "jdk.zipfs", "jdk.management", "jdk.crypto.ec")
@@ -103,11 +127,11 @@ val slangAssets = mapOf(
     "macos-x86_64.zip" to "c5e18233c0b90cc651c792ec4c4e4a467a9a101ffb6301643aab89c016b48e42",
     "macos-aarch64.zip" to "f77d89b91ec63698a7a8e5aa4316ce08b70d3211a236640ee4551f55be85d9ed",
 )
-val slangdProgram = if (System.getProperty("os.name").startsWith("Windows")) "slang/bin/slangd.exe" else "slang/bin/slangd"
+val slangdProgram = if (ditto.gradle.Packaging.TARGET_OS.startsWith("Windows")) "slang/bin/slangd.exe" else "slang/bin/slangd"
 
 val slangd by tasks.registering {
     description = "Fetches the slangd dittoCODE ships, for this platform, into build/slangd."
-    val os = System.getProperty("os.name")
+    val os = ditto.gradle.Packaging.TARGET_OS
     val arch = if (System.getProperty("os.arch") in setOf("aarch64", "arm64")) "aarch64" else "x86_64"
     val asset = when {
         os.startsWith("Windows") -> "windows-$arch.zip"
@@ -128,6 +152,7 @@ val slangd by tasks.registering {
     inputs.property("shipped", shipped)
     val dir = layout.buildDirectory.dir("slangd")
     outputs.dir(dir)
+    outputs.cacheIf { true }
     doLast {
         val bytes = URI(url).toURL().openStream().use { it.readAllBytes() }
         val got = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
@@ -156,7 +181,7 @@ tasks.named<JavaExec>("run") {
     systemProperty("ditto.ide.slangd", layout.buildDirectory.file("slangd/$slangdProgram").get().asFile.absolutePath)
 }
 
-val rustAnalyzerProgram = if (System.getProperty("os.name").startsWith("Windows")) "rust-analyzer.exe" else "rust-analyzer"
+val rustAnalyzerProgram = if (ditto.gradle.Packaging.TARGET_OS.startsWith("Windows")) "rust-analyzer.exe" else "rust-analyzer"
 
 /**
  * The rust-analyzer dittoCODE ships, as packaging takes it (build/package-jars, which jpackage puts in the app
@@ -194,11 +219,111 @@ tasks.named<ditto.gradle.ThirdPartyNotices>("thirdPartyNotices") {
     programs.from(slangd.map { task -> fileTree(task.outputs.files.singleFile) })
 }
 
+/**
+ * The notices of every system's libraries at once, where a package's own (thirdPartyNotices) are its system's: a library
+ * with no terms recorded, or a licence text that moved, fails on any system, before a package is made.
+ */
+val everySystemNotices = thirdPartyNotices(
+    "everySystemNotices",
+    files(tasks.named<Sync>("installDist").map { it.destinationDir.resolve("lib") }).asFileTree,
+)
+everySystemNotices.configure {
+    description = "Checks that the third-party notices can be written for Windows, Linux and macOS."
+    programs.from(project(":ditto-ide").tasks.named("rustAnalyzer"))
+    programs.from(slangd.map { task -> fileTree(task.outputs.files.singleFile) })
+}
+
+// What a package is made of is made by every check too: a break there otherwise shows only as the next package is built.
+tasks.named("check") { dependsOn(everySystemNotices, "packageJars", "dittoCodeIcons", "ideSplash") }
+
+/**
+ * Rewrites unsigned jars with every entry stored uncompressed (`STORED`), letting the single-file launcher's zstd
+ * compressor shrink class files and resources directly instead of carrying incompressible deflated zip streams (IDE-169).
+ * Lives in a standalone object so Gradle's configuration cache captures no script reference.
+ */
+object StoredJars {
+    fun store(directory: File) {
+        val epoch = FileTime.fromMillis(0)
+        val jars = directory.listFiles { file -> file.isFile && file.name.endsWith(".jar") }.orEmpty().sorted()
+        if (jars.isEmpty()) return
+        val workers = minOf(jars.size, Runtime.getRuntime().availableProcessors().coerceIn(1, 8))
+        val pool = Executors.newFixedThreadPool(workers)
+        try {
+            val futures = jars.map { jar ->
+                pool.submit(Runnable {
+                    rewrite(jar, epoch)?.let { stored ->
+                        Files.move(stored.toPath(), jar.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                    }
+                })
+            }
+            for (future in futures) future.get()
+        } finally {
+            pool.shutdownNow()
+        }
+    }
+
+    private fun rewrite(jar: File, epoch: FileTime): File? {
+        ZipFile(jar).use { zip ->
+            val entries = zip.entries().asSequence().toList()
+            val signed = entries.any { entry ->
+                entry.name.startsWith("META-INF/", ignoreCase = true) &&
+                    listOf(".sf", ".rsa", ".dsa", ".ec").any { entry.name.endsWith(it, ignoreCase = true) }
+            }
+            if (signed || entries.none { it.method != ZipEntry.STORED }) return null
+            val ordered = entries.sortedWith(
+                compareBy<ZipEntry> {
+                    when (it.name) {
+                        "META-INF/" -> 0
+                        "META-INF/MANIFEST.MF" -> 1
+                        else -> 2
+                    }
+                }.thenBy { it.name },
+            )
+            val out = jar.resolveSibling("${jar.name}.store.tmp")
+            val seen = HashSet<String>(ordered.size)
+            val crc = CRC32()
+            try {
+                ZipOutputStream(out.outputStream().buffered()).use { target ->
+                    for (entry in ordered) {
+                        if (!seen.add(entry.name)) continue
+                        val bytes = if (entry.isDirectory) ByteArray(0) else zip.getInputStream(entry).use { it.readAllBytes() }
+                        crc.reset()
+                        crc.update(bytes)
+                        val copy = ZipEntry(entry.name).apply {
+                            method = ZipEntry.STORED
+                            size = bytes.size.toLong()
+                            compressedSize = bytes.size.toLong()
+                            this.crc = crc.value
+                            lastModifiedTime = epoch
+                        }
+                        target.putNextEntry(copy)
+                        if (bytes.isNotEmpty()) target.write(bytes)
+                        target.closeEntry()
+                    }
+                }
+            } catch (failure: Throwable) {
+                out.delete()
+                throw failure
+            }
+            return out
+        }
+    }
+}
+
 // The JDK's parameter names the IDE shows, which its runtime image has no sources for (ditto-ide's build).
+// Windows and Linux ship as zstd-compressed single-file launchers, where storing unsigned jars and the JDK modules
+// image uncompressed cuts >60 MB (IDE-169); macOS ships an unpacked .app bundle, so it keeps both deflated.
+val storePackageJars = !ditto.gradle.Packaging.TARGET_OS.startsWith("Mac")
+val jlinkCompress = if (storePackageJars) "zip-0" else "zip-9"
 tasks.named<Sync>("packageJars") {
+    inputs.property("storePackageJars", storePackageJars)
     from(project(":ditto-ide").tasks.named("jdkParameterNamesJar"))
     from(project(":ditto-ide").tasks.named("rustAnalyzer"))
     from(slangd)
+    if (storePackageJars) {
+        val jarsDir = destinationDir
+        doLast { StoredJars.store(jarsDir) }
+    }
 }
 
 /** dittoCODE's mark as its launcher wears it (ditto.ide.app.DittoCodeIcons), into build/icons. */
@@ -224,18 +349,20 @@ val packageIde by tasks.registering(Exec::class) {
     val windows = System.getProperty("os.name").startsWith("Windows")
     val mac = System.getProperty("os.name").startsWith("Mac")
     // Its first start opens a window: on Linux, on a display of its own where the machine has none.
-    val display = ditto.gradle.HeadlessDisplay.of(gradle)
+    val display = ditto.gradle.HeadlessDisplay.own(this)
     usesService(display)
     // The toolkit's desktop program is in the packaging tool's jars: the first start runs on a private desktop of its own on Windows.
     val tool = packagingToolJars()
     inputs.dir(lib).withPropertyName("jars")
     inputs.dir(icons).withPropertyName("icons")
     inputs.property("modules", javaModules)
+    inputs.property("jlinkCompress", jlinkCompress)
     val imageName = ditto.gradle.Packaging.image("ditto-ide")
     outputs.dir(output.map { it.dir(imageName) })
     val files = fileServices
     val mainJar = "ditto-ide-app-${project.version}.jar"
     val modules = javaModules
+    val compress = jlinkCompress
     val javaOptions = ideJavaOptions
     val analyzer = rustAnalyzerProgram
     val shippedSlangd = slangdProgram
@@ -246,6 +373,8 @@ val packageIde by tasks.registering(Exec::class) {
             "--type", "app-image",
             "--name", "ditto-ide",
             *ditto.gradle.Packaging.macIdentity("com.isycat.dittocode").toTypedArray(),
+            // What macOS' menu bar and Dock name it by.
+            *(if (mac) arrayOf("--mac-package-name", "dittoCODE") else emptyArray()),
             // What Windows' taskbar and the file's properties name it by (its version information's description).
             "--description", "dittoCODE",
             "--vendor", "isycat",
@@ -262,12 +391,12 @@ val packageIde by tasks.registering(Exec::class) {
             *ditto.gradle.Packaging.NATIVE_OPTIONS.flatMap { listOf("--java-options", it) }.toTypedArray(),
             "--add-modules", modules.joinToString(","),
             // jpackage's own jlink options, less the stripping of the commands, as java makes the class cache below.
-            "--jlink-options", "--strip-debug --no-man-pages --no-header-files --compress=zip-9",
+            "--jlink-options", "--strip-debug --no-man-pages --no-header-files --compress=$compress",
             "--icon", ditto.gradle.Packaging.icon(icons.get().asFile, "dittocode").absolutePath,
             "--dest", output.get().asFile.absolutePath,
         )
     }
-    val sources = layout.projectDirectory.dir("src")
+    val trained = rootProject.layout.projectDirectory.file("ditto-ide/src/commonMain/kotlin/ditto/ide/code/CodeView.kt")
     val repository = rootProject.layout.projectDirectory
     val opens = layout.projectDirectory.file("src/main/resources/ditto/ide/app/opens.tsv")
     inputs.file(opens).withPropertyName("opens")
@@ -279,10 +408,11 @@ val packageIde by tasks.registering(Exec::class) {
         val bin = image.dir(if (windows) "runtime/bin" else if (mac) "Contents/runtime/Contents/Home/bin" else "lib/runtime/bin")
         files.fs.delete { delete(files.objects.fileTree().from(bin).matching { include(if (windows) "*.exe" else "*"); exclude(if (windows) "java.exe" else "java") }) }
         // Its class cache (Java 25's AOT cache), from a first start off the screen opening this repository's directory
-        // (its README's preview drawn, as a directory opens) and then this module's own Main.kt, which ends once the
-        // file's first analysis is drawn too.
+        // (its README's preview drawn, as a directory opens) and then the editor's CodeView.kt, which ends once the
+        // file's first analysis is drawn too: a large file of a large module, so the cache holds the profiles of most of
+        // the Kotlin compiler, which a small one leaves cold.
         ditto.gradle.ClassArchive.train(image.asFile, "ditto-ide", temporaryDir.resolve("class-cache"), display.get().display(), ditto.gradle.ClassArchive.desktopProgram(tool.files, temporaryDir.resolve("desktop"))) {
-            listOf("--off-screen", "--timed", repository.asFile.absolutePath, sources.file("main/kotlin/ditto/ide/app/Main.kt").asFile.absolutePath)
+            listOf("--off-screen", "--timed", repository.asFile.absolutePath, trained.asFile.absolutePath)
         }
         // On macOS, the files it edits declared in its Info.plist, under Open With alone (IdeFiles reads the same table),
         // with the light folded-page document icon wired into CFBundleTypeIconFile, then the bundle sealed again.
@@ -336,28 +466,61 @@ val singleIde = singleFileTask(
 )
 
 /**
- * The packaged dittoCODE's smoke test (`ditto-ide --smoke`): it opens this module's own sources, draws the window off the
- * screen into build/ide-smoke/smoke.png and reads the first Kotlin file's folds, failing the build where any of it fails.
- * On Windows it runs the single program as it ships, unpacking beside itself.
+ * The packaged JVM dittoCODE's smoke test (`ditto-ide --smoke`): it opens a scratch project with Kotlin and Rust
+ * sources, draws the window off the screen into build/ide-smoke/smoke-jvm.png, analyses the Kotlin file and reads both
+ * Kotlin and Rust folds, failing the build where any of it fails. On Windows it runs the single program as it ships.
  */
-val smokeIde by tasks.registering(Exec::class) {
-    description = "Runs the packaged dittoCODE's smoke test."
+val smokeIde by tasks.registering {
+    description = "Runs the packaged JVM dittoCODE's smoke test."
     group = "verification"
-    dependsOn(packageIde, singleIde)
+    val windows = System.getProperty("os.name").startsWith("Windows")
+    dependsOn(if (windows) singleIde else packageIde)
     val packageDir = layout.buildDirectory.dir(providers.gradleProperty("ditto.ide.packageDir").orElse("package"))
     val packaged = layout.buildDirectory.dir("image/${ditto.gradle.Packaging.image("ditto-ide")}")
     val single = packageDir.map { it.file("ditto-ide.exe") }
-    val picture = layout.buildDirectory.file("ide-smoke/smoke.png")
-    val sources = layout.projectDirectory.dir("src")
-    val windows = System.getProperty("os.name").startsWith("Windows")
-    val display = ditto.gradle.HeadlessDisplay.of(gradle)
+    val picture = layout.buildDirectory.file("ide-smoke/smoke-jvm.png")
+    val scratch = temporaryDir
+    val display = ditto.gradle.HeadlessDisplay.own(this)
     usesService(display)
     if (windows) inputs.file(single).withPropertyName("program") else inputs.dir(packaged).withPropertyName("package")
     outputs.file(picture)
-    doFirst {
-        executable = if (windows) single.get().asFile.absolutePath else packaged.get().file(ditto.gradle.Packaging.launcher("ditto-ide")).asFile.absolutePath
-        args("--smoke", sources.asFile.absolutePath, picture.get().asFile.absolutePath)
-        display.get().display()?.let { environment("DISPLAY", it) }
+    val execs = objects.newInstance<SmokeExec>().operations
+    doLast {
+        val projectDir = Files.createTempDirectory("ditto-ide-smoke").toFile()
+        val home = scratch.resolve("home").apply { deleteRecursively(); mkdirs() }
+        try {
+            projectDir.resolve("src/Main.kt").apply {
+                parentFile.mkdirs()
+                writeText("class Greeter(private val target: String) {\n    fun greet(): String {\n        return \"Hello, \$target\"\n    }\n}\n\nfun main() {\n    println(Greeter(\"world\").greet())\n}\n")
+            }
+            projectDir.resolve("src/main.rs").apply {
+                parentFile.mkdirs()
+                writeText("fn add_one(x: i32) -> i32 {\n    x + 1\n}\n\nfn main() {\n    println!(\"{}\", add_one(41));\n}\n")
+            }
+            val outPicture = picture.get().asFile.apply { parentFile.mkdirs(); delete() }
+            val exe = if (windows) single.get().asFile.absolutePath else packaged.get().file(ditto.gradle.Packaging.launcher("ditto-ide")).asFile.absolutePath
+            val said = ByteArrayOutputStream()
+            val started = System.nanoTime()
+            val ended = execs.exec {
+                commandLine(exe, "--smoke", projectDir.absolutePath, outPicture.absolutePath)
+                environment("HOME", home.absolutePath)
+                environment("USERPROFILE", home.absolutePath)
+                environment("JAVA_TOOL_OPTIONS", "-Dditto.ide.gradle.read=false")
+                display.get().display()?.let { environment("DISPLAY", it) }
+                standardOutput = said
+                errorOutput = said
+                isIgnoreExitValue = true
+            }
+            val log = said.toString().trim()
+            println("smokeIde: ended with ${ended.exitValue} after ${(System.nanoTime() - started) / 1_000_000_000} s\n$log")
+            check(ended.exitValue == 0) { "packaged JVM smoke test ended with ${ended.exitValue}:\n$log" }
+            check(outPicture.isFile && outPicture.length() > 0) { "smokeIde wrote no picture at $outPicture" }
+            val decoded = checkNotNull(javax.imageio.ImageIO.read(outPicture)) { "smokeIde picture is not a valid PNG: $outPicture" }
+            check(decoded.width > 0 && decoded.height > 0) { "smokeIde picture has zero size: ${decoded.width}x${decoded.height}" }
+            println("smokeIde picture: ${outPicture.absolutePath} (${decoded.width}x${decoded.height}, ${outPicture.length()} bytes)")
+        } finally {
+            projectDir.deleteRecursively()
+        }
     }
 }
 
@@ -380,9 +543,82 @@ val nativeKeeper: Configuration by configurations.creating {
     isCanBeConsumed = false
     isTransitive = false
 }
+/** The host's toolkit-web, which draws a web page with the system's own engine for the native program (toolkit.web.WebView). */
+val nativeWeb: Configuration by configurations.creating {
+    isCanBeConsumed = false
+    isTransitive = false
+}
 dependencies {
+    nativeWeb("com.isycat:toolkit-webview-native:${libs.versions.editor.module.host.get()}")
     nativeSymbolsFont("com.isycat:toolkit-widgets-jvm:${libs.versions.editor.module.host.get()}")
     nativeKeeper("com.isycat:toolkit-single-native:${libs.versions.editor.module.host.get()}")
+}
+
+/**
+ * The Windows app directory and Java runtime made on any system, for the native program's package built across systems
+ * (-Dditto.package.os=Windows, from `packageJars` for Windows): the runtime by jlink from this system's pinned Java against
+ * the pinned Windows Java's modules (jmods), the app directory as jpackage lays it out on Windows (the jars, their natives, the
+ * launcher's .cfg, which the native program's JVM reads). No jpackage and no launcher: the native program is the launcher.
+ * The class cache is made on Windows, where it starts. Nothing on Windows itself, where packageIde does this.
+ */
+val windowsImage by tasks.registering {
+    description = "Makes the Windows app directory and runtime, with jlink, on any system (build/image-windows)."
+    group = "distribution"
+    onlyIf("a package for Windows made on another system") { ditto.gradle.Packaging.TARGET_OS.startsWith("Windows") && !System.getProperty("os.name").startsWith("Windows") }
+    dependsOn("packageJars")
+    val lib = layout.buildDirectory.dir("package-jars")
+    val output = layout.buildDirectory.dir("image-windows")
+    val gradleHome = gradle.gradleUserHomeDir
+    val modules = javaModules
+    val compress = jlinkCompress
+    val javaOptions = ideJavaOptions
+    val mainJar = "ditto-ide-app-${project.version}.jar"
+    val analyzer = rustAnalyzerProgram
+    val shippedSlangd = slangdProgram
+    inputs.dir(lib).withPropertyName("jars")
+    inputs.property("modules", modules)
+    inputs.property("jlinkCompress", compress)
+    inputs.property("options", javaOptions)
+    outputs.dir(output)
+    val files = fileServices
+    doLast {
+        val image = output.get().asFile
+        files.delete(output)
+        val app = image.resolve(ditto.gradle.Packaging.APP_DIRECTORY).apply { mkdirs() }
+        lib.get().asFile.copyRecursively(app)
+        ditto.gradle.Packaging.unpackJna(app)
+        // Each jar with the time it was packaged at, so the image made again takes the class cache made from the first.
+        for (jar in app.listFiles { file -> file.name.endsWith(".jar") }!!) {
+            Files.setLastModifiedTime(jar.toPath(), Files.getLastModifiedTime(lib.get().file(jar.name).asFile.toPath()))
+        }
+        // The runtime: this system's jlink over the Windows Java's modules.
+        val modulesDirectory = ditto.gradle.PinnedJava.jmodsHome(gradleHome, "windows-x86_64")
+        val jlink = ditto.gradle.PinnedJava.command(gradleHome, "jlink")
+        val process = ProcessBuilder(
+            jlink.absolutePath, "--module-path", modulesDirectory.absolutePath, "--add-modules", modules.joinToString(","),
+            "--strip-debug", "--no-man-pages", "--no-header-files", "--compress=$compress", "--output", image.resolve("runtime").absolutePath,
+        ).redirectErrorStream(true).start()
+        val said = process.inputStream.bufferedReader().readText()
+        check(process.waitFor() == 0) { "jlink could not make the Windows runtime:\n$said" }
+        check(image.resolve("runtime/bin/java.exe").isFile) { "jlink made a runtime without bin/java.exe: not a Windows runtime" }
+        // As packageIde has it: no Windows 7 and 8 runtime files, no Java command but java.
+        files.delete(files.tree(output.get().dir("runtime"), ditto.gradle.Packaging.WINDOWS_UCRT))
+        files.fs.delete { delete(files.objects.fileTree().from(image.resolve("runtime/bin")).matching { include("*.exe"); exclude("java.exe") }) }
+        // The launcher's options file, as jpackage writes it: the jars (the main one first), the main class and the Java options.
+        val jars = app.listFiles { file -> file.name.endsWith(".jar") }!!.map { it.name }.sorted()
+        val classpath = listOf(mainJar) + jars.filter { it != mainJar }
+        val options = javaOptions + listOf(
+            "-Djpackage.app-version=1.0",
+            "-Dsun.awt.noerasebackground=true",
+            "-Dsun.java2d.d3d=false",
+            "-Dditto.ide.rustAnalyzer=\$APPDIR/$analyzer",
+            "-Dditto.ide.slangd=\$APPDIR/$shippedSlangd",
+        ) + ditto.gradle.Packaging.NATIVE_OPTIONS
+        app.resolve("ditto-ide.cfg").writeText(
+            "[Application]\n" + classpath.joinToString("") { "app.classpath=\$APPDIR\\$it\n" } + "app.mainclass=ditto.ide.app.DittoCodeKt\n\n" +
+                "[JavaOptions]\n" + options.joinToString("") { "java-options=$it\n" },
+        )
+    }
 }
 
 val nativeImage by tasks.registering(Sync::class) {
@@ -391,9 +627,11 @@ val nativeImage by tasks.registering(Sync::class) {
     // Kotlin's analysis, the Gradle model and the tools on the JVM run in a JVM the program starts inside itself (the
     // module bridge): the JVM program's app directory and Java runtime as jpackage laid them out, whose launcher's .cfg
     // names the jars and the Java options (ditto.ide.jvmPart, the host's JvmBeside); the single-file packaging adds the app's own options there.
-    val image = packageIde.map { layout.buildDirectory.dir("image/${ditto.gradle.Packaging.image("ditto-ide")}").get() }
+    // Made across systems (a Windows package on Linux, -Dditto.package.os=Windows), its image is windowsImage's, not jpackage's.
+    val across = ditto.gradle.Packaging.TARGET_OS != System.getProperty("os.name")
+    val image = if (across) windowsImage.map { layout.buildDirectory.dir("image-windows").get() } else packageIde.map { layout.buildDirectory.dir("image/${ditto.gradle.Packaging.image("ditto-ide")}").get() }
     val appDirectory = ditto.gradle.Packaging.APP_DIRECTORY
-    val os = System.getProperty("os.name")
+    val os = ditto.gradle.Packaging.TARGET_OS
     val windows = os.startsWith("Windows")
     val mac = os.startsWith("Mac")
     // On macOS the program is the JVM program's bundle (its Info.plist, icon and identifier) with the native executable
@@ -403,6 +641,14 @@ val nativeImage by tasks.registering(Sync::class) {
     from(image.map { it.dir(appDirectory) }) { into("$bundle$appDirectory") }
     from(image.map { it.dir(runtimeDirectory) }) { into("$bundle$runtimeDirectory") }
     val archives = objects.newInstance<NativeArchives>().archives
+    // toolkit-web beside the program, and on Windows what it finds the system's engine with.
+    val web = "toolkit/web/native/${if (windows) "windows-x86_64" else if (mac) "macos-aarch64" else "linux-x86_64"}"
+    from(nativeWeb.elements.map { jars -> jars.map { archives.zipTree(it.asFile) } }) {
+        include("$web/*")
+        eachFile { path = (if (mac) "${bundle}Contents/MacOS/" else "") + name }
+        includeEmptyDirs = false
+        filePermissions { unix("rwxr-xr-x") }
+    }
     if (windows) {
         // The program as a library (ditto-ide.dll), which the launcher runs in its own process, with the files
         // it reads from beside itself: the IDE's own (ditto/ide) and Toolkit Symbols.
@@ -417,9 +663,14 @@ val nativeImage by tasks.registering(Sync::class) {
         }
         // The editor's files, its own and each language module's, as the program's link puts them beside it.
         from(rootProject.subprojects.map { it.file("src/jvmMain/resources/ditto/ide") }.filter { it.isDirectory }) { into("ditto/ide") }
+        // The ditto design's fonts (ditto-fonts/), beside the program.
+        from(files(project(":ditto-ide").layout.buildDirectory.dir("part-fonts")) { builtBy(":ditto-ide:partFonts") })
         // Its mark, which the window wears (the host's iconBeside), the borderless title-bar mark, and the document icon beside it.
         from(dittoCodeIcons) { include("dittocode.png", "dittocode-mark.png", "dittocode-doc.ico") }
-        from(nativeSymbolsFont.elements.map { jars -> jars.map { archives.zipTree(it.asFile) } }) { include("fonts/toolkit-symbols.ttf") }
+        from(nativeSymbolsFont.elements.map { jars -> jars.map { archives.zipTree(it.asFile) } }) {
+            include("fonts/toolkit-symbols.ttf", "toolkit/ui/spell/**")
+            exclude("toolkit/ui/spell/**/*.class")
+        }
     } else {
         // The executable, with its files beside it (ditto-ide-program's link): the launcher's name is its app's
         // name, the program's own. In a bundle beside it is Contents/MacOS.
@@ -450,6 +701,18 @@ val nativeImage by tasks.registering(Sync::class) {
             }
         }
     }
+    // Made across systems, the class cache comes from Windows, made there from this image's own jars and runtime, as another's
+    // is refused: -Pditto.classCache=<ditto-ide.aot>.
+    val classCache = if (across) providers.gradleProperty("ditto.classCache").orNull?.let { rootProject.file(it) } else null
+    if (classCache != null) from(classCache) { into(appDirectory); rename { "ditto-ide.aot" } }
+    // Kotlin's analysis compiled natively (ditto-ide-kotlin-native), which then answers in Java's place, where a build is
+    // given it: -Pditto.ide.library=<file>. Without, Java answers.
+    providers.gradleProperty("ditto.ide.library").orNull?.let(rootProject::file)?.let { analysis ->
+        inputs.file(analysis).withPropertyName("analysisLibrary")
+        val named = if (windows) "ditto-analysis.dll" else if (mac) "libditto-analysis.dylib" else "libditto-analysis.so"
+        check(analysis.name == named) { "$analysis is not this system's $named" }
+        from(analysis) { into("$bundle$appDirectory") }
+    }
     into(layout.buildDirectory.dir("native-image"))
     // The JVM's class cache (ditto-ide.aot, ClassArchive) is refused where a jar's modified time differs from the one it
     // was made with, and a copy is written with the time it was copied at: the image's times are kept, to the nanosecond.
@@ -460,6 +723,19 @@ val nativeImage by tasks.registering(Sync::class) {
                 val copy = destinationDir.resolve(bundle + source.relativeTo(from).path).toPath()
                 Files.setLastModifiedTime(copy, Files.getLastModifiedTime(source.toPath()))
             }
+        }
+        if (classCache != null) {
+            check(classCache.length() > 0) { "no class cache: $classCache" }
+            destinationDir.resolve("$appDirectory/ditto-ide.cfg").appendText("java-options=-XX:AOTCache=\$APPDIR/ditto-ide.aot\n")
+        }
+        // Without its word lists the program marks every technical word as misspelled, and says nothing of it.
+        val beside = if (mac) "${bundle}Contents/MacOS/" else ""
+        for (list in listOf("technical-words.txt", "vendor/cspell-words.txt.gz", "vendor/typos.txt.gz")) {
+            check(destinationDir.resolve("${beside}toolkit/ui/spell/$list").isFile) { "the native program has no word list $list" }
+        }
+        // Without them its window wears no icon and it shows no logo.
+        for (icon in listOf("dittocode.png", "dittocode-mark.png")) {
+            check(destinationDir.resolve("$beside$icon").isFile) { "the native program has no picture $icon" }
         }
         // A bundle changed after jpackage signed it is signed again, ad hoc, or macOS will not start it.
         if (mac) {
@@ -482,15 +758,139 @@ val singleIdeNative = if (System.getProperty("os.name").startsWith("Mac")) {
         group = "distribution"
         from(nativeImage)
         into(layout.buildDirectory.dir("package-native"))
+        // The class cache is refused over a jar's modified time here too (nativeImage).
+        val image = nativeImage.map { it.destinationDir }
+        doLast {
+            val from = image.get()
+            from.walkTopDown().filter { it.isFile }.forEach { source ->
+                Files.setLastModifiedTime(destinationDir.resolve(source.relativeTo(from).path).toPath(), Files.getLastModifiedTime(source.toPath()))
+            }
+        }
     }
 } else {
     singleFileTask(
         "singleIdeNative",
         nativeImage.map { layout.buildDirectory.dir("native-image").get() },
-        if (System.getProperty("os.name").startsWith("Windows")) "ditto-ide.dll" else "ditto-ide",
+        if (ditto.gradle.Packaging.TARGET_OS.startsWith("Windows")) "ditto-ide.dll" else "ditto-ide",
         layout.buildDirectory.dir("package-native").map { it.file(ditto.gradle.Packaging.program("ditto-ide")) },
         "dittocode",
         ideSplash.map { layout.buildDirectory.dir("splash").get() },
         icon = dittoCodeIcons.map { layout.buildDirectory.file("icons/dittocode.ico").get() },
     )
+}
+
+/** The plugin the smoke test installs (src/smokePlugin): an editor of its own, compiled as a plugin is, against the program and never part of it. */
+val smokePlugin: SourceSet by sourceSets.creating {
+    compileClasspath += sourceSets.main.get().compileClasspath
+}
+
+val smokePluginJar by tasks.registering(Jar::class) {
+    description = "Packs the plugin the shipped program's smoke test installs."
+    from(smokePlugin.output)
+    from(resources.text.fromString("ditto.ide.smoke.SmokePlugin\n")) {
+        into("META-INF/services")
+        rename { "com.isycat.editormodule.extension.EditorExtension" }
+    }
+    archiveBaseName = "smoke-plugin"
+    destinationDirectory = layout.buildDirectory.dir("smoke-plugin")
+}
+
+/** Runs the program the smoke test starts, kept with the task for the configuration cache. */
+interface SmokeExec {
+    @get:javax.inject.Inject val operations: ExecOperations
+}
+
+/**
+ * The shipped program's smoke test: build/package-native's one file, as the person starts it, opens a Kotlin and a
+ * Markdown file of a scratch project, with a home of its own, off the screen, and a file only a plugin installed in that
+ * home opens ([smokePlugin]). It must draw, find its icon and logo, open each file and end by itself, leave no crash
+ * report, its analysis must read the Kotlin (the marks it keeps in the project), and the plugin's editor must draw.
+ */
+val smokeIdeNative by tasks.registering {
+    description = "Runs the program that ships: it opens a Kotlin file, a Markdown file and a plugin's, off the screen."
+    group = "verification"
+    dependsOn(singleIdeNative, smokePluginJar)
+    val os = System.getProperty("os.name")
+    onlyIf("a package for another system does not run here") { ditto.gradle.Packaging.TARGET_OS == os }
+    val windows = os.startsWith("Windows")
+    val mac = os.startsWith("Mac")
+    val program = layout.buildDirectory.file("package-native/" + if (mac) "ditto-ide.app/Contents/MacOS/ditto-ide" else ditto.gradle.Packaging.program("ditto-ide"))
+    val picture = layout.buildDirectory.file("ide-smoke/smoke-native.png")
+    val scratch = temporaryDir
+    val display = ditto.gradle.HeadlessDisplay.own(this)
+    usesService(display)
+    val tool = files(configurations.named("packagingTool"))
+    val plugin = files(smokePluginJar)
+    val execs = objects.newInstance<SmokeExec>().operations
+    outputs.file(picture)
+    doLast {
+        val desktop = ditto.gradle.ClassArchive.desktopProgram(tool.files, scratch.resolve("desktop"))
+        for ((name, text) in listOf("Main.kt" to "fun twice(x: Int) = x * 2\n\nfun main() = println(twice(21))\n", "Notes.md" to "# Notes\n\nSome **bold** text.\n", "Plugin.smoke" to "")) {
+            val root = scratch.resolve(name.substringBefore('.')).apply { deleteRecursively(); mkdirs() }
+            val home = root.resolve("home").apply { mkdirs() }
+            val file = root.resolve("project/src/$name").apply { parentFile.mkdirs(); writeText(text) }
+            // A project of its own, not this repository's build, which its marks are kept beside. Its JVM asks Gradle for
+            // nothing (GradleBuilds.reads), which would leave a Gradle process and its downloads behind.
+            root.resolve("project/settings.gradle.kts").writeText("rootProject.name = \"smoke\"\n")
+            if (name.endsWith(".smoke")) {
+                val directory = home.resolve(".dittocode/plugins/smoke").apply { mkdirs() }
+                plugin.singleFile.copyTo(directory.resolve("smoke.jar"))
+                directory.resolve("package.json").writeText("""{"name":"smoke","dittocode":{"editorExtensions":["smoke"],"editorJars":["smoke.jar"]}}""")
+            }
+            val said = ByteArrayOutputStream()
+            val started = System.nanoTime()
+            val ended = execs.exec {
+                commandLine(listOfNotNull(desktop?.absolutePath, program.get().asFile.absolutePath, "--timed", "--quit-after", if (name.endsWith(".md")) "10" else "45", file.absolutePath))
+                environment("HOME", home.absolutePath)
+                environment("USERPROFILE", home.absolutePath)
+                environment("JAVA_TOOL_OPTIONS", "-Dditto.ide.gradle.read=false")
+                display.get().display()?.let { environment("DISPLAY", it) }
+                standardOutput = said
+                errorOutput = said
+                isIgnoreExitValue = true
+            }
+            val log = said.toString().trim()
+            println("$name: ended with ${ended.exitValue} after ${(System.nanoTime() - started) / 1_000_000_000} s\n$log")
+            val kept = home.walkTopDown().filter { it.isFile }.toList()
+            check(ended.exitValue == 0) { "the program ended with ${ended.exitValue}" }
+            check("AOT cache" !in log) { "its JVM refused the class cache it ships with" }
+            check("first frame composed" in log) { "the program drew no frame" }
+            check("its icon and its mark are beside it" in log) { "the program found no picture for its window or its title bar" }
+            check(kept.any { it.name.startsWith("recent-files") && name in it.readText() }) { "$name did not open; it kept ${kept.map { it.relativeTo(home) }}" }
+            val crashes = root.walkTopDown().filter { it.isFile && (it.extension == "dmp" || it.name.startsWith("hs_err") || "crash" in it.parentFile.name) }.toList()
+            check(crashes.isEmpty()) { "it left crash reports: $crashes" }
+            if (name.endsWith(".kt")) check(root.resolve("project").walkTopDown().any { it.isFile && "kotlin-marks" in it.path }) { "its JVM part did not analyse $name; the project holds ${root.resolve("project").walkTopDown().filter { it.isFile }.toList()}" }
+            if (name.endsWith(".smoke")) check(File("$file.drawn").isFile) { "the plugin's editor did not draw $name" }
+        }
+        // Also capture the native program's rendered smoke picture and verify Rust folds via the linked native library.
+        val picRoot = scratch.resolve("picture-project").apply { deleteRecursively(); mkdirs() }
+        val picHome = scratch.resolve("picture-home").apply { deleteRecursively(); mkdirs() }
+        picRoot.resolve("src/Main.kt").apply {
+            parentFile.mkdirs()
+            writeText("class Greeter(private val target: String) {\n    fun greet(): String {\n        return \"Hello, \$target\"\n    }\n}\n\nfun main() {\n    println(Greeter(\"world\").greet())\n}\n")
+        }
+        picRoot.resolve("src/main.rs").apply {
+            parentFile.mkdirs()
+            writeText("fn add_one(x: i32) -> i32 {\n    x + 1\n}\n\nfn main() {\n    println!(\"{}\", add_one(41));\n}\n")
+        }
+        val outPicture = picture.get().asFile.apply { parentFile.mkdirs(); delete() }
+        val picSaid = ByteArrayOutputStream()
+        val picStarted = System.nanoTime()
+        val picEnded = execs.exec {
+            commandLine(program.get().asFile.absolutePath, "--smoke", picRoot.absolutePath, outPicture.absolutePath)
+            environment("HOME", picHome.absolutePath)
+            environment("USERPROFILE", picHome.absolutePath)
+            display.get().display()?.let { environment("DISPLAY", it) }
+            standardOutput = picSaid
+            errorOutput = picSaid
+            isIgnoreExitValue = true
+        }
+        val picLog = picSaid.toString().trim()
+        println("smokeIdeNative picture run: ended with ${picEnded.exitValue} after ${(System.nanoTime() - picStarted) / 1_000_000_000} s\n$picLog")
+        check(picEnded.exitValue == 0) { "native smoke picture ended with ${picEnded.exitValue}:\n$picLog" }
+        check(outPicture.isFile && outPicture.length() > 0) { "smokeIdeNative wrote no picture at $outPicture" }
+        val decoded = checkNotNull(javax.imageio.ImageIO.read(outPicture)) { "smokeIdeNative picture is not a valid PNG: $outPicture" }
+        check(decoded.width > 0 && decoded.height > 0) { "smokeIdeNative picture has zero size: ${decoded.width}x${decoded.height}" }
+        println("smokeIdeNative picture: ${outPicture.absolutePath} (${decoded.width}x${decoded.height}, ${outPicture.length()} bytes)")
+    }
 }

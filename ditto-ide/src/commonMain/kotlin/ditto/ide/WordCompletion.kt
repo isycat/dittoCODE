@@ -11,21 +11,20 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.unit.IntOffset
 import ditto.ide.code.CodeEditor
 import ditto.ide.code.CodeLayoutInfo
 import ditto.ide.code.EditKind
 import ditto.ide.code.Place
 import ditto.ide.code.Selection
-import toolkit.ui.EditorPopup
 
 /**
  * Completion of the word at the caret, working as Kotlin's and Rust's do, for a language whose names its own reading
  * finds: Slang's (its module's), YAML's aliases ([ditto.ide.yaml.YamlAnchors]). [offers] gives, for the text and
  * the caret's offset, where the word starts and what completes it; [opens] the characters that, typed, open it; [part]
- * those a word holds. ↑↓ choose, Enter or Tab completes, Esc closes, Ctrl+Space opens.
+ * those a word holds. ↑↓ choose, Enter or Tab completes, Esc closes, Ctrl+Shift+Space opens.
  */
 class WordCompletion(
     private val editor: CodeEditor,
@@ -33,8 +32,8 @@ class WordCompletion(
     private val part: (Char) -> Boolean,
     private val offers: (String, Int) -> Pair<Int, List<CompletionItem>>?,
 ) {
-    /** Completion open at the caret: the offers, the one chosen, where the word starts, and the text and caret it is for. */
-    class Open(val offers: List<CompletionItem>, val starts: Place, val revision: Long, val caret: Place, val chosen: Int = 0)
+    /** Completion open at the caret: the offers, the one chosen (by the person, where they [moved] to it), where the word starts, and the text and caret it is for. */
+    class Open(val offers: List<CompletionItem>, val starts: Place, val revision: Long, val caret: Place, val chosen: Int = 0, val moved: Boolean = false)
 
     var open by mutableStateOf<Open?>(null)
         private set
@@ -50,8 +49,9 @@ class WordCompletion(
         val typed = text.substring(start, offset)
         val matching = found.filter { it.text != typed && ditto.ide.code.completionMatches(it.text, typed) }
         if (matching.isEmpty()) return close()
-        val chosen = open?.let { old -> matching.indexOfFirst { it.text == old.offers.getOrNull(old.chosen)?.text } }?.takeIf { it >= 0 } ?: 0
-        open = Open(matching, editor.buffer.placeOf(start), editor.revision, caret, chosen)
+        // The offer a person moved to stays chosen where it is still offered; else the best is.
+        val moved = open?.takeIf { it.moved }?.let { old -> matching.indexOfFirst { it.text == old.offers.getOrNull(old.chosen)?.text } }?.takeIf { it >= 0 }
+        open = Open(matching, editor.buffer.placeOf(start), editor.revision, caret, moved ?: 0, moved != null)
     }
 
     fun close() {
@@ -90,21 +90,21 @@ class WordCompletion(
         }
     }
 
-    /** The keys completion takes: choosing, completing and closing while open; Ctrl+Space to open. */
+    /** The keys completion takes: choosing, completing and closing while open; Ctrl+Shift+Space to open. */
     fun key(event: KeyEvent): Boolean {
         if (event.type != KeyEventType.KeyDown) return false
         val control = (event.isCtrlPressed && !event.isAltPressed) || event.isMetaPressed
         val now = open
         if (now != null) {
-            val step = when (event.key) {
-                Key.DirectionDown -> 1
-                Key.DirectionUp -> -1
-                Key.PageDown -> COMPLETION_ROWS
-                Key.PageUp -> -COMPLETION_ROWS
-                else -> 0
+            val nextChosen = when (event.key) {
+                Key.DirectionDown -> (now.chosen + 1) % now.offers.size
+                Key.DirectionUp -> (now.chosen - 1 + now.offers.size) % now.offers.size
+                Key.PageDown -> (now.chosen + COMPLETION_ROWS).coerceIn(0, now.offers.lastIndex)
+                Key.PageUp -> (now.chosen - COMPLETION_ROWS).coerceIn(0, now.offers.lastIndex)
+                else -> -1
             }
-            if (step != 0) {
-                open = Open(now.offers, now.starts, now.revision, now.caret, (now.chosen + step).coerceIn(0, now.offers.lastIndex))
+            if (nextChosen >= 0) {
+                open = Open(now.offers, now.starts, now.revision, now.caret, nextChosen, moved = true)
                 return true
             }
             when (event.key) {
@@ -114,7 +114,7 @@ class WordCompletion(
                 Key.DirectionLeft, Key.DirectionRight, Key.MoveHome, Key.MoveEnd -> close()
             }
         }
-        if (control && event.key == Key.Spacebar && CodeEditor.COMPLETE !in editor.keymapCommands) {
+        if (control && event.isShiftPressed && event.key == Key.Spacebar && CodeEditor.COMPLETE !in editor.keymapCommands) {
             offer()
             return true
         }
@@ -125,9 +125,8 @@ class WordCompletion(
     @Composable
     fun Popup(layout: CodeLayoutInfo) {
         val now = open ?: return
-        val under = layout.caretRect(now.starts)
-        EditorPopup(offset = IntOffset(under.left.toInt(), (under.bottom + 2).toInt())) {
-            CompletionList(now.offers, now.chosen) { accept(now.offers[it]) }
+        PopupAt(layout, now.starts) {
+            CompletionList(now.offers, now.chosen, editor.typedFrom(now.starts)) { accept(now.offers[it]) }
         }
     }
 }

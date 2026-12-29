@@ -7,7 +7,7 @@ on the [editor-module host](https://github.com/isycat/ditto-editor-module-host) 
 | Module             | Artifact                         | What it is                                                                  |
 |--------------------|----------------------------------|-----------------------------------------------------------------------------|
 | `ditto-ide`        | `com.isycat:ditto-ide`           | The code editors: text, colouring, Kotlin analysis, Markdown, Gradle model. |
-| `ditto-ide-native` | `com.isycat:ditto-ide-native`    | The native IDE library (Rust's parser and folding) for every desktop.       |
+| `ditto-ide-native` | `com.isycat:ditto-ide-native`    | The native IDE library (Rust's folding, TOML's formatter), JVM and native.  |
 | `ditto-ide-module` | `com.isycat:ditto-ide-module`    | The IDE as an editor module: code tabs, the Files panel, Find in Files.     |
 | `ditto-ide-app`    | (never published)                | dittoCODE, the one IDE program (`ditto-ide`): brand, start page, packaging. |
 
@@ -33,7 +33,7 @@ Both need the same setup first.
 
 ### What you need
 
-- JDK 21, and Kotlin 2.3.20 with its Compose compiler plugin (`org.jetbrains.kotlin.plugin.compose`).
+- JDK 21, and Kotlin 2.4.21 with its Compose compiler plugin (`org.jetbrains.kotlin.plugin.compose`).
 - A desktop JVM program. Compose Multiplatform 1.12.2 comes in with the module.
 - On Linux, the system's EGL, which the interface draws with: `sudo apt install libegl1 libegl-mesa0` on Debian and
   Ubuntu. Without it, the program stops with a message that names the missing `libEGL.so.1`.
@@ -75,8 +75,8 @@ Without `repo.gradle.org`, Gradle cannot resolve `org.gradle:gradle-tooling-api`
 ```kotlin
 // build.gradle.kts
 plugins {
-    kotlin("jvm") version "2.3.20"
-    kotlin("plugin.compose") version "2.3.20"
+    kotlin("jvm") version "2.4.21"
+    kotlin("plugin.compose") version "2.4.21"
     application
 }
 
@@ -127,6 +127,28 @@ The program accepts `[--off-screen] [--quit-after <seconds>] [--timed] [file or 
 person's keys, window and recent files, and recovers unsaved work after a crash. It ends the process when its last
 window closes. The parameters in `EditorProgram` (menu entries, Preferences pages, colours, an icon) and in `runEditor`
 add to that.
+
+#### The caret's place, encoding, line ends and language in your own status line
+
+By default they float in a pill at the bottom right of each document. A program with a status line can say them there
+instead, each with its menu. `body` turns the pill off in the main window, and `statusBar` draws the line under it:
+
+```kotlin
+EditorProgram(
+    id = "myeditor",
+    name = "My Editor",
+    body = { content -> CompositionLocalProvider(LocalStatusPill provides false) { content() } },
+    statusBar = { documents ->
+        Row(Modifier.fillMaxWidth().height(24.dp).padding(horizontal = 7.dp), Arrangement.End, Alignment.CenterVertically) {
+            // Your own facts at the left. Nothing shows here while no code is in front.
+            (documents.front as? IdeTab)?.let { tab -> DocumentStatus(tab.document) { documents.keysToFront = true } }
+        }
+    },
+) { Label("Open a file or a directory") }
+```
+
+`LocalStatusPill` and `DocumentStatus` are in `ditto.ide`, `IdeTab` in `ditto.ide.module`. The status line is the main
+window's alone, so a tab dragged out to a window of its own keeps the pill there.
 
 ### 2. In a window of your own (harder)
 

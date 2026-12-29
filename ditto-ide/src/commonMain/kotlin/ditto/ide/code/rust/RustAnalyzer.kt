@@ -1,5 +1,7 @@
 package ditto.ide.code.rust
 
+import ditto.ide.tell
+import com.isycat.compose.ditto.Tone
 import ditto.ide.code.LanguageServer
 import ditto.ide.lsp.LanguageServerClient
 import ditto.ide.lsp.Lens
@@ -12,8 +14,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -202,7 +202,9 @@ object RustAnalyzer {
         return workspaces[manifest] ?: run {
             val ran = Programs.run(listOf(Programs.tool("cargo"), "locate-project", "--workspace", "--message-format", "plain"), directory, NO_INSTALL, timeoutMillis = 20_000)
             val out = ran?.out?.trim().orEmpty()
-            if (ran == null || ran.exit != 0 || out.isEmpty()) directory else FilePath.of(out).parent ?: directory
+            if (ran == null || ran.exit != 0 || out.isEmpty()) directory
+            // Cargo says it with every link followed: as the file's own path has it, where that comes through one.
+            else FilePath.of(out).parent?.let { found -> generateSequence(directory) { it.parent }.firstOrNull { Disk.realPath(it) == found } ?: found } ?: directory
         }.also { workspaces[manifest] = it }
     }
 
@@ -245,7 +247,7 @@ object RustAnalyzer {
         override suspend fun follow(server: LanguageServerClient, documents: ditto.ide.CodeDocuments) {
             val rust = server as? Server ?: return
             rust.cause.collect { found ->
-                if (found != null && rust.tell(found)) documents.log.warning("Cargo cannot build ${rust.root.name}: $found")
+                if (found != null && rust.tell(found)) documents.tell("Cargo cannot build ${rust.root.name}: $found", Tone.Failed)
             }
         }
     }
@@ -403,6 +405,7 @@ object RustAnalyzer {
         /** The recursive expansion of the macro call round [place] (`rust-analyzer/expandMacro`): its name and code; null where it is in none. */
         suspend fun expandMacro(file: FilePath, place: Place): Pair<String, String>? {
             if (!started()) return null
+            completed()
             val answer = server!!.request("rust-analyzer/expandMacro", at(file, place)) as? JsonObject ?: return null
             // Its name as rust-analyzer gives it, `square!`, without the `!`.
             val name = answer["name"]?.jsonPrimitive?.contentOrNull?.removeSuffix("!") ?: return null
@@ -416,21 +419,21 @@ object RustAnalyzer {
         suspend fun lenses(file: FilePath): List<Lens>? {
             if (!started()) return null
             val server = server!!
+            completed()
             val answer = server.request("textDocument/codeLens", buildJsonObject { put("textDocument", document(file)) }) as? JsonArray ?: return null
-            return kotlinx.coroutines.coroutineScope {
-                answer.map { item ->
-                    async {
-                        val lens = item as? JsonObject ?: return@async null
-                        val resolved = if (lens["command"] is JsonObject) lens else server.request("codeLens/resolve", lens, timeoutMillis = 20_000) as? JsonObject ?: return@async null
-                        val command = resolved["command"] as? JsonObject ?: return@async null
-                        if (command["command"]?.jsonPrimitive?.contentOrNull != "rust-analyzer.showReferences") return@async null
-                        // Its arguments: the file, the declaration's name, and the places of its uses.
-                        val arguments = command["arguments"] as? JsonArray ?: return@async null
-                        val uses = (arguments.getOrNull(2) as? JsonArray)?.size ?: return@async null
-                        val name = (arguments.getOrNull(1) as? JsonObject)?.let(LanguageServer::place) ?: return@async null
-                        Lens(LanguageServer.place(resolved["range"]!!.jsonObject["start"]!!), name, uses)
-                    }
-                }.awaitAll().filterNotNull()
+            // One after another: each is a search of the workspace, and all at once they take every thread rust-analyzer has,
+            // so a completion asked meanwhile waits for them, and an edit until they have stopped.
+            return answer.mapNotNull { item ->
+                val lens = item as? JsonObject ?: return@mapNotNull null
+                completed()
+                val resolved = if (lens["command"] is JsonObject) lens else server.request("codeLens/resolve", lens, timeoutMillis = 20_000) as? JsonObject ?: return@mapNotNull null
+                val command = resolved["command"] as? JsonObject ?: return@mapNotNull null
+                if (command["command"]?.jsonPrimitive?.contentOrNull != "rust-analyzer.showReferences") return@mapNotNull null
+                // Its arguments: the file, the declaration's name, and the places of its uses.
+                val arguments = command["arguments"] as? JsonArray ?: return@mapNotNull null
+                val uses = (arguments.getOrNull(2) as? JsonArray)?.size ?: return@mapNotNull null
+                val name = (arguments.getOrNull(1) as? JsonObject)?.let(LanguageServer::place) ?: return@mapNotNull null
+                Lens(LanguageServer.place(resolved["range"]!!.jsonObject["start"]!!), name, uses)
             }
         }
     }

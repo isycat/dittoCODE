@@ -3,6 +3,7 @@ package ditto.ide
 import ditto.ide.code.CodeEditor
 import toolkit.appshell.keys.KeyChord
 import toolkit.appshell.keys.KeyCodes
+import toolkit.appshell.keys.KeyHold
 import toolkit.text.SourceText
 
 /**
@@ -18,10 +19,21 @@ class DocumentCommand internal constructor(
     val writes: Boolean,
     /** Its keys on macOS where they are not [chords] with Cmd for Ctrl: completion's Control+Space, as Cmd+Space is Spotlight's. */
     val macChords: List<toolkit.appshell.keys.KeyChord>? = null,
+    /** What it does as a modifier key it is bound to alone goes down and is let go of; null where it runs as that is let go of. */
+    private val hold: ((CodeCommands) -> KeyHold?)? = null,
     private val action: (CodeCommands) -> ((CodeDocument) -> Unit)?,
 ) {
     /** Whether it can run on [document] now: its language has it, and it does not write to a read-only document. */
     fun canRun(document: CodeDocument): Boolean = action(document.commands) != null && !(writes && document.readOnly)
+
+    /** [hold] in [document], whose commands are asked for as the key goes down: they come and go with its view. */
+    fun holdIn(document: CodeDocument): KeyHold? = hold?.let { hold ->
+        var begun: KeyHold? = null
+        KeyHold(
+            pressed = { begun = hold(document.commands).also { it?.pressed?.invoke() } },
+            cancelled = { begun?.cancelled?.invoke(); begun = null },
+        ) { begun?.released?.invoke(); begun = null }
+    }
 
     /** Runs it on [document], at its caret, where it can. */
     fun run(document: CodeDocument) {
@@ -87,6 +99,10 @@ object DocumentCommands {
             listOf(KeyChord(KeyCodes.F, control = true, shift = true)), writes = false,
         ) { c -> c.findInFiles?.let { find -> { _: CodeDocument -> find() } } },
         DocumentCommand(
+            CodeEditor.INSPECT, "Inspect", "Shows the type, declaration and documentation of the code at the caret: tapped, until Esc; held, while the key is down",
+            listOf(KeyChord.alone(KeyCodes.ALT)), writes = false, hold = { it.inspectHold },
+        ) { c -> c.inspect?.let { inspect -> { _: CodeDocument -> inspect() } } },
+        DocumentCommand(
             CodeEditor.GO_TO_SYMBOL, "Go to symbol", "Lists the project's declarations whose names match what is typed, and opens the chosen one",
             listOf(KeyChord(KeyCodes.N, control = true, alt = true, shift = true)), writes = false,
         ) { c -> c.goToSymbol?.let { go -> { _: CodeDocument -> go() } } },
@@ -96,8 +112,9 @@ object DocumentCommands {
         ) { c -> c.fileStructure?.let { show -> { _: CodeDocument -> show() } } },
         DocumentCommand(
             CodeEditor.COMPLETE, "Complete", "Lists what the word at the caret can be completed to",
-            listOf(KeyChord(KeyCodes.SPACE, control = true)), writes = true,
-            macChords = listOf(KeyChord(KeyCodes.SPACE, macControl = true)),
+            // Ctrl+Space is the window's: quick search.
+            listOf(KeyChord(KeyCodes.SPACE, control = true, shift = true)), writes = true,
+            macChords = listOf(KeyChord(KeyCodes.SPACE, shift = true, macControl = true)),
         ) { c -> c.complete?.let { complete -> { _: CodeDocument -> complete() } } },
         DocumentCommand(
             CodeEditor.SHOW_INTENTIONS, "Show intentions", "Lists the fixes and changes for the code at the caret",

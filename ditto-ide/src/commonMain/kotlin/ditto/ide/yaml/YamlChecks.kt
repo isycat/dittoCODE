@@ -4,10 +4,8 @@
 // Notices: ditto/ide/licenses/THIRD-PARTY.txt.
 package ditto.ide.yaml
 
-import ditto.ide.yaml.format.LineCounter
 import ditto.ide.yaml.format.YamlComposeOptions
 import ditto.ide.yaml.format.YamlComposer
-import ditto.ide.yaml.format.YamlParser
 import ditto.ide.yaml.format.YamlProblem
 import ditto.ide.yaml.format.isJsWhitespace
 
@@ -27,11 +25,18 @@ object YamlChecks {
     private const val DISABLE = "yaml-language-server-disable"
 
     /** [text]'s problems, in the order the server gives them: each document's errors, then its warnings. */
-    fun problems(text: String): List<Problem> {
-        val bom = text.startsWith('﻿')
-        val source = if (bom) text.substring(1) else text
+    fun problems(text: String): List<Problem> = problems(text as CharSequence)
+
+    /** Streams [text]'s problems directly over [CharSequence] (e.g. `LinesText`) without copying the whole text or retaining the CST/AST. */
+    fun problems(text: CharSequence): List<Problem> = problems(text, flushAt = 16)
+
+    internal fun problems(text: CharSequence, flushAt: Int): List<Problem> {
+        val bom = text.isNotEmpty() && text[0] == '\uFEFF'
+        val source: CharSequence = if (bom) TailSequence(text, 1) else text
         val found = try {
-            parse(source)
+            parse(source, flushAt)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
         } catch (_: RuntimeException) {
             // The server catches what its parser throws and gives nothing then.
             return emptyList()
@@ -39,34 +44,70 @@ object YamlChecks {
             if (!isStackOverflow(failure)) throw failure
             return emptyList()
         }
-        val lines = Lines(source)
+        if (found.isEmpty()) return emptyList()
         val shift = if (bom) 1 else 0
-        val signatures = HashSet<Triple<Int, Int, String>>()
+        val signatures = HashSet<Pair<Int, String>>()
         val problems = ArrayList<Problem>()
         for (problem in found) {
             val start = problem.start.coerceIn(0, source.length)
-            val line = lines.lineAt(start)
             // The server's first of a line's problems with one message and position is the only one it gives.
-            if (!signatures.add(Triple(line, start - lines.starts[line], problem.message))) continue
-            if (suppressed(lines, line, problem.message)) continue
-            val end = lines.contentEnd(line)
+            if (!signatures.add(start to problem.message)) continue
+            if (suppressed(source, start, problem.message)) continue
+            val end = lineContentEnd(source, start)
             problems += Problem(minOf(start, end) + shift, end + shift, problem.message)
         }
         return problems
     }
 
     /** What yaml finds in [source]: as the server reads it, a text with only white space as `{` and `}` around it, to select a schema. */
-    private fun parse(source: String): List<YamlProblem> {
-        val text = if (source.all(::isJsWhitespace)) "{$source}" else source
-        val tokens = YamlParser(LineCounter()).parse(text)
-        val options = YamlComposeOptions(strict = false, uniqueKeys = true, merge = false, includeTag = true, collect = true, buffer = true)
-        return YamlComposer(options).compose(tokens, text.length).flatMap { it.errors + it.warnings }
+    private fun parse(source: CharSequence, flushAt: Int): List<YamlProblem> {
+        val allBlank = run {
+            var i = 0
+            while (i < source.length) {
+                if (!isJsWhitespace(source[i])) return@run false
+                i++
+            }
+            true
+        }
+        val text: CharSequence = if (allBlank) "{$source}" else source
+        val options = YamlComposeOptions(strict = false, uniqueKeys = true, merge = false, includeTag = true, collect = true, buffer = true, checkOnly = true)
+        return YamlComposer(options).composeProblems(text, flushAt = flushAt)
     }
 
-    /** Whether a `# yaml-language-server-disable` comment on the line before [line] silences a problem saying [message]. */
-    private fun suppressed(lines: Lines, line: Int, message: String): Boolean {
-        if (line == 0) return false
-        val specifiers = disableSpecifiers(lines.content(line - 1)) ?: return false
+    /** Zero-copy view of [text] starting at [from]. */
+    private class TailSequence(private val text: CharSequence, private val from: Int) : CharSequence {
+        override val length: Int get() = text.length - from
+        override fun get(index: Int): Char = text[from + index]
+        override fun subSequence(startIndex: Int, endIndex: Int): CharSequence = text.subSequence(from + startIndex, from + endIndex)
+        override fun toString(): String = text.subSequence(from, text.length).toString()
+    }
+
+    /** Offset of the line start (just after `\r\n`, `\r`, or `\n`) containing [offset]. */
+    private fun lineStart(source: CharSequence, offset: Int): Int {
+        var i = offset
+        while (i > 0) {
+            val prev = source[i - 1]
+            if (prev == '\n' || prev == '\r') break
+            i--
+        }
+        return i
+    }
+
+    /** Offset of the end of the line containing [offset], before its `\r`/`\n` line break. */
+    private fun lineContentEnd(source: CharSequence, offset: Int): Int {
+        var i = offset
+        while (i < source.length && source[i] != '\n' && source[i] != '\r') i++
+        return i
+    }
+
+    /** Whether a `# yaml-language-server-disable` comment on the line before [offset] silences a problem saying [message]. */
+    private fun suppressed(source: CharSequence, offset: Int, message: String): Boolean {
+        val curStart = lineStart(source, offset)
+        if (curStart == 0) return false
+        var prevEnd = curStart - 1
+        if (prevEnd > 0 && source[prevEnd] == '\n' && source[prevEnd - 1] == '\r') prevEnd--
+        val prevStart = lineStart(source, prevEnd)
+        val specifiers = disableSpecifiers(source.subSequence(prevStart, prevEnd).toString()) ?: return false
         if (specifiers.isEmpty()) return true
         val lower = message.lowercase()
         return specifiers.any { it in lower }
@@ -82,41 +123,7 @@ object YamlChecks {
         i += DISABLE.length
         if (i < line.length && (line[i] in 'a'..'z' || line[i] in 'A'..'Z' || line[i] in '0'..'9' || line[i] == '_')) return null
         val rest = line.substring(i)
-        if (rest.any { it == '\n' || it == '\r' || it == ' ' || it == ' ' }) return null
+        if (rest.any { it == '\n' || it == '\r' || it == '\u2028' || it == '\u2029' }) return null
         return rest.trim(::isJsWhitespace).split(',').map { it.trim(::isJsWhitespace).lowercase() }.filter { it.isNotEmpty() }
-    }
-
-    /** The lines of a text as vscode-languageserver-textdocument cuts it: at `\r\n`, `\r` and `\n`. */
-    private class Lines(private val text: String) {
-        val starts: IntArray = run {
-            val found = arrayListOf(0)
-            var i = 0
-            while (i < text.length) {
-                val c = text[i]
-                if (c == '\r' && text.getOrNull(i + 1) == '\n') i++
-                if (c == '\r' || c == '\n') found.add(i + 1)
-                i++
-            }
-            found.toIntArray()
-        }
-
-        fun lineAt(offset: Int): Int {
-            var low = 0
-            var high = starts.size
-            while (low < high) {
-                val mid = (low + high) / 2
-                if (starts[mid] > offset) high = mid else low = mid + 1
-            }
-            return low - 1
-        }
-
-        /** Where [line]'s text ends, before its line break. */
-        fun contentEnd(line: Int): Int {
-            var end = if (line + 1 < starts.size) starts[line + 1] else text.length
-            while (end > starts[line] && (text[end - 1] == '\n' || text[end - 1] == '\r')) end--
-            return end
-        }
-
-        fun content(line: Int) = text.substring(starts[line], contentEnd(line))
     }
 }

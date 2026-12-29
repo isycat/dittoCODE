@@ -1,9 +1,13 @@
 package ditto.ide.code
 
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import kotlinx.atomicfu.locks.synchronized
 import kotlinx.atomicfu.locks.SynchronizedObject
 import ditto.ide.Bundled
+import ditto.ide.Inspection
 import toolkit.ui.wheelLines
+import toolkit.ui.wheelNotches
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -23,6 +27,9 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.luminance
@@ -42,6 +49,8 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.utf16CodePoint
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.PointerId
+import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.isAltPressed as pointerAlt
 import androidx.compose.ui.input.pointer.isCtrlPressed as pointerCtrl
 import androidx.compose.ui.input.pointer.isMetaPressed as pointerMeta
@@ -51,6 +60,7 @@ import androidx.compose.ui.input.pointer.isTertiaryPressed
 import androidx.compose.ui.input.pointer.isShiftPressed as pointerShift
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import toolkit.ui.middleButtonAutoScroll
 import toolkit.ui.windowPlace
 import androidx.compose.ui.platform.LocalDensity
@@ -65,12 +75,17 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import org.jetbrains.skia.Paint
 import org.jetbrains.skia.PaintMode
 import org.jetbrains.skia.PathEffect
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
@@ -104,8 +119,11 @@ internal object BulbIcons : SynchronizedObject() {
     }
 }
 
-/** A tick on the scrollbar at line [line], in the stripe colour the theme gives [key] (none where it gives none). */
-data class CodeStripe(val line: Int, val key: HighlightKey)
+/**
+ * A tick on the scrollbar at line [line], in the stripe colour the theme gives [key] (none where it gives none); a
+ * click on it puts the caret at [column] of the line.
+ */
+data class CodeStripe(val line: Int, val key: HighlightKey, val column: Int = 0)
 
 /**
  * What a compiler says of a range: an error or a warning, and its [message]. [underlined]: whether the view underlines
@@ -151,9 +169,8 @@ interface CodeLayoutInfo {
  * selections, carets, matched brackets and indent guides, and the [marks] a compiler made, each underlined and said at
  * its line's end. Only the lines in sight are laid out and drawn, each shaped once while it stands, so a huge file
  * scrolls and types as a small one does. Its keys are a code editor's ([CodeKeys]); [onKey] hears each key first, as
- * completion does while it is open, [onTyped] each text typed, and [onGoTo] a Ctrl+click. Where [documentation] is
- * given, the pointer resting on a name with no problem there shows what it says of the name, as IntelliJ's quick
- * documentation shows on hover. Where [linkable] is, Ctrl held over a name it says a Ctrl+click goes from shows it as a
+ * completion does while it is open, [onTyped] each text typed, and [onGoTo] a Ctrl+click. Where [inspect] is
+ * given, the pointer resting on a name with no problem there shows what it says of the name, as [inspecting] shows it by key. Where [linkable] is, Ctrl held over a name it says a Ctrl+click goes from shows it as a
  * link, with the hand pointer, as IntelliJ and VS Code do.
  */
 @Composable
@@ -162,6 +179,10 @@ fun CodeView(
     theme: CodeTheme,
     modifier: Modifier = Modifier,
     font: CodeFont? = null,
+    /** Empty room over the first line, which scrolls away with the text: what floats over the view's top leaves it clear. */
+    topRoom: Dp = 0.dp,
+    /** The size of what floats at the view's bottom right, its margins with it; null for nothing. The text scrolls on where the caret would be under it. */
+    corner: () -> Size? = { null },
     marks: Anchored<CodeMark> = Anchored.none(),
     /** Hints drawn in the code, each before the text at its place (a parameter's name before its argument). */
     hints: Anchored<CodeHint> = Anchored.none(),
@@ -183,7 +204,9 @@ fun CodeView(
     onKey: (KeyEvent) -> Boolean = { false },
     onTyped: (String) -> Unit = {},
     onGoTo: ((Place) -> Unit)? = null,
-    documentation: (suspend (Place) -> String?)? = null,
+    /** What is at a place or selected ([ditto.ide.DocumentAnalysis.inspect]); null where nothing says. */
+    inspect: (suspend (Selection, Boolean) -> Inspection?)? = null,
+    inspecting: ditto.ide.InspectState? = null,
     /** Whether a Ctrl+click on the name starting at a place goes somewhere ([onGoTo]); null where none is known. */
     linkable: (suspend (Place) -> Boolean)? = null,
     /**
@@ -191,7 +214,10 @@ fun CodeView(
      * whole. Ctrl held over one shows it as a link, as over a name [linkable] says goes somewhere; null for none.
      */
     linkAt: ((Place) -> Pair<Place, Place>?)? = null,
-    /** Told of a right click on the code, the place under it and the point in the window, for a menu to open there. */
+    /**
+     * Told of a right click on the code, the place under it and the point in the window, for a menu to open there: none
+     * opens by itself. The editor's own menu is [ditto.ide.EditorMenuState.request], drawn by [ditto.ide.EditorMenu].
+     */
     onContextMenu: ((Place, androidx.compose.ui.unit.IntOffset) -> Unit)? = null,
     overlay: @Composable (CodeLayoutInfo) -> Unit = {},
 ) {
@@ -206,6 +232,9 @@ fun CodeView(
     DisposableEffect(faces) { onDispose { layouts.clear(); faces.close() } }
     DisposableEffect(theme) { onDispose { layouts.clear() } }
     val state = remember(editor) { CodeViewState(editor) }
+    val imeBridge = remember(editor) { CodeImeBridge(editor, onTyped) }
+    imeBridge.onTyped = onTyped
+    state.imeBridge = imeBridge
     // Commands run from the keymap scroll and page this view that had the keyboard last.
     DisposableEffect(editor, state) {
         onDispose {
@@ -224,7 +253,8 @@ fun CodeView(
     state.onVision = onVision
     state.stripes = stripes
     state.bulb = bulb
-    state.documentation = documentation
+    state.inspect = inspect
+    state.inspecting = inspecting
     state.linkable = linkable.takeIf { onGoTo != null }
     state.linkAt = linkAt.takeIf { onGoTo != null }
     // The name Ctrl is held over shows as a link once the language says a click on it goes somewhere.
@@ -237,9 +267,26 @@ fun CodeView(
     state.onBulb = onBulb
     state.onContextMenu = onContextMenu
     state.density = density
+    state.topRoom = topRoom.value * density
+    state.corner = corner
 
     var focused by remember { mutableStateOf(false) }
+    var viewOriginInRoot by remember { mutableStateOf(Offset.Zero) }
     var blink by remember { mutableIntStateOf(0) }
+    // Typing hides touch handles and action menu so the editor stays unobstructed.
+    LaunchedEffect(editor) {
+        var first = true
+        snapshotFlow { editor.revision }.collect {
+            if (first) {
+                first = false
+            } else {
+                state.showTouchMenu = false
+                if (state.activeHandle == null && state.loupePoint == null) {
+                    state.showSelectionHandles = false
+                }
+            }
+        }
+    }
     // The caret blinks while the view has the keyboard, shown again at once by anything done. What is watched is read
     // inside the effect, so typing never composes the view anew: a key costs only the frame that draws it.
     LaunchedEffect(editor, focused) {
@@ -265,21 +312,55 @@ fun CodeView(
         }
     }
 
+    val windowFocused = androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
+    LaunchedEffect(windowFocused) {
+        if (!windowFocused) {
+            state.clearCtrl()
+            editor.clearModifiers()
+            imeBridge.clearComposition()
+            state.dismissTouchUi()
+        }
+    }
+
     BoxWithConstraints(modifier) {
         state.viewWidth = constraints.maxWidth.toFloat()
         state.viewHeight = constraints.maxHeight.toFloat()
         // Here, in the layout that makes the focus node, not outside it: an effect of the composition around runs
         // before this layout has made the node, and the request is lost.
         LaunchedEffect(takeKeys) { if (takeKeys > 0) focusRequester.requestFocus() }
+        // The on-screen keyboard takes the view's lower part as it opens: the caret tapped there stays in sight.
+        val height = state.viewHeight
+        LaunchedEffect(height) { state.heightChanged(height, keepCaret = focused) }
         Box(
             Modifier.fillMaxSize()
+                .onGloballyPositioned { coords -> viewOriginInRoot = coords.positionInRoot() }
                 .focusRequester(focusRequester)
                 .onFocusChanged {
-                    if (focused && !it.isFocused) onBlur()
+                    if (focused && !it.isFocused) { onBlur(); inspecting?.run { interrupted(); close() } }
                     focused = it.isFocused
                     if (it.isFocused) editor.keyboardIn = state
+                    else {
+                        state.clearCtrl()
+                        editor.clearModifiers()
+                        imeBridge.clearComposition()
+                        state.dismissTouchUi()
+                    }
                 }
                 .focusable()
+                .codeTextInput(
+                    bridge = imeBridge,
+                    focused = focused,
+                    readOnly = editor.readOnly,
+                    keyboardRequests = state.keyboardRequests,
+                    focusedRectInRoot = {
+                        if (state.viewWidth <= 0f || state.viewHeight <= 0f) null
+                        else state.caretRect(editor.primary.caret).translate(viewOriginInRoot)
+                    },
+                    fieldRectInRoot = {
+                        if (state.viewWidth <= 0f || state.viewHeight <= 0f) null
+                        else Rect(viewOriginInRoot, Size(state.viewWidth, state.viewHeight))
+                    },
+                )
                 .onKeyEvent { event -> state.ctrlKey(event); CodeKeys.handle(editor, event, state, onTyped, onGoTo, host = onKey) }
                 .pointerHoverIcon(state.pointerIcon)
                 .windowPlace(state.windowPlace)
@@ -300,6 +381,10 @@ fun CodeView(
                     state.link
                     state.readings
                     state.longLinesDone
+                    state.showSelectionHandles
+                    state.activeHandle
+                    state.loupePoint
+                    imeBridge.composingRange
                     state.draw(this, caretShown = focused && blink % 2 == 0, focused = focused)
                 },
         )
@@ -318,7 +403,7 @@ fun CodeView(
                 val found = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                     val job = coroutineContext[kotlinx.coroutines.Job]
                     try {
-                        LinesText(lines, length, job).let { text -> editor.folds.found(text, folding.regions(text)) }
+                        LinesText(lines, length, job).let { text -> editor.folds.found(text, folding.found(text)) }
                     } catch (cancelled: kotlinx.coroutines.CancellationException) {
                         throw cancelled
                     } catch (failure: Exception) {
@@ -332,7 +417,8 @@ fun CodeView(
         // What screen readers and tests read of the text, kept apart so only it follows each key.
         CodeSemantics(editor, focusRequester, onTyped)
         // What the problem the pointer rests on says, as IntelliJ shows it.
-        ProblemTipView(state)
+        ProblemTipView(state, onGoTo)
+        TouchActionBar(state)
         overlay(state)
     }
 }
@@ -344,14 +430,17 @@ fun CodeView(
  */
 internal data class ProblemTip(val text: String, val x: Float, val y: Float, val onStripe: Boolean, val lineTop: Float = y)
 
+/** What of [at] shows, with its [box]'s place; [inspection] is of a name or an expression, in place of a problem's words. */
+private class ShownTip(val box: ProblemTip, val inspection: Inspection? = null, val at: Place? = null)
+
 /** The name the pointer rests on, by where its [word] starts, and where its documentation shows, as [ProblemTip]'s. */
 internal class Resting(val word: Place, val x: Float, val y: Float, val lineTop: Float, val now: Boolean = false) {
     override fun equals(other: Any?) = other is Resting && other.word == word && other.now == now
     override fun hashCode() = word.hashCode() * 31 + now.hashCode()
 }
 
-/** How long the pointer rests on a problem in the code before what it says shows: IntelliJ's tooltip delay. */
-private const val TOOLTIP_DELAY_MILLIS = 500L
+/** How long the pointer rests on a problem in the code or a name before what is said of it shows: VS Code's hover delay. */
+private const val TOOLTIP_DELAY_MILLIS = 300L
 
 /**
  * What the problems the pointer is on say, drawn in the view as IntelliJ draws its editor's hints, in the window
@@ -359,7 +448,7 @@ private const val TOOLTIP_DELAY_MILLIS = 500L
  * opens to show them, so they show the frame they are due; scrolling or typing puts them away.
  */
 @Composable
-private fun ProblemTipView(state: CodeViewState) {
+private fun ProblemTipView(state: CodeViewState, onGoTo: ((Place) -> Unit)?) {
     val editor = state.editor
     LaunchedEffect(editor) {
         snapshotFlow { Triple(editor.scrollX, editor.scrollY, editor.revision) }.collect {
@@ -367,36 +456,62 @@ private fun ProblemTipView(state: CodeViewState) {
             editor.hint = null
         }
     }
+    state.inspecting?.let { inspecting -> LaunchedEffect(inspecting) { inspecting.follow() } }
     val tip = state.problemTip
     val resting = state.resting
     val hint = editor.hint
-    var shown by remember { mutableStateOf<ProblemTip?>(null) }
-    LaunchedEffect(tip, resting, hint) {
+    val inspected = state.inspecting?.shown
+    var shown by remember { mutableStateOf<ShownTip?>(null) }
+    LaunchedEffect(tip, resting, hint, inspected) {
         if (tip == null || !tip.onStripe) shown = null
-        if (hint != null) {
+        if (inspected != null) {
+            // Asked for by the person: drawn below, whatever the pointer rests on.
+            shown = null
+            state.quieten()
+        } else if (hint != null) {
             // An editor hint, under the primary caret at once, as IntelliJ's HintManager shows one.
             val at = state.caretRect(editor.primary.caret)
-            shown = ProblemTip(hint, at.left, at.bottom, onStripe = false, lineTop = at.top)
+            shown = ShownTip(ProblemTip(hint, at.left, at.bottom, onStripe = false, lineTop = at.top))
         } else if (tip != null) {
             if (!tip.onStripe) delay(TOOLTIP_DELAY_MILLIS)
-            shown = tip
+            shown = ShownTip(tip)
         } else if (resting != null) {
-            // A name's documentation, after the same rest; nothing where the language says nothing of it.
-            val documentation = state.documentation ?: return@LaunchedEffect
+            // What a name is, after the same rest; nothing where the language says nothing of it.
+            val inspect = state.inspect ?: return@LaunchedEffect
+            val word = Selection(resting.word)
             // Alt and a middle click asks for it at once, as IntelliJ's quick documentation by the mouse.
-            if (!resting.now) delay(TOOLTIP_DELAY_MILLIS)
-            val words = runCatching { documentation(resting.word) }.getOrNull() ?: return@LaunchedEffect
-            shown = ProblemTip(words, resting.x, resting.y, onStripe = false, lineTop = resting.lineTop)
+            // Else it is asked for halfway through the rest, as VS Code asks, so the answer is there as the rest ends.
+            val said = if (resting.now) runCatching { inspect(word, true) }.getOrNull() else coroutineScope {
+                delay(TOOLTIP_DELAY_MILLIS / 2)
+                val asked = async { runCatching { inspect(word, false) }.getOrNull() }
+                delay(TOOLTIP_DELAY_MILLIS - TOOLTIP_DELAY_MILLIS / 2)
+                asked.await()
+            }
+            if (said == null) return@LaunchedEffect
+            shown = ShownTip(ProblemTip("", resting.x, resting.y, onStripe = false, lineTop = resting.lineTop), said, resting.word)
         }
     }
-    val showing = shown
-    if (showing == null) {
+    // Under what it is of, and with it as the view scrolls; not while that is out of sight.
+    val tipShown = if (inspected == null) shown else {
+        val from = state.caretRect(inspected.at.start)
+        val to = state.caretRect(inspected.at.end)
+        ShownTip(ProblemTip("", from.left, to.bottom, onStripe = false, lineTop = from.top), inspected.inspection, inspected.at.start)
+            .takeIf { to.bottom > 0f && from.top < state.viewHeight }
+    }
+    if (tipShown == null) {
         state.tipShownAt = null
         return
     }
-    androidx.compose.ui.layout.Layout({ toolkit.ui.TipText(showing.text, wrap = true) }) { measurables, constraints ->
+    val showing = tipShown.box
+    androidx.compose.ui.layout.Layout({
+        val inspection = tipShown.inspection
+        if (inspection == null) toolkit.ui.TipText(showing.text, wrap = true)
+        else ditto.ide.InspectionContent(inspection, editor.language, onGoTo?.let { go -> { state.putTipAway(); state.inspecting?.close(); tipShown.at?.let(go) } })
+    }) { measurables, constraints ->
         val d = state.density
-        val box = measurables.single().measure(androidx.compose.ui.unit.Constraints(maxWidth = max(0, constraints.maxWidth - (6f * d).toInt())))
+        // What a name is stays off its line, scrolled where the larger side of that has no room for it all.
+        val room = if (tipShown.inspection == null) constraints.maxHeight else max(constraints.maxHeight - showing.y, showing.lineTop).toInt().coerceIn(0, constraints.maxHeight)
+        val box = measurables.single().measure(androidx.compose.ui.unit.Constraints(maxWidth = max(0, constraints.maxWidth - (6f * d).toInt()), maxHeight = room))
         val w = box.width.toFloat()
         val h = box.height.toFloat()
         val width = constraints.maxWidth.toFloat()
@@ -477,13 +592,42 @@ private const val SEMANTIC_LINES = 2000
 /** The most characters screen readers and tests are given at once, round the caret. */
 private const val SEMANTIC_CHARS = 200_000
 
-/** The IDE's own code font: the editor's monospaced one at 12 points, lines 16 high. */
-val DEFAULT_FONT = CodeFont(CodeFaces.FALLBACK.drop(2), 12f, 16f, lineHeightPixels = true)
+/** A finger lifted this long after it last moved had come to rest: nothing is flung. */
+private const val TOUCH_REST_MILLIS = 40L
+
+/** How a flung text slows: its speed falls to 1/e in a fifth of a second. */
+private const val FLING_FRICTION = 5f
+
+/** The IDE's own code font: the editor's monospaced one at 13 points, lines 22 high. */
+val DEFAULT_FONT = CodeFont(CodeFaces.FALLBACK.drop(2), 13f, 22f, lineHeightPixels = true)
 
 /** What a code view works out as it draws and as it is pointed at: where lines lie, what is in sight, the gutter. */
 internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
     /** Counts the slices of reading done since the last change, so each redraws what it coloured. */
     var readings by mutableIntStateOf(0)
+
+    /** Platform IME bridge connected by [CodeView], used to render active composition underlines. */
+    var imeBridge: CodeImeBridge? = null
+
+    /** Incremented on touch tap to ask the platform to open/re-open the soft keyboard. */
+    var keyboardRequests by mutableIntStateOf(0)
+
+    /** Mobile touch interaction UI state: teardrop handles, active dragged handle, loupe focus point, action bar. */
+    var showSelectionHandles by mutableStateOf(false)
+    var activeHandle by mutableStateOf<TouchHandle?>(null)
+    var loupePoint by mutableStateOf<Offset?>(null)
+    var showTouchMenu by mutableStateOf(false)
+
+    fun dismissTouchMenu() {
+        showTouchMenu = false
+    }
+
+    fun dismissTouchUi() {
+        showTouchMenu = false
+        showSelectionHandles = false
+        activeHandle = null
+        loupePoint = null
+    }
 
     lateinit var faces: CodeFaces
     lateinit var theme: CodeTheme
@@ -566,6 +710,15 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
         pointerAt?.let(::hovering)
     }
 
+    /** Clears held link-modifier state when focus leaves the editor or window, or after following a link. */
+    fun clearCtrl() {
+        if (!ctrlHeld && link == null && linkWord == null) return
+        ctrlHeld = false
+        linkWord = null
+        showLink(null)
+        pointerAt?.let(::hovering)
+    }
+
     /** Hears Ctrl (or Cmd on macOS) pressed or let go, so the name under the pointer becomes a link or stops being one. */
     fun ctrlKey(event: KeyEvent) {
         val isLinkModifier = event.key == Key.CtrlLeft || event.key == Key.CtrlRight ||
@@ -599,12 +752,24 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
     /** Where the problems' words show in the view while they do: the pointer on them keeps them, as IntelliJ keeps its hint. */
     var tipShownAt: Rect? = null
 
-    /** What the view's language says of a name, where it says anything ([CodeView]'s documentation). */
-    var documentation: (suspend (Place) -> String?)? = null
+    /** What the view's language says of a place, where it says anything ([CodeView]'s inspect). */
+    var inspect: (suspend (Selection, Boolean) -> Inspection?)? = null
 
-    /** The name the pointer rests on where no problem is, whose documentation shows after a rest; null for none. */
+    /** Inspect, whose popup shows here ([CodeView]'s inspecting). */
+    var inspecting: ditto.ide.InspectState? by mutableStateOf(null)
+
+    /** The name the pointer rests on where no problem is, which is told of after a rest; null for none. */
     var resting by mutableStateOf<Resting?>(null)
         private set
+
+    /** Where the pointer was as Inspect showed: until it moves from there, what it rests on is not told of again. */
+    private var quietAt: Offset? = null
+
+    /** Leaves what the pointer rests on untold until it moves. */
+    fun quieten() {
+        quietAt = pointerAt
+        resting = null
+    }
 
     /** Puts the problems' words away, as the view scrolls or the text changes under them. */
     fun putTipAway() {
@@ -615,6 +780,7 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
     /** Where the pointer is: what it looks like there, and what the problems it is on say. */
     private fun hovering(point: Offset) {
         pointerAt = point
+        if (inspecting?.shown != null) quietAt = point
         val onScrollbar = point.x >= viewWidth - SCROLLBAR * density && scrollTotal() > viewHeight
         if (thumbGrab < 0f) thumbLit = if (onScrollbar && thumb().let { (top, height) -> point.y in top..top + height }) ScrollLane.HOVER else ScrollLane.REST
         val inText = ctrlHeld && point.x >= gutterWidth && !onScrollbar
@@ -632,14 +798,14 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
             linkFrom != null && link?.first == linkFrom
         }
         val iconsLeft = gutterWidth - GUTTER_GAP * density - GUTTER_ICONS * density
-        val onBulb = bulb?.let { shown -> point.x >= iconsLeft && point.x < iconsLeft + GUTTER_ICONS * density && floor((point.y + editor.scrollY) / lineHeight).toInt() == rows().rowOf(shown.line) } == true
+        val onBulb = bulb?.let { shown -> point.x >= iconsLeft && point.x < iconsLeft + GUTTER_ICONS * density && floor((point.y + rowsFrom) / lineHeight).toInt() == rows().rowOf(shown.line) } == true
         val onFold = point.x >= gutterWidth - GUTTER_GAP * density && point.x < gutterWidth && markerAt(point.y) != null
         val vision = if (point.x >= gutterWidth && !onScrollbar) visionAt(point) else null
         if (vision != hoveredVision) hoveredVision = vision
         val ticks = if (onScrollbar) ticksAt(point.y) else emptyList()
         pointerIcon = when {
-            // A problem's tick, which a click goes to, as IntelliJ's error stripe shows one.
-            onLink || onBulb || onFold || vision != null || ticks.isNotEmpty() || (point.x >= gutterWidth && !onScrollbar && placeholderAt(point) != null) -> PointerIcon.Hand
+            // A tick, which a click goes to, as IntelliJ's error stripe shows one.
+            onLink || onBulb || onFold || vision != null || (onScrollbar && markedAt(point.y) != null) || (point.x >= gutterWidth && !onScrollbar && placeholderAt(point) != null) -> PointerIcon.Hand
             onScrollbar || point.x < gutterWidth -> PointerIcon.Default
             else -> PointerIcon.Text
         }
@@ -655,9 +821,11 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
             else -> {
                 val place = placeAt(point)
                 val at = caretRect(place)
+                // The character pointed at: over its right half, the nearest caret place is the one after it.
+                val under = if (point.x < at.left && place.column > 0) Place(place.line, place.column - 1) else place
                 // On the text itself, not past the line's end: every problem there, whether the view or the highlighter
                 // draws its squiggle.
-                val on = if (point.x > at.left + faces.cell) emptyList() else marks.on(place.line, place.line).filter { it.start <= place && place <= it.end && !(place == it.end && it.end != it.start) }
+                val on = if (point.x > at.left + faces.cell) emptyList() else marks.on(place.line, place.line).filter { if (it.end == it.start) place == it.start else under in it.start..<it.end }
                 said(on)?.let { words ->
                     // From the place pointed at, under its line; under the problem's last line where it runs on past
                     // it, as IntelliJ's HoverPopupContext places its popup.
@@ -669,13 +837,13 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
         }
         // Moving within the same problems keeps their words where they are, and their wait.
         if (tip?.text != problemTip?.text || tip?.onStripe != problemTip?.onStripe) problemTip = tip
-        // Off any problem, on a name: its documentation, where the language gives one. Moving within the name keeps it.
-        val word = if (tip != null || documentation == null || onScrollbar || point.x < gutterWidth) null else wordAt(point)
+        // Off any problem, on a name: what it is, where the language says. Moving within the name keeps it.
+        val word = if (tip != null || inspect == null || point == quietAt || onScrollbar || point.x < gutterWidth) null else wordAt(point)
         val rest = word?.let { start ->
             val at = caretRect(placeAt(point))
             Resting(start, at.left, at.bottom, at.top)
         }
-        // Documentation asked for by a click stays while the pointer is on the same name.
+        // What a click asked for stays while the pointer is on the same name.
         if (rest != resting && !(resting?.now == true && rest?.word == resting?.word)) resting = rest
     }
 
@@ -702,8 +870,72 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
         marks.sortedBy { if (it.error) 0 else 1 }.mapNotNull { it.message }.distinct().joinToString("\n").ifEmpty { null }
 
     /** The top of [mark]'s tick on the scrollbar, where the scrollbar draws it. */
-    private fun tickTop(mark: CodeMark): Float =
-        ScrollLane.tickTop(rows().rowOf(mark.start.line) * lineHeight / (scrollTotal() - viewHeight + lineHeight), viewHeight, density)
+    private fun tickTop(mark: CodeMark): Float = tickTop(mark.start.line)
+
+    /** The top of the scrollbar tick of what stands on [line]. */
+    private fun tickTop(line: Int, rows: Rows = rows()): Float =
+        ScrollLane.tickTop((topRoom + rows.rowOf(line) * lineHeight) / (scrollTotal() - viewHeight + lineHeight), viewHeight, density)
+
+    /**
+     * Where a click at [y] on the scrollbar takes the caret: the place of the tick nearest it, of any kind the scrollbar
+     * draws; null off every tick. Where two are as near, the one drawn over the other: a problem (errors first, then the
+     * first in the text), a match the find bar found, a use of the name at the caret.
+     */
+    private fun markedAt(y: Float): Place? {
+        if (scrollTotal() <= viewHeight) return null
+        val rows = rows()
+        var best: Place? = null
+        var nearest = Float.MAX_VALUE
+        fun offer(line: Int, place: () -> Place) {
+            val top = tickTop(line, rows)
+            val away = abs(top + density - y)
+            if (away < nearest && ScrollLane.onTick(y, top, density)) {
+                nearest = away
+                best = place()
+            }
+        }
+        ticksAt(y).sortedWith(compareBy<CodeMark> { !it.error }.thenBy { it.start }).forEach { offer(it.start.line) { it.start } }
+        editor.found?.takeIf { it.revision == editor.revision }?.let { found ->
+            val buffer = editor.buffer
+            // The matches stand in the text's order, their ticks so too: the nearest are each side of the point.
+            var low = 0
+            var high = found.starts.size
+            while (low < high) {
+                val middle = (low + high) / 2
+                if (tickTop(buffer.placeOf(found.starts[middle]).line, rows) + density < y) low = middle + 1 else high = middle
+            }
+            // Of those on one tick, the first: the search above the point ends on the last of its line's.
+            if (low > 0) {
+                val above = tickTop(buffer.placeOf(found.starts[low - 1]).line, rows)
+                var first = low - 1
+                var from = 0
+                while (from < first) {
+                    val middle = (from + first) / 2
+                    if (tickTop(buffer.placeOf(found.starts[middle]).line, rows) < above) from = middle + 1 else first = middle
+                }
+                val place = buffer.placeOf(found.starts[first])
+                offer(place.line) { place }
+            }
+            if (low < found.starts.size) {
+                val place = buffer.placeOf(found.starts[low])
+                offer(place.line) { place }
+            }
+        }
+        for (stripe in stripes) {
+            if (theme.style(stripe.key).stripe != null) offer(stripe.line) { Place(stripe.line, stripe.column) }
+        }
+        return best
+    }
+
+    /**
+     * Goes to what a tick marks: one caret there and no selection, in the middle of the view, as IntelliJ's error stripe
+     * goes to it.
+     */
+    private fun goToMarked(place: Place) {
+        editor.selectOne(place)
+        editor.reveal(centre = true)
+        putTipAway()
+    }
 
     /** The problems whose scrollbar ticks lie at [y], within a few pixels, as IntelliJ's error stripe finds them. */
     private fun ticksAt(y: Float): List<CodeMark> {
@@ -724,7 +956,12 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
     private var widest = 0f
 
     override val lineHeight: Float get() = faces.lineHeight
-    val gutterWidth: Float get() = ceil(max(3, editor.buffer.lineCount.toString().length) * faces.cell + GUTTER_LEAD * density + GUTTER_ICONS * density + GUTTER_GAP * density)
+
+    /** The same for every file of up to 999 lines, and a digit wider for each digit more. */
+    val gutterWidth: Float get() {
+        val usual = max(GUTTER * density, GUTTER_DIGITS * faces.cell + (GUTTER_LEAD + GUTTER_ICONS + GUTTER_GAP) * density)
+        return ceil(usual + max(0, editor.buffer.lineCount.toString().length - GUTTER_DIGITS) * faces.cell)
+    }
     val textLeft: Float get() = gutterWidth + TEXT_INSET * density
 
     /** How many rows fit in the view, for Page Up and Page Down. */
@@ -787,21 +1024,30 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
      */
     fun keepingTopLine(change: () -> Unit) {
         // At the very top it stays there, the rows above the first line in sight.
-        if (!::faces.isInitialized || lineHeight <= 0f || editor.scrollY <= 0f) return change()
+        if (!::faces.isInitialized || lineHeight <= 0f || rowsFrom <= 0f) return change()
         val lh = lineHeight
         val before = rows()
-        val row = floor(editor.scrollY / lh).toInt().coerceIn(0, max(0, before.total - 1))
-        val within = editor.scrollY - row * lh
+        val row = floor(rowsFrom / lh).toInt().coerceIn(0, max(0, before.total - 1))
+        val within = rowsFrom - row * lh
         val line = before.lineAt(row)
         val segment = row - before.rowOf(line)
         change()
         val after = rows()
         // On a vision's row, kept on it, or where it went, on its line's first row.
         val kept = if (segment < 0) -min(after.above(line), -segment) else segment
-        editor.scrollY = ((after.rowOf(line) + kept) * lh + within).coerceIn(0f, maxScrollY())
+        editor.scrollY = (topRoom + (after.rowOf(line) + kept) * lh + within).coerceIn(0f, maxScrollY())
     }
 
-    fun maxScrollY(): Float = max(0f, (rows().total - 1) * lineHeight)
+    /** Empty room over the first row, scrolled away with the rows, in pixels. */
+    var topRoom = 0f
+
+    /** What floats at the view's bottom right, in pixels. */
+    var corner: () -> Size? = { null }
+
+    /** Where the view's top is in the rows: below nought while the room over them shows. */
+    private val rowsFrom: Float get() = editor.scrollY - topRoom
+
+    fun maxScrollY(): Float = topRoom + max(0f, (rows().total - 1) * lineHeight)
     fun maxScrollX(): Float = if (editor.wrap) 0f else max(0f, widest + faces.cell * 4 - (viewWidth - textLeft))
 
     override fun scrollBy(dx: Float, dy: Float) {
@@ -813,9 +1059,9 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
      * Where line [line]'s row [segment] draws its text from: the text's left, less the columns earlier rows hold and
      * the view's scroll across, more the indent a wrapped row keeps.
      */
-    private fun rowShift(rows: Rows, line: Int, segment: Int, laid: LaidLine): Float =
+    private fun rowShift(rows: Rows, line: Int, segment: Int, from: Int, laid: LaidLine): Float =
         if (segment == 0) textLeft - editor.scrollX
-        else textLeft + rows.indent(line) * faces.cell - laid.xStart(rows.segmentStart(line, segment))
+        else textLeft + rows.indent(line) * faces.cell - laid.xStart(from)
 
     fun laid(line: Int): LaidLine {
         val text = editor.buffer.line(line)
@@ -844,11 +1090,12 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
     }
 
     /** Counts the times a long line's threads have shaped more of it or wrapped it, so each redraws with it. */
-    var longLinesDone by mutableIntStateOf(0)
+    private val longLines = SharedState(0)
+    val longLinesDone: Int get() = longLines.value
 
     /** Told on a long line's thread as it shapes more of the line, or has wrapped it. */
     private fun longLineDone() {
-        androidx.compose.runtime.snapshots.Snapshot.withMutableSnapshot { longLinesDone++ }
+        longLines.update { it + 1 }
     }
 
     override val visibleHeight: Float get() = viewHeight
@@ -856,7 +1103,7 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
     override fun caretRect(place: Place): Rect {
         val p = editor.buffer.clamp(place)
         val (row, x) = locate(rows(), p)
-        val y = row * lineHeight - editor.scrollY
+        val y = row * lineHeight - rowsFrom
         return Rect(x, y, x + 2f * density, y + lineHeight)
     }
 
@@ -918,9 +1165,11 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
             val last = spans.last()
             return rows.rowOf(row.line) + last.segment to last.x + last.width
         }
-        val segment = rows.segmentOf(place)
+        val breaks = rows.breaks(place.line)
+        val segment = Rows.segmentOf(breaks, place.column)
+        val from = Rows.segmentStart(breaks, segment)
         val laid = laid(place.line)
-        return rows.rowOf(place.line) + segment to rowShift(rows, place.line, segment, laid) + laid.x(place.column)
+        return rows.rowOf(place.line) + segment to rowShift(rows, place.line, segment, from, laid) + laid.x(place.column)
     }
 
     /** Where selecting [line] whole ends: the start of the line after its row, a folded row's last line included. */
@@ -932,7 +1181,7 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
     /** The collapsed fold whose placeholder is at [point], if one is. */
     fun placeholderAt(point: Offset): Fold? {
         val rows = rows()
-        val row = floor((point.y + editor.scrollY) / lineHeight).toInt().coerceIn(0, rows.total - 1)
+        val row = floor((point.y + rowsFrom) / lineHeight).toInt().coerceIn(0, rows.total - 1)
         val line = rows.lineAt(row)
         val folded = folding().folded(line) ?: return null
         val segment = row - rows.rowOf(line)
@@ -942,7 +1191,7 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
 
     override fun placeAt(point: Offset): Place {
         val rows = rows()
-        val row = floor((point.y + editor.scrollY) / lineHeight).toInt().coerceIn(0, rows.total - 1)
+        val row = floor((point.y + rowsFrom) / lineHeight).toInt().coerceIn(0, rows.total - 1)
         val line = rows.lineAt(row)
         folding().folded(line)?.let { folded ->
             // On the row clicked: before a placeholder, on the line before it; after it, on the line after. A
@@ -966,14 +1215,15 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
             }
         }
         // A vision's row, above the line's text, as its first row.
-        val segment = max(0, row - rows.rowOf(line))
+        val breaks = rows.breaks(line)
+        val segment = (row - rows.rowOf(line)).coerceIn(0, breaks.size)
         val laid = laid(line)
         val length = editor.buffer.lineLength(line)
-        val start = rows.segmentStart(line, segment)
-        val end = rows.segmentEnd(line, segment, length)
+        val start = Rows.segmentStart(breaks, segment)
+        val end = Rows.segmentEnd(breaks, segment, length)
         // Past a wrapped row's end, the caret stands before the space it ends with, which shows at the row's end.
         val last = if (end == length) end else max(start, end - 1)
-        return Place(line, laid.column(point.x - rowShift(rows, line, segment, laid)).coerceIn(start, last))
+        return Place(line, laid.column(point.x - rowShift(rows, line, segment, start, laid)).coerceIn(start, last))
     }
 
     /** Scrolls so the primary caret is in sight, a line's margin kept round it; a third of the way down when asked. */
@@ -986,25 +1236,81 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
         pendingReveal = false
         val caret = editor.primary.caret
         val rows = rows()
-        val top = locate(rows, caret).first * lineHeight
+        val (row, across) = locate(rows, caret)
+        val top = row * lineHeight
         val margin = lineHeight
+        val under = corner()?.takeIf { across + faces.cell * 2 > viewWidth - it.width }?.height ?: 0f
         if (editor.revealCentre) {
-            if (top < editor.scrollY || top + lineHeight > editor.scrollY + viewHeight) editor.scrollY = (top - viewHeight / 3).coerceIn(0f, maxScrollY())
-        } else if (top - margin < editor.scrollY) {
-            editor.scrollY = max(0f, top - margin)
-        } else if (top + lineHeight + margin > editor.scrollY + viewHeight) {
-            editor.scrollY = min(maxScrollY(), top + lineHeight + margin - viewHeight)
+            if (top < rowsFrom || top + lineHeight > rowsFrom + viewHeight) editor.scrollY = (topRoom + top - viewHeight / 3).coerceIn(0f, maxScrollY())
+        } else if (rowsFrom > 0f && top - margin < rowsFrom) {
+            // At the first row the room over it shows too.
+            editor.scrollY = if (top > margin) topRoom + top - margin else 0f
+        } else if (top + lineHeight + max(margin, under) > rowsFrom + viewHeight) {
+            editor.scrollY = min(maxScrollY(), topRoom + top + lineHeight + max(margin, under) - viewHeight)
         }
         if (editor.wrap) return
-        val x = locate(rows, caret).second - (textLeft - editor.scrollX)
+        val x = across - (textLeft - editor.scrollX)
         val width = viewWidth - textLeft
         if (x - faces.cell * 2 < editor.scrollX) editor.scrollX = max(0f, x - faces.cell * 4)
         else if (x + faces.cell * 2 > editor.scrollX + width) editor.scrollX = x + faces.cell * 4 - width
     }
 
+    /** Whether the caret drawn at [caret] is in sight, neither scrolled off nor under the line numbers, so that its handle shows. */
+    fun handleShown(caret: Rect): Boolean = caret.bottom >= 0f && caret.top <= viewHeight && caret.left >= gutterWidth - density && caret.left <= viewWidth
+
+    /** The height last given to [heightChanged]. */
+    private var heightBefore = 0f
+
+    /** Whether the view was last pressed with a finger. */
+    private var touched = false
+
+    /** The view is [height] high now: less, under a finger, the caret in sight before is again where [keepCaret]. */
+    fun heightChanged(height: Float, keepCaret: Boolean) {
+        val before = heightBefore
+        heightBefore = height
+        if (!keepCaret || !touched || height >= before) return
+        val caret = caretRect(editor.primary.caret)
+        if (caret.top >= 0f && caret.bottom <= before) revealPrimary()
+    }
+
     // Pointing.
 
-    suspend fun pointer(scope: androidx.compose.ui.input.pointer.PointerInputScope, focus: FocusRequester, onGoTo: ((Place) -> Unit)?) = scope.awaitPointerEventScope {
+    suspend fun pointer(scope: androidx.compose.ui.input.pointer.PointerInputScope, focus: FocusRequester, onGoTo: ((Place) -> Unit)?) = coroutineScope {
+        val touchScope = this
+        var longPressJob: Job? = null
+        var flingJob: Job? = null
+        var touchDownPoint = Offset.Zero
+        var touchLastPoint = Offset.Zero
+        var touchScrolling = false
+        val touchVelocity = VelocityTracker()
+        var touchMoved = 0L
+        // 0 = none, 1 = long-press word select, 2 = long-press hold-drag caret
+        var touchLongPressMode = 0
+        var touchLongPressAnchor: Pair<Place, Place>? = null
+        var touchHandleAnchor: Place? = null
+        var touchHandleMoved = false
+        var lastTouchTapTime = 0L
+        var lastTouchTapPoint = Offset.Zero
+        var touchInGutterOrBar = false
+        // The finger followed: the first down. Others down beside it change nothing.
+        var touchFinger: PointerId? = null
+
+        fun updateLoupeAt(place: Place) {
+            val rect = caretRect(place)
+            loupePoint = Offset(rect.left, rect.top + lineHeight * 0.5f)
+        }
+
+        fun autoScrollForDrag(point: Offset) {
+            val edge = 28f * density
+            if (point.y < edge) scrollBy(0f, (point.y - edge) * 0.35f)
+            else if (point.y > viewHeight - edge) scrollBy(0f, (point.y - (viewHeight - edge)) * 0.35f)
+            if (!editor.wrap) {
+                if (point.x < gutterWidth + edge) scrollBy((point.x - (gutterWidth + edge)) * 0.35f, 0f)
+                else if (point.x > viewWidth - edge) scrollBy((point.x - (viewWidth - edge)) * 0.35f, 0f)
+            }
+        }
+
+        scope.awaitPointerEventScope {
         var lastPress = 0L
         var clicks = 0
         var lastPoint = Offset.Zero
@@ -1031,10 +1337,281 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
         }
         while (true) {
             val event = awaitPointerEvent()
-            val change = event.changes.firstOrNull() ?: continue
+            val followed = event.changes.firstOrNull { it.id == touchFinger }
+            if (followed != null && event.changes.size > 1 && (event.type == PointerEventType.Press || event.type == PointerEventType.Release && followed.pressed)) {
+                longPressJob?.cancel()
+                longPressJob = null
+                event.changes.forEach { it.consume() }
+                continue
+            }
+            val change = followed ?: event.changes.firstOrNull { it.pressed && !it.previousPressed } ?: event.changes.firstOrNull() ?: continue
+            if (change.type == PointerType.Touch) {
+                // A finger that stayed down after the one followed was lifted.
+                if (event.type != PointerEventType.Press && touchFinger != null && followed == null) continue
+                if (event.type == PointerEventType.Press) touchFinger = change.id
+                touched = true
+                val point = change.position
+                val now = change.uptimeMillis
+                val slop = 10f * density
+                when (event.type) {
+                    PointerEventType.Press -> {
+                        flingJob?.cancel()
+                        flingJob = null
+                        longPressJob?.cancel()
+                        longPressJob = null
+                        resting = null
+                        inspecting?.close()
+                        editor.hint = null
+                        editor.lastAction = null
+                        touchDownPoint = point
+                        touchLastPoint = point
+                        touchVelocity.resetTracking()
+                        touchVelocity.addPosition(now, point)
+                        touchScrolling = false
+                        touchLongPressMode = 0
+                        touchLongPressAnchor = null
+                        touchHandleAnchor = null
+                        touchHandleMoved = false
+                        touchInGutterOrBar = false
+
+                        // Hit-test active teardrop handles first so dragging them never scrolls.
+                        val hit = if (showSelectionHandles) CodeTouchUi.hitHandle(point, editor.primary, ::caretRect, density, ::handleShown) else null
+                        if (hit != null) {
+                            focus.requestFocus()
+                            activeHandle = hit
+                            showTouchMenu = false
+                            touchHandleAnchor = when (hit) {
+                                TouchHandle.CARET -> editor.primary.caret
+                                TouchHandle.START -> editor.primary.end
+                                TouchHandle.END -> editor.primary.start
+                            }
+                            updateLoupeAt(
+                                when (hit) {
+                                    TouchHandle.CARET -> editor.primary.caret
+                                    TouchHandle.START -> editor.primary.start
+                                    TouchHandle.END -> editor.primary.end
+                                },
+                            )
+                            change.consume()
+                            continue
+                        }
+
+                        // Gutter fold chevron or bulb on touch.
+                        if (point.x >= gutterWidth - GUTTER_GAP * density && point.x < gutterWidth) {
+                            markerAt(point.y)?.let { fold ->
+                                if (fold.collapsed) editor.folds.expand(fold) else {
+                                    editor.folds.collapse(fold)
+                                    CodeFolding.settle(editor)
+                                }
+                                touchInGutterOrBar = true
+                                change.consume()
+                                continue
+                            }
+                        }
+                        if (point.x < gutterWidth) {
+                            val iconsLeft = gutterWidth - GUTTER_GAP * density - GUTTER_ICONS * density
+                            val row = floor((point.y + rowsFrom) / lineHeight).toInt()
+                            val bulbRow = bulb?.let { rows().rowOf(it.line) }
+                            if (bulbRow == row && point.x >= iconsLeft && point.x < iconsLeft + GUTTER_ICONS * density) {
+                                onBulb()
+                                touchInGutterOrBar = true
+                                change.consume()
+                                continue
+                            }
+                        }
+
+                        // Arm long-press: selects word (with handles + loupe) or enters hold-drag caret mode on whitespace.
+                        val downAt = point
+                        longPressJob = touchScope.launch {
+                            delay(420L)
+                            if (touchScrolling || activeHandle != null) return@launch
+                            focus.requestFocus()
+                            val place = placeAt(downAt)
+                            val word = wordAt(downAt)
+                            if (word != null) {
+                                val (wStart, wEnd) = CodeActions.wordAt(editor.buffer, place)
+                                editor.selectOne(wStart, wEnd)
+                                touchLongPressMode = 1
+                                touchLongPressAnchor = wStart to wEnd
+                                showSelectionHandles = true
+                                showTouchMenu = false
+                                updateLoupeAt(wEnd)
+                            } else {
+                                editor.selectOne(place)
+                                touchLongPressMode = 2
+                                showSelectionHandles = true
+                                showTouchMenu = false
+                                updateLoupeAt(place)
+                            }
+                        }
+                        change.consume()
+                    }
+                    PointerEventType.Move -> {
+                        if (!change.pressed || touchInGutterOrBar) continue
+                        // Another finger's move says this one's place again, at that time.
+                        if (point != change.previousPosition) {
+                            touchVelocity.addPosition(now, point)
+                            touchMoved = now
+                        }
+                        val handle = activeHandle
+                        if (handle != null) {
+                            if ((point - touchDownPoint).getDistance() > 4f * density) touchHandleMoved = true
+                            // Sample slightly above the finger so the teardrop doesn't obscure the targeted line.
+                            val sample = Offset(point.x, point.y - CodeTouchUi.HANDLE_RADIUS_DP * 1.4f * density)
+                            autoScrollForDrag(sample)
+                            val place = placeAt(sample)
+                            when (handle) {
+                                TouchHandle.CARET -> {
+                                    editor.selectOne(place)
+                                    updateLoupeAt(place)
+                                }
+                                TouchHandle.START, TouchHandle.END -> {
+                                    val fixed = touchHandleAnchor ?: editor.primary.anchor
+                                    if (place != fixed) {
+                                        editor.selectOne(fixed, place)
+                                    } else {
+                                        editor.selectOne(place)
+                                    }
+                                    updateLoupeAt(place)
+                                }
+                            }
+                            change.consume()
+                            continue
+                        }
+
+                        if (touchLongPressMode == 2) {
+                            autoScrollForDrag(point)
+                            val place = placeAt(point)
+                            editor.selectOne(place)
+                            updateLoupeAt(place)
+                            change.consume()
+                            continue
+                        }
+
+                        if (touchLongPressMode == 1) {
+                            autoScrollForDrag(point)
+                            val place = placeAt(point)
+                            val (wStart, wEnd) = CodeActions.wordAt(editor.buffer, place)
+                            val (aStart, aEnd) = touchLongPressAnchor ?: (wStart to wEnd)
+                            val selection = if (wStart < aStart) Selection(aEnd, wStart) else Selection(aStart, maxOf(wEnd, aEnd))
+                            editor.select(listOf(selection))
+                            updateLoupeAt(selection.caret)
+                            change.consume()
+                            continue
+                        }
+
+                        if (!touchScrolling && (point - touchDownPoint).getDistance() > slop) {
+                            longPressJob?.cancel()
+                            longPressJob = null
+                            touchScrolling = true
+                            showTouchMenu = false
+                        }
+                        if (touchScrolling) {
+                            val dx = point.x - touchLastPoint.x
+                            val dy = point.y - touchLastPoint.y
+                            scrollBy(-dx, -dy)
+                            touchLastPoint = point
+                            change.consume()
+                        }
+                    }
+                    PointerEventType.Release -> {
+                        longPressJob?.cancel()
+                        longPressJob = null
+                        if (touchInGutterOrBar) {
+                            touchInGutterOrBar = false
+                            continue
+                        }
+                        val handle = activeHandle
+                        if (handle != null) {
+                            activeHandle = null
+                            loupePoint = null
+                            showSelectionHandles = true
+                            showTouchMenu = if (handle == TouchHandle.CARET && !touchHandleMoved) !showTouchMenu else !editor.primary.empty
+                            change.consume()
+                            continue
+                        }
+                        if (touchLongPressMode != 0) {
+                            touchLongPressMode = 0
+                            touchLongPressAnchor = null
+                            loupePoint = null
+                            showSelectionHandles = true
+                            showTouchMenu = true
+                            change.consume()
+                            continue
+                        }
+                        if (touchScrolling) {
+                            touchScrolling = false
+                            val speed = if (now - touchMoved > TOUCH_REST_MILLIS) androidx.compose.ui.unit.Velocity.Zero else touchVelocity.calculateVelocity()
+                            // In pixels a second.
+                            var vx = -speed.x
+                            var vy = -speed.y
+                            if (kotlin.math.abs(vx) > 72f || kotlin.math.abs(vy) > 72f) {
+                                flingJob = touchScope.launch {
+                                    var last = withFrameNanos { it }
+                                    while (isActive && (kotlin.math.abs(vx) > 30f || kotlin.math.abs(vy) > 30f)) {
+                                        // As fast and as far whatever the screen's rate.
+                                        val frame = withFrameNanos { it }
+                                        val seconds = (frame - last) / 1e9f
+                                        last = frame
+                                        val beforeX = editor.scrollX
+                                        val beforeY = editor.scrollY
+                                        scrollBy(vx * seconds, vy * seconds)
+                                        if (editor.scrollX == beforeX) vx = 0f
+                                        if (editor.scrollY == beforeY) vy = 0f
+                                        val kept = kotlin.math.exp(-FLING_FRICTION * seconds)
+                                        vx *= kept
+                                        vy *= kept
+                                    }
+                                }
+                            }
+                            change.consume()
+                            continue
+                        }
+
+                        // Quick tap: focus editor, open soft keyboard, place caret (or double-tap to select word).
+                        focus.requestFocus()
+                        val tapPlace = placeAt(point)
+                        val isDoubleTap = (now - lastTouchTapTime) < 360L && (point - lastTouchTapPoint).getDistance() < 24f * density
+                        lastTouchTapTime = now
+                        lastTouchTapPoint = point
+                        if (isDoubleTap && point.x >= gutterWidth) {
+                            val (wStart, wEnd) = CodeActions.wordAt(editor.buffer, tapPlace)
+                            editor.selectOne(wStart, wEnd)
+                            showSelectionHandles = true
+                            showTouchMenu = true
+                            keyboardRequests++
+                        } else if (point.x >= gutterWidth) {
+                            // Tapping fold placeholder expands it cleanly.
+                            val folded = placeholderAt(point)
+                            if (folded != null) {
+                                editor.folds.expand(folded)
+                                editor.selectOne(folded.start)
+                                showSelectionHandles = false
+                                showTouchMenu = false
+                            } else {
+                                val prevCaret = editor.primary
+                                val sameCaret = prevCaret.empty && prevCaret.caret == tapPlace && showSelectionHandles
+                                editor.selectOne(tapPlace)
+                                showSelectionHandles = true
+                                showTouchMenu = if (sameCaret) !showTouchMenu else false
+                                keyboardRequests++
+                            }
+                        }
+                        change.consume()
+                    }
+                    PointerEventType.Exit -> {
+                        longPressJob?.cancel()
+                        longPressJob = null
+                    }
+                }
+                continue
+            }
+            touched = false
             when (event.type) {
                 PointerEventType.Scroll -> {
-                    val delta = change.scrollDelta
+                    dismissTouchUi()
+                    ctrlHeld = event.keyboardModifiers.let { it.pointerCtrl || (ditto.ide.Disk.mac && it.pointerMeta) }
+                    val delta = event.wheelNotches()
                     // As many lines a notch as the system scrolls, a page where it turns a notch into one.
                     val page = (viewHeight / lineHeight).coerceAtLeast(1f)
                     val down = event.wheelLines(delta.y, page) * lineHeight
@@ -1046,8 +1623,10 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
                     change.consume()
                 }
                 PointerEventType.Press -> {
-                    val middle = event.buttons.isTertiaryPressed && !event.buttons.isPrimaryPressed
-                    if (event.buttons.isSecondaryPressed && !event.buttons.isPrimaryPressed && !middle) {
+                    dismissTouchUi()
+                    val primary = event.buttons.isPrimaryPressed
+                    val middle = event.buttons.isTertiaryPressed && !primary
+                    if (event.buttons.isSecondaryPressed && !primary && !middle) {
                         val menu = onContextMenu
                         if (menu != null && change.position.x >= gutterWidth) {
                             focus.requestFocus()
@@ -1056,16 +1635,17 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
                         }
                         continue
                     }
-                    if (!event.buttons.isPrimaryPressed && !middle) continue
-                    // A press puts a name's documentation away, as IntelliJ's does, until the pointer rests again.
+                    if (!primary && !middle) continue
+                    // A press puts what a name is away, as IntelliJ's does, until the pointer rests again.
                     resting = null
+                    inspecting?.close()
                     editor.hint = null
                     editor.lastAction = null
                     focus.requestFocus()
                     val point = change.position
                     if (middle) {
                         // The middle button, as IntelliJ binds it: a drag selects a rectangle of columns; with Alt and
-                        // Shift, the rectangle from the caret to the click; with Alt, the name's documentation.
+                        // Shift, the rectangle from the caret to the click; with Alt, what the name is.
                         val onScrollbar = point.x >= viewWidth - SCROLLBAR * density && scrollTotal() > viewHeight
                         if (point.x < gutterWidth || onScrollbar) continue
                         val m = event.keyboardModifiers
@@ -1081,7 +1661,7 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
                             }
                             m.pointerAlt -> {
                                 val word = wordAt(point)
-                                if (word != null && documentation != null) {
+                                if (word != null && inspect != null) {
                                     val at = caretRect(placeAt(point))
                                     resting = Resting(word, at.left, at.bottom, at.top, now = true)
                                 }
@@ -1099,22 +1679,22 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
                         change.consume()
                         continue
                     }
-                    // The scrollbar: its thumb drags, a problem's tick goes to the problem, the track beside them pages
-                    // there.
+                    // The scrollbar: its thumb drags, a tick goes to what it marks (under the thumb too, as the press
+                    // is let go where it was made), the track beside them pages there.
                     if (point.x >= viewWidth - SCROLLBAR * density && scrollTotal() > viewHeight) {
                         val (thumbTop, thumbHeight) = thumb()
-                        val tick = if (point.y in thumbTop..thumbTop + thumbHeight) null else ticksAt(point.y).minByOrNull { kotlin.math.abs(tickTop(it) + density - point.y) }
-                        if (tick != null) {
-                            // Its start, one caret and no selection, in the middle of the view, as IntelliJ's error
-                            // stripe goes to it.
-                            editor.selectOne(tick.start)
-                            editor.reveal(centre = true)
-                            putTipAway()
+                        val onThumb = point.y in thumbTop..thumbTop + thumbHeight
+                        val marked = markedAt(point.y)
+                        if (marked != null && !onThumb) {
+                            goToMarked(marked)
                             change.consume()
                             continue
                         }
-                        thumbGrab = if (point.y in thumbTop..thumbTop + thumbHeight) point.y - thumbTop else thumbHeight / 2
-                        dragScroll(point.y)
+                        thumbGrab = if (onThumb) point.y - thumbTop else thumbHeight / 2
+                        // A tick under the thumb: a click goes to it, a drag takes the thumb.
+                        heldMark = marked
+                        heldAt = point.y
+                        if (marked == null) dragScroll(point.y)
                         change.consume()
                         continue
                     }
@@ -1144,7 +1724,7 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
                         val line = placeAt(Offset(textLeft, point.y)).line
                         // A press on the light bulb (the row it is drawn on) opens its actions.
                         val iconsLeft = gutterWidth - GUTTER_GAP * density - GUTTER_ICONS * density
-                        val row = floor((point.y + editor.scrollY) / lineHeight).toInt()
+                        val row = floor((point.y + rowsFrom) / lineHeight).toInt()
                         val bulbRow = bulb?.let { rows().rowOf(it.line) }
                         if (bulbRow == row && point.x >= iconsLeft && point.x < iconsLeft + GUTTER_ICONS * density) {
                             onBulb()
@@ -1169,8 +1749,10 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
                     val alt = modifiers.pointerAlt
                     val shift = modifiers.pointerShift
                     val ctrl = modifiers.pointerCtrl || (ditto.ide.Disk.mac && modifiers.pointerMeta)
+                    ctrlHeld = ctrl
                     blockOrigin = null
                     if (ctrl && !alt && !shift && onGoTo != null && clicks == 1) {
+                        clearCtrl()
                         editor.selectOne(place)
                         onGoTo(place)
                         change.consume()
@@ -1239,15 +1821,17 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
                 }
                 // Coming back into the view, a drag goes on as it moves.
                 PointerEventType.Move, PointerEventType.Enter -> {
+                    val primary = event.buttons.isPrimaryPressed || (change.type == PointerType.Touch && change.pressed)
                     gutterHover = change.position.x < gutterWidth && change.position.x >= 0f
                     ctrlHeld = event.keyboardModifiers.let { it.pointerCtrl || (ditto.ide.Disk.mac && it.pointerMeta) }
-                    if (!event.buttons.isPrimaryPressed && !event.buttons.isTertiaryPressed) hovering(change.position)
-                    if (thumbGrab >= 0f && event.buttons.isPrimaryPressed) {
-                        dragScroll(change.position.y)
+                    if (!primary && !event.buttons.isTertiaryPressed) hovering(change.position)
+                    if (thumbGrab >= 0f && primary) {
+                        if (heldMark != null && abs(change.position.y - heldAt) > CLICK_SLOP * density) heldMark = null
+                        if (heldMark == null) dragScroll(change.position.y)
                         change.consume()
                         continue
                     }
-                    if (blockOrigin != null && (event.buttons.isPrimaryPressed || event.buttons.isTertiaryPressed)) {
+                    if (blockOrigin != null && (primary || event.buttons.isTertiaryPressed)) {
                         val point = change.position
                         // Dragging past the edges scrolls.
                         if (point.y < 0) scrollBy(0f, point.y / 2)
@@ -1256,7 +1840,7 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
                         change.consume()
                         continue
                     }
-                    if (!dragging || !event.buttons.isPrimaryPressed) continue
+                    if (!dragging || !primary) continue
                     val (from, to) = dragFrom ?: continue
                     val point = change.position
                     // Dragging past the edges scrolls.
@@ -1280,6 +1864,7 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
                     change.consume()
                 }
                 PointerEventType.Exit -> {
+                    ctrlHeld = false
                     gutterHover = false
                     pointerAt = null
                     linkWord = null
@@ -1292,27 +1877,35 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
                 PointerEventType.Release -> {
                     dragging = false
                     if (!event.buttons.isPrimaryPressed && !event.buttons.isTertiaryPressed) blockOrigin = null
+                    val ctrl = event.keyboardModifiers.let { it.pointerCtrl || (ditto.ide.Disk.mac && it.pointerMeta) }
+                    val ctrlChanged = ctrl != ctrlHeld
+                    ctrlHeld = ctrl
                     if (thumbGrab >= 0f) {
+                        heldMark?.let { if (abs(change.position.y - heldAt) <= CLICK_SLOP * density) goToMarked(it) }
+                        heldMark = null
                         thumbGrab = -1f
                         // Let go over the thumb, it stays lit as the pointer is on it.
                         val point = change.position
                         if (point.x >= viewWidth - SCROLLBAR * density && thumb().let { (top, height) -> point.y in top..top + height }) thumbLit = ScrollLane.HOVER
                     }
+                    if (ctrlChanged && !event.buttons.isPrimaryPressed && !event.buttons.isTertiaryPressed) hovering(change.position)
                 }
             }
+        }
         }
     }
 
     /** The row of the view [point] is on, and the cell across it, counted past the row's text where it is beyond it. */
     private fun cellAt(point: Offset): Pair<Int, Int> {
         val rows = rows()
-        val row = floor((point.y + editor.scrollY) / lineHeight).toInt().coerceIn(0, rows.total - 1)
+        val row = floor((point.y + rowsFrom) / lineHeight).toInt().coerceIn(0, rows.total - 1)
         val place = placeAt(point)
         val x = editor.rows.xOf(editor.buffer, place)
         // Past a line's end the rectangle reaches as far as the pointer, as IntelliJ's goes into virtual space; not past
         // a wrapped row's break or on a folded row, whose ends are not the line's.
+        val breaks = rows.breaks(place.line)
         val atEnd = place.column == editor.buffer.lineLength(place.line) && folding().foldedOf(place.line) == null &&
-            rows.segmentOf(place) == rows.breaks(place.line).size
+            Rows.segmentOf(breaks, place.column) == breaks.size
         if (!atEnd) return row to x
         val beyond = floor((point.x - caretRect(place).left) / faces.cell + 0.5f).toInt()
         return row to x + max(0, beyond)
@@ -1328,15 +1921,19 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
             thumbLit = if (value >= 0f) ScrollLane.HELD else ScrollLane.REST
         }
 
+    // The tick pressed on under the thumb, and where: gone to as the press is let go there.
+    private var heldMark: Place? = null
+    private var heldAt = 0f
+
     /** How the scrollbar's thumb is lit ([ScrollLane.REST], [ScrollLane.HOVER], [ScrollLane.HELD]). */
     var thumbLit by mutableIntStateOf(ScrollLane.REST)
         private set
 
-    /** How tall everything is that scrolls: every row, and a view's height less a row beyond the last. */
+    /** How tall everything is that scrolls: the room over the rows, every row, and a view's height less a row beyond the last. */
     /** Whether the text is longer than the view, so it scrolls. */
     fun scrolls(): Boolean = scrollTotal() > viewHeight
 
-    private fun scrollTotal(): Float = rows().total * lineHeight + viewHeight - lineHeight
+    private fun scrollTotal(): Float = topRoom + rows().total * lineHeight + viewHeight - lineHeight
 
     /** The scrollbar thumb's top and height. */
     private fun thumb(): Pair<Float, Float> = ScrollLane.thumb(viewHeight, scrollTotal(), editor.scrollY, density)
@@ -1369,7 +1966,7 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
         if (pendingReveal) revealPrimary()
         val rows = rows()
         val lh = lineHeight
-        val scrollY = editor.scrollY.coerceIn(0f, maxScrollY())
+        val scrollY = editor.scrollY.coerceIn(0f, maxScrollY()) - topRoom
         val firstRow = floor(scrollY / lh).toInt().coerceIn(0, rows.total - 1)
         val lastRow = min(rows.total - 1, floor((scrollY + size.height) / lh).toInt())
         // What shows is read first, for no longer than a slice; what is not read yet draws as it last did.
@@ -1409,18 +2006,19 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
                 }
                 val laid = laid(line)
                 val length = buffer.lineLength(line)
-                val segments = rows.breaks(line).size + 1
+                val breaks = rows.breaks(line)
+                val segments = breaks.size + 1
                 // Only the rows in sight: a long line wrapped stands in tens of thousands.
                 val lineRow = rows.rowOf(line)
                 for (segment in max(0, firstRow - lineRow)..min(segments - 1, lastRow - lineRow)) {
                     val row = lineRow + segment
                     val top = row * lh - scrollY
-                    val from = rows.segmentStart(line, segment)
-                    val to = rows.segmentEnd(line, segment, length)
+                    val from = Rows.segmentStart(breaks, segment)
+                    val to = Rows.segmentEnd(breaks, segment, length)
                     // What of a long line this row shows is shaped before it is placed: a wrapped row its columns, a
                     // line's only row what lies across the view.
                     if (segments > 1) laid.showingColumns(from, to) else laid.showing(gutter - (textLeft - editor.scrollX), size.width - (textLeft - editor.scrollX))
-                    val shift = rowShift(rows, line, segment, laid)
+                    val shift = rowShift(rows, line, segment, from, laid)
                     val lastSegment = segment == segments - 1
                     drawRow(skia, line, segment, lastSegment, laid, top, shift, from, to, selections, caretLines, bracket, marksByLine, found, plain, palette, size.width)
                 }
@@ -1438,6 +2036,25 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
                     skia.drawRect(org.jetbrains.skia.Rect.makeLTRB(x, y, endX, y + max(1f, floor(density))), paint)
                 }
             }
+            // Active IME composing underline (mobile soft keyboard / CJK composition).
+            val composing = imeBridge?.composingRange
+            if (composing != null && composing.first < composing.second) {
+                paint.color = (plain.foreground ?: palette.foreground).copy(alpha = 0.72f).toArgb()
+                val startLine = max(first, composing.first.line)
+                val endLine = min(last, composing.second.line)
+                for (cLine in startLine..endLine) {
+                    if (rows.hidden(cLine)) continue
+                    val colA = if (cLine == composing.first.line) composing.first.column else 0
+                    val colB = if (cLine == composing.second.line) composing.second.column else buffer.lineLength(cLine)
+                    if (colB <= colA) continue
+                    val (rowA, xA) = locate(rows, Place(cLine, colA))
+                    val (rowB, xB) = locate(rows, Place(cLine, colB))
+                    if (rowA == rowB && rowA in firstRow..lastRow) {
+                        val y = rowA * lh - scrollY + faces.baseline + 1.5f * density
+                        skia.drawRect(org.jetbrains.skia.Rect.makeLTRB(xA, y, xB, y + max(1f, 1.5f * density)), paint)
+                    }
+                }
+            }
             // Carets, over everything.
             if (caretShown) {
                 paint.color = palette.caret.toArgb()
@@ -1453,6 +2070,69 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
             skia.restore()
             drawGutter(skia, rows, firstRow, lastRow, scrollY, caretLines, marksByLine, palette, focused)
             drawScrollbar(skia, rows, palette)
+            // Mobile touch teardrop handles (drawn unclipped over code/gutter edge for clear grabbing), of places in sight.
+            if (showSelectionHandles && focused) {
+                val primary = editor.primary
+                val handleColour = palette.caret
+                if (primary.empty) {
+                    val rect = caretRect(primary.caret)
+                    if (handleShown(rect)) {
+                        CodeTouchUi.drawHandle(skia, paint, strokePaint, TouchHandle.CARET, rect.left + density, rect.bottom, density, handleColour)
+                    }
+                } else {
+                    val sRect = caretRect(primary.start)
+                    if (handleShown(sRect)) {
+                        CodeTouchUi.drawHandle(skia, paint, strokePaint, TouchHandle.START, sRect.left, sRect.bottom, density, handleColour)
+                    }
+                    val eRect = caretRect(primary.end)
+                    if (handleShown(eRect)) {
+                        CodeTouchUi.drawHandle(skia, paint, strokePaint, TouchHandle.END, eRect.left, eRect.bottom, density, handleColour)
+                    }
+                }
+            }
+            // Android-style magnifying-glass loupe while dragging a handle or long-press-dragging the cursor.
+            val loupe = loupePoint
+            if (loupe != null) {
+                CodeTouchUi.drawLoupe(
+                    skia = skia,
+                    paint = paint,
+                    strokePaint = strokePaint,
+                    focusPoint = loupe,
+                    viewWidth = size.width,
+                    viewHeight = size.height,
+                    density = density,
+                    background = background,
+                    border = palette.caret,
+                ) {
+                    val focusRow = floor((loupe.y + scrollY) / lh).toInt().coerceIn(0, rows.total - 1)
+                    val lFirstRow = max(firstRow, focusRow - 2)
+                    val lLastRow = min(lastRow, focusRow + 2)
+                    val lFirst = rows.lineAt(lFirstRow)
+                    val lLast = rows.lineAt(lLastRow)
+                    for (line in lFirst..lLast) {
+                        if (rows.hidden(line)) continue
+                        if (folding.folded(line) != null) continue
+                        val laid = laid(line)
+                        val length = buffer.lineLength(line)
+                        val breaks = rows.breaks(line)
+                        val segments = breaks.size + 1
+                        val lineRow = rows.rowOf(line)
+                        for (segment in max(0, lFirstRow - lineRow)..min(segments - 1, lLastRow - lineRow)) {
+                            val row = lineRow + segment
+                            val top = row * lh - scrollY
+                            val from = Rows.segmentStart(breaks, segment)
+                            val to = Rows.segmentEnd(breaks, segment, length)
+                            val shift = rowShift(rows, line, segment, from, laid)
+                            drawRow(skia, line, segment, segment == segments - 1, laid, top, shift, from, to, selections, caretLines, bracket, marksByLine, found, plain, palette, size.width, guides = false)
+                        }
+                    }
+                    paint.color = palette.caret.toArgb()
+                    val caret = editor.primary.caret
+                    val (cRow, cX) = locate(rows, caret)
+                    val cTop = cRow * lh - scrollY
+                    skia.drawRect(org.jetbrains.skia.Rect.makeLTRB(floor(cX), cTop, floor(cX) + max(1f, floor(2f * density)), cTop + lh), paint)
+                }
+            }
         }
     }
 
@@ -1621,26 +2301,26 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
         val total = scrollTotal()
         if (total <= viewHeight) return
         val (y, thumb) = thumb()
-        ScrollLane.drawThumb(skia, paint, viewWidth, y, thumb, density, ScrollLane.thumbColour(palette, thumbLit))
+        ScrollLane.drawThumb(skia, paint, viewWidth, y, thumb, density, palette, thumbLit)
         // Under the problems' ticks, as IntelliJ's error stripe lays the uses of the name at the caret under them.
         val document = total - viewHeight + lineHeight
         for (stripe in stripes) {
             val colour = theme.style(stripe.key).stripe ?: continue
-            ScrollLane.drawTick(skia, paint, viewWidth, ScrollLane.tickTop(rows.rowOf(stripe.line) * lineHeight / document, viewHeight, density), density, colour)
+            ScrollLane.drawTick(skia, paint, viewWidth, ScrollLane.tickTop((topRoom + rows.rowOf(stripe.line) * lineHeight) / document, viewHeight, density), density, colour)
         }
         // The find bar's matches, under the problems' ticks: one tick a pixel row, however many matches stand there.
         editor.found?.takeIf { it.revision == editor.revision }?.let { found ->
             val buffer = editor.buffer
             var drawn = Int.MIN_VALUE
             for (start in found.starts) {
-                val top = ScrollLane.tickTop(rows.rowOf(buffer.placeOf(start).line) * lineHeight / document, viewHeight, density)
+                val top = ScrollLane.tickTop((topRoom + rows.rowOf(buffer.placeOf(start).line) * lineHeight) / document, viewHeight, density)
                 if (top.toInt() == drawn) continue
                 drawn = top.toInt()
                 ScrollLane.drawTick(skia, paint, viewWidth, top, density, palette.searchMatchStripe)
             }
         }
         marks.forEach { mark ->
-            ScrollLane.drawTick(skia, paint, viewWidth, ScrollLane.tickTop(rows.rowOf(mark.start.line) * lineHeight / document, viewHeight, density), density, if (mark.error) palette.error else palette.warning)
+            ScrollLane.drawTick(skia, paint, viewWidth, ScrollLane.tickTop((topRoom + rows.rowOf(mark.start.line) * lineHeight) / document, viewHeight, density), density, if (mark.error) palette.error else palette.warning)
         }
     }
 
@@ -1689,7 +2369,7 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
     fun visionAt(point: Offset): CodeVision? {
         if (visions.size == 0) return null
         val rows = rows()
-        val row = floor((point.y + editor.scrollY) / lineHeight).toInt()
+        val row = floor((point.y + rowsFrom) / lineHeight).toInt()
         if (row < 0 || row >= rows.total) return null
         val line = rows.lineAt(row)
         if (rows.above(line) == 0 || rows.rowOf(line) - 1 != row) return null
@@ -1798,7 +2478,7 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
         marksByLine: Map<Int, List<CodeMark>>, found: Map<Int, List<Triple<Place, Place, Boolean>>>?, plain: TokenStyle, palette: EditorPalette, width: Float,
     ) {
         val lh = lineHeight
-        fun top(segment: Int) = (row + segment) * lh - editor.scrollY
+        fun top(segment: Int) = (row + segment) * lh - rowsFrom
         if (caretLines.any { it in folded.line..folded.lastLine }) for (segment in 0..folded.breaks.size) {
             if (row + segment !in firstRow..lastRow) continue
             val top = top(segment)
@@ -1853,7 +2533,7 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
      */
     private fun markerAt(y: Float): Fold? {
         val rows = rows()
-        val row = floor((y + editor.scrollY) / lineHeight).toInt()
+        val row = floor((y + rowsFrom) / lineHeight).toInt()
         val line = rows.lineAt(row.coerceIn(0, rows.total - 1))
         if (rows.rowOf(line) != row) return null
         val starting = editor.folds.startingOn(line, line)
@@ -1992,9 +2672,12 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
         /** How many characters a bracket's pair is looked for across on ultra-long lines. */
         const val BRACKET_CHARS = 500_000
 
-        /** The lane left of the line numbers where marks show, the gap after them, and the space before the code, in dp. */
-        /** Room before the line numbers, as IntelliJ leaves at the gutter's left. */
-        const val GUTTER_LEAD = 6f
+        /** How wide the gutter is for line numbers of up to [GUTTER_DIGITS] digits, wider where a large letter needs it. */
+        const val GUTTER = 56f
+        const val GUTTER_DIGITS = 3
+
+        /** The least room before the line numbers. */
+        const val GUTTER_LEAD = 4f
 
         /** How long the text stays unchanged before its fold regions are found again. */
         const val FOLD_PAUSE_MILLIS = 300L
@@ -2007,8 +2690,11 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
         /** The lane for the light bulb, between the line numbers and the code, and the bulb's size, in dp. */
         const val GUTTER_ICONS = 18f
         const val BULB = 14f
-        const val TEXT_INSET = 6f
+        const val TEXT_INSET = 8f
         const val SCROLLBAR = ScrollLane.WIDTH
+
+        /** How far a press on the scrollbar may move and still be a click. */
+        private const val CLICK_SLOP = 3f
 
         /** The cells between visions on one row, and how far they are dimmed: as IntelliJ's code vision entries. */
         const val VISION_GAP = 2f

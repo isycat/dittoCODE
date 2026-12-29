@@ -91,8 +91,11 @@ class CodeScene(
         }
     }
 
-    /** Draws frames until [done], as [waitFor] waits, failing naming [what] where it has not after [limitSeconds]. */
-    fun renderUntil(what: String, limitSeconds: Long = 120, done: () -> Boolean) = waitFor(what, limitSeconds, step = { render().close() }, done = done)
+    /**
+     * Draws frames until [done], read on AWT's event thread and so never halfway through an edit made there, as [waitFor]
+     * waits, failing naming [what] where it has not after [limitSeconds].
+     */
+    fun renderUntil(what: String, limitSeconds: Long = 120, done: () -> Boolean) = waitFor(what, limitSeconds, step = { render().close() }, done = { onUi(done) })
 
     /** Presses and lets go of [keyCode], with [modifiers] (AWT's masks) held, as the window sends it; with [char] typed. */
     fun key(keyCode: Int, modifiers: Int = 0, char: Char = java.awt.event.KeyEvent.CHAR_UNDEFINED) {
@@ -137,10 +140,11 @@ class CodeScene(
         ) }
     }
 
-    /** A click at [x], [y] in the view's pixels. */
-    fun click(x: Float, y: Float) {
-        onUi { scene.sendPointerEvent(PointerEventType.Press, Offset(x, y), buttons = androidx.compose.ui.input.pointer.PointerButtons(isPrimaryPressed = true)) }
-        onUi { scene.sendPointerEvent(PointerEventType.Release, Offset(x, y)) }
+    /** A click at [x], [y] in the view's pixels, [held] frames drawn between the press and the let go. */
+    fun click(x: Float, y: Float, held: Int = 0) {
+        onUi { scene.sendPointerEvent(PointerEventType.Press, Offset(x, y), buttons = androidx.compose.ui.input.pointer.PointerButtons(isPrimaryPressed = true), button = androidx.compose.ui.input.pointer.PointerButton.Primary) }
+        frames(held)
+        onUi { scene.sendPointerEvent(PointerEventType.Release, Offset(x, y), button = androidx.compose.ui.input.pointer.PointerButton.Primary) }
     }
 
     /**
@@ -161,6 +165,14 @@ class CodeScene(
         render()
     }
 
+    /** A click of the mouse's back or forward button at ([x], [y]). */
+    fun sideButton(x: Float, y: Float, back: Boolean) {
+        val button = if (back) androidx.compose.ui.input.pointer.PointerButton.Back else androidx.compose.ui.input.pointer.PointerButton.Forward
+        val buttons = androidx.compose.ui.input.pointer.PointerButtons(isBackPressed = back, isForwardPressed = !back)
+        onUi { scene.sendPointerEvent(PointerEventType.Press, Offset(x, y), buttons = buttons, button = button) }
+        onUi { scene.sendPointerEvent(PointerEventType.Release, Offset(x, y), button = button) }
+    }
+
     /** A right-click at [x], [y] in the view's pixels. */
     fun rightClick(x: Float, y: Float) {
         onUi { scene.sendPointerEvent(PointerEventType.Press, Offset(x, y), buttons = androidx.compose.ui.input.pointer.PointerButtons(isSecondaryPressed = true), button = androidx.compose.ui.input.pointer.PointerButton.Secondary) }
@@ -170,6 +182,17 @@ class CodeScene(
     /** The pointer moved to [x], [y] in the view's pixels, no button down; with Ctrl held where [ctrl]. */
     fun move(x: Float, y: Float, ctrl: Boolean = false) {
         onUi { scene.sendPointerEvent(PointerEventType.Move, Offset(x, y), keyboardModifiers = androidx.compose.ui.input.pointer.PointerKeyboardModifiers(isCtrlPressed = ctrl)) }
+    }
+
+    /** What [type] says of fingers on the view: each its place in the view's pixels and whether it is down, in one order throughout. */
+    @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class, androidx.compose.ui.InternalComposeUiApi::class)
+    fun touch(type: PointerEventType, vararg fingers: Pair<Offset, Boolean>) {
+        val pointers = fingers.mapIndexed { i, (place, down) ->
+            androidx.compose.ui.scene.ComposeScenePointer(
+                androidx.compose.ui.input.pointer.PointerId(i + 1L), place, down, androidx.compose.ui.input.pointer.PointerType.Touch,
+            )
+        }
+        onUi { scene.sendPointerEvent(type, pointers, timeMillis = time / 1_000_000) }
     }
 
     /** Turns the wheel [notches] over the view. */

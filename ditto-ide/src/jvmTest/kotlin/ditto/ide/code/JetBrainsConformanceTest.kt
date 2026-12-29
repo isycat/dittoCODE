@@ -79,6 +79,13 @@ class JetBrainsConformanceTest {
         val differing = LinkedHashMap<String, Int>()
         // Every differing character listed, not only the first of each kind (ditto.ide.jetbrains.all).
         val all = System.getProperty("ditto.ide.jetbrains.all") != null
+        // Pre-collect every caret requested for each Kotlin file so each file is analysed once per dump and shared across themes.
+        val caretsByFile = HashMap<String, LinkedHashSet<Int>>()
+        for (named in reference.keys) {
+            val file = named.substringBefore('#')
+            val caret = named.substringAfter('#', "").toIntOrNull() ?: continue
+            caretsByFile.getOrPut(Path.of(file).name) { LinkedHashSet() } += caret
+        }
         for ((named, entry) in reference) {
             // `<file>#<offset>` was dumped with the caret at that offset, the element under it highlighted.
             val file = named.substringBefore('#')
@@ -93,7 +100,7 @@ class JetBrainsConformanceTest {
             val buffer = editor.buffer
             // The lexer's spans, before the analysis' marks go over them.
             val lexedLines = Array(buffer.lineCount) { editor.highlighter.tokens(it, Long.MAX_VALUE / 4) }
-            if (path.name.endsWith(".kt")) analyse(path, text, caret)?.let { (lines, under) ->
+            if (path.name.endsWith(".kt")) analyse(path, text, caret, caretsByFile[path.name].orEmpty())?.let { (lines, under) ->
                 editor.highlighter.mark(lines)
                 editor.highlighter.overlay(KotlinOccurrenceMarks.byLine(text, under))
             }
@@ -107,13 +114,14 @@ class JetBrainsConformanceTest {
                 style.effect?.takeIf { style.effectColor != null }?.let(::jetBrainsName),
                 setOfNotNull(style.extraEffect?.takeIf { style.extraEffectColor != null }?.let(::jetBrainsName)),
             )
+            val plainLook = Look(defaultFg, null, 0, null)
             var offset = 0
             for (line in 0 until buffer.lineCount) {
                 val tokens = editor.highlighter.tokens(line, Long.MAX_VALUE / 4)
                 val length = buffer.lineLength(line)
                 for (c in 0 until length) {
-                    ours[offset + c] = Look(defaultFg, null, 0, null)
-                    oursLexer[offset + c] = Look(defaultFg, null, 0, null)
+                    ours[offset + c] = plainLook
+                    oursLexer[offset + c] = plainLook
                 }
                 var i = 0
                 while (i < tokens.size) {
@@ -185,7 +193,7 @@ class JetBrainsConformanceTest {
      * beside the file as `<name>.context.zip`, which it was dumped among. Lambda braces are left out, as IntelliJ's test
      * framework leaves them out.
      */
-    private fun analyse(path: Path, text: String, caret: Int? = null): Pair<List<IntArray?>, List<KotlinOccurrence>>? {
+    private fun analyse(path: Path, text: String, caret: Int? = null, allCarets: Set<Int> = emptySet()): Pair<List<IntArray?>, List<KotlinOccurrence>>? {
         // Compose.kt was dumped with Compose's runtime beside the standard library, as IntelliJ's Compose plugin needs it.
         val libraries = listOf(Regex("""kotlin-stdlib-\d.*\.jar""")) + if (path.name == "Compose.kt") listOf(Regex("""runtime-desktop-.*\.jar""")) else emptyList()
         // A game's own classpath and sources, as its dump was made (ditto.ide.jetbrains.classpath and .context,
@@ -193,9 +201,15 @@ class JetBrainsConformanceTest {
         val stdlib = System.getProperty("ditto.ide.jetbrains.classpath")?.split(";")?.map { java.io.File(it) }
             ?: System.getProperty("java.class.path").split(java.io.File.pathSeparator).map(Path::of)
                 .filter { jar -> libraries.any { jar.fileName.toString().matches(it) } }.map { it.toFile() }
+        val extraContext = System.getProperty("ditto.ide.jetbrains.context")
+        val key = AnalysisKey(path.toAbsolutePath().normalize().toString(), text, stdlib.map { it.absolutePath }, extraContext)
+        val cached = synchronized(analysedCache) { analysedCache[key] }
+        if (cached != null && (caret == null || caret in cached.occurrences)) {
+            return cached.lines to (caret?.let { cached.occurrences[it] }.orEmpty())
+        }
         val sources = ArrayList<KotlinAnalysis.Source>()
         val context = corpus.resolve(path.name.removeSuffix(".kt") + ".context.zip")
-        System.getProperty("ditto.ide.jetbrains.context")?.split(';')?.map(Path::of)?.filter { it.toAbsolutePath() != path.toAbsolutePath() }?.forEach {
+        extraContext?.split(';')?.map(Path::of)?.filter { it.toAbsolutePath() != path.toAbsolutePath() }?.forEach {
             sources += KotlinAnalysis.Source(it.name, it.readText().replace("\r\n", "\n"))
         }
         if (context.exists()) java.util.zip.ZipInputStream(Files.newInputStream(context)).use { zip ->
@@ -204,13 +218,23 @@ class JetBrainsConformanceTest {
                 sources += KotlinAnalysis.Source(entry.name, zip.readAllBytes().decodeToString().replace("\r\n", "\n"))
             }
         }
-        return KotlinAnalysis(stdlib).use { analysis ->
-            val resolved = analysis.analyse(KotlinAnalysis.Source(path.name, text), sources) ?: return null
-            KotlinColours.byLine(text, KotlinColours.marks(resolved, lambdaBraces = false)) to caret?.let { KotlinOccurrences.at(resolved, it) }.orEmpty()
-        }
+        val carets = LinkedHashSet<Int>(allCarets).also { if (caret != null) it += caret }
+        val built = ditto.ide.code.kotlin.SharedTestAnalysis.use(stdlib) { analysis ->
+            val resolved = analysis.analyse(KotlinAnalysis.Source(path.name, text), sources) ?: return@use null
+            val lines = KotlinColours.byLine(text, KotlinColours.marks(resolved, lambdaBraces = false))
+            val occurrences = HashMap<Int, List<KotlinOccurrence>>()
+            for (c in carets) occurrences[c] = KotlinOccurrences.at(resolved, c).orEmpty()
+            AnalysedFile(lines, occurrences)
+        } ?: return null
+        synchronized(analysedCache) { analysedCache[key] = built }
+        return built.lines to (caret?.let { built.occurrences[it] }.orEmpty())
     }
 
+    private data class AnalysisKey(val path: String, val text: String, val stdlib: List<String>, val context: String?)
+    private class AnalysedFile(val lines: List<IntArray?>, val occurrences: Map<Int, List<KotlinOccurrence>>)
+
     private companion object {
+        private val analysedCache = HashMap<AnalysisKey, AnalysedFile>()
         /**
          * Where dittoCODE colours otherwise than IntelliJ, and by how much: JSON's lexer layer differs by design, as
          * dittoCODE lays the property-key and link colours IntelliJ paints later into its lexer, so its painted layer

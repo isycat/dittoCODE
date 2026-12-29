@@ -8,8 +8,8 @@ select-all = Ctrl+A
 save = Ctrl+S
 quick-search = Double Shift, Ctrl+Shift+A
 next-tab = Ctrl+Shift+], MacCtrl+Right
-close-tab = Ctrl+W
 previous-tab = Ctrl+Shift+[, MacCtrl+Left
+close-tab = Ctrl+W
 preferences = Ctrl+,
 larger-interface = MacCtrl+Alt+=
 smaller-interface = MacCtrl+Alt+-

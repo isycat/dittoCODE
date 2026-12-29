@@ -76,6 +76,7 @@ object ResolutionCheck {
             val errors = checked.values.sumOf { problems -> problems.count { it.error } }
             out.println("checked ${checked.size} file(s) in $millis ms, $errors errors: ${root.relativize(if (checked.size == 1) first else first.parent)}")
         }
+        for (build in builds.distinct()) build.model?.let(CompilerPlugins::leftOutOf)?.let(out::println)
         return Result(checkedFiles.map { file -> Counted(file, problems[file].orEmpty().filter { it.error }) }, failures, outside.toList(), unresolved)
     }
 

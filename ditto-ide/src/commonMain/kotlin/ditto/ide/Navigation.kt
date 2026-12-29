@@ -4,6 +4,7 @@ package ditto.ide
 
 import toolkit.files.FilePath
 import ditto.ide.code.Place
+import toolkit.ui.BackForward
 
 /**
  * Where the caret was before each jump, to go back to and forward again (the mouse's back and forward buttons; Ctrl+Alt
@@ -11,9 +12,10 @@ import ditto.ide.code.Place
  * (another file brought to the front, going to a declaration, a match opened from Find in Files, a link followed) that
  * moved the caret to another line or file keeps where it started; a place within [NEAR] lines of the last one kept, in
  * the same file, takes its place; at most [LIMIT] are kept. Going back keeps where it left, for going forward; a new
- * jump forgets what lay ahead.
+ * jump forgets what lay ahead. Only files still open are gone to: a place in one closed since is passed over, and with
+ * none left there is no step to take, so the host goes on to its tabs ([BackForward]).
  */
-class Navigation(private val documents: CodeDocuments) {
+class Navigation(private val documents: CodeDocuments) : BackForward {
     /** A place in a file: where its caret stood. */
     class Spot(val file: FilePath, val caret: Place)
 
@@ -22,9 +24,6 @@ class Navigation(private val documents: CodeDocuments) {
 
     /** Whether it is going back or forward, which no jump of its own keeps. */
     private var travelling = false
-
-    val canGoBack: Boolean get() = back.isNotEmpty()
-    val canGoForward: Boolean get() = forward.isNotEmpty()
 
     /** Where the caret of the file in front stands. */
     fun here(): Spot? = documents.front?.let { Spot(it.file, it.editor.primary.caret) }
@@ -45,22 +44,26 @@ class Navigation(private val documents: CodeDocuments) {
         forward.clear()
     }
 
-    /** Back to where the last jump started. */
-    fun goBack() = travel(back, forward)
+    /** Back to where the last jump in a file still open started; whether there was one. */
+    override fun back(): Boolean = travel(back, forward)
 
-    /** Forward again to where going back left. */
-    fun goForward() = travel(forward, back)
+    /** Forward again to where going back left, in a file still open; whether there was one. */
+    override fun forward(): Boolean = travel(forward, back)
 
-    private fun travel(from: ArrayDeque<Spot>, to: ArrayDeque<Spot>) {
-        if (from.isEmpty()) return
+    private fun travel(from: ArrayDeque<Spot>, to: ArrayDeque<Spot>): Boolean {
         val current = here()
-        // Past those where the caret already stands.
-        var target = from.removeLast()
-        while (from.isNotEmpty() && current != null && same(current, target)) target = from.removeLast()
+        val open = from.indices.reversed().filter { documentAt(from[it]) != null }
+        // Past those near where the caret already stands; with only those left, the farthest back, where it is another line.
+        val index = open.firstOrNull { current == null || !same(current, from[it]) }
+            ?: open.lastOrNull { from[it].caret.line != current?.caret?.line }
+            ?: return false
+        val target = from[index]
+        val document = documentAt(target) ?: return false
+        while (from.size > index) from.removeLast()
         current?.let { to.addLast(it) }
         travelling = true
         try {
-            val document = documents.openFile(target.file) ?: return
+            documents.show(document)
             val buffer = document.editor.buffer
             val line = target.caret.line.coerceIn(0, buffer.lineCount - 1)
             document.editor.selectOne(Place(line, target.caret.column.coerceIn(0, buffer.line(line).length)))
@@ -68,7 +71,11 @@ class Navigation(private val documents: CodeDocuments) {
         } finally {
             travelling = false
         }
+        return true
     }
+
+    /** The open document [spot] is in; null once its file is closed. */
+    private fun documentAt(spot: Spot): CodeDocument? = documents.documents.firstOrNull { it.file == spot.file }
 
     /** [spot] put last in [list], in place of the last where they are the same place; the oldest let go past [LIMIT]. */
     private fun keep(list: ArrayDeque<Spot>, spot: Spot) {

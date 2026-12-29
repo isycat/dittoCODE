@@ -3,13 +3,21 @@ package ditto.ide.markdown
 import toolkit.ui.middleButtonAutoScroll
 import toolkit.text.loc
 import toolkit.ui.wheelLines
+import toolkit.ui.wheelNotches
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -23,7 +31,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import com.isycat.compose.ditto.Ditto
+import com.isycat.compose.ditto.Text as DittoText
+import ditto.ide.DittoParts
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -90,6 +104,7 @@ import ditto.commonmark.node.Node
 import ditto.commonmark.node.Paragraph
 import ditto.commonmark.node.SoftLineBreak
 import ditto.commonmark.node.SourceSpan
+import ditto.commonmark.node.Text as TextNode
 import toolkit.files.FilePath
 import kotlin.math.abs
 import kotlin.math.max
@@ -117,12 +132,18 @@ fun MarkdownLive(
      */
     takeKeys: Int = 0,
     onKey: (KeyEvent) -> Boolean = { false },
+    /** Told of text typed. */
+    onTyped: (String) -> Unit = {},
     /** The misspelled words, which it underlines. */
     spelling: ditto.ide.code.SpellMarks? = null,
     /** Told of a right click on the text, the place under it and the point in the window, for a menu to open there. */
     onContextMenu: ((Place, androidx.compose.ui.unit.IntOffset) -> Unit)? = null,
     /** Drawn over the view, given where its text is, as a code view's is. */
     overlay: @Composable (ditto.ide.code.CodeLayoutInfo) -> Unit = {},
+    /** What runs its code blocks and keeps what they did, where they can run. */
+    cells: Notebook? = null,
+    /** The document's Find, which here searches the words as they show ([LiveFind]); its panel is the caller's to draw. */
+    find: ditto.ide.FindState? = null,
 ) {
     val look = remember(theme) { MarkdownLook.of(theme) }
     val state = remember(editor) { LiveState(editor) }
@@ -136,6 +157,7 @@ fun MarkdownLive(
     state.onLink = onLink
     state.spelling = spelling
     state.onContextMenu = onContextMenu
+    state.requestFocus = { focusRequester.requestFocus() }
     state.scope = rememberCoroutineScope()
     editor.rows = state
     // Parse after each change; unchanged blocks are reused.
@@ -143,7 +165,13 @@ fun MarkdownLive(
     val entries = remember(revision, state.expansions) { state.reparse() }
     val gap by remember(entries) { derivedStateOf { state.gapAt() } }
     val items = remember(entries, gap) { state.itemsWith(gap) }
-    val context = remember(look, theme, base, onLink) { RenderContext(look, theme, base, onLink) }
+    // Asked once here, not by each block: until a block is run, none does anything for it.
+    val ran = cells?.started == true
+    state.assist = cells?.assist
+    // The same function whatever the host's, which may be a new one at each key: every block is given it.
+    val currentOnLink by androidx.compose.runtime.rememberUpdatedState(onLink)
+    val follow = remember { { link: String -> currentOnLink(link) } }
+    val context = remember(look, theme, base, follow, cells, ran) { RenderContext(look, Page(theme, base, follow, cells, ran)) }
     val starts = remember { BlockStarts() }
 
     // Caret blink while focused; any edit or move restarts it visible.
@@ -162,11 +190,28 @@ fun MarkdownLive(
             }
         }
     }
-    // Scroll the primary caret into view after the next layout.
+    if (find != null) DisposableEffect(find) {
+        val words = LiveFind()
+        find.shown = words
+        onDispose { if (find.shown === words) find.shown = null }
+    }
+    // Scroll the primary caret into view; when the text did not change, start scrolling before the next frame.
     LaunchedEffect(editor) {
+        var first = true
         snapshotFlow { editor.reveals }.collect {
+            // Asked to show the caret since: one put away (Escape) comes back, with the markup round a match Find selected.
+            if (!first) state.away = false
+            val ready = !first && state.parsedRevision == editor.revision
+            first = false
+            if (ready) state.reveal(immediate = true)
             withFrameNanos { }
             state.reveal()
+            // That frame's layout may still be the one before the caret moved: a table standing as its source, a section
+            // closed. Looked at once more after the next, without holding up a later move.
+            launch {
+                withFrameNanos { }
+                state.reveal()
+            }
         }
     }
     LaunchedEffect(state) {
@@ -181,6 +226,13 @@ fun MarkdownLive(
         }
     }
     LaunchedEffect(takeKeys) { if (takeKeys > 0) focusRequester.requestFocus() }
+    val windowFocused = androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
+    LaunchedEffect(windowFocused) {
+        if (!windowFocused) {
+            state.clearCtrl()
+            editor.clearModifiers()
+        }
+    }
     DisposableEffect(state) {
         state.open()
         onDispose {
@@ -192,8 +244,13 @@ fun MarkdownLive(
     val scrollbar = remember(state) { MarkdownScrollbar(state.list) }
     val laneBlocks = remember(items, revision) {
         val buffer = editor.buffer
-        LaneBlocks.of(items.map { it.node }, { items[it].id }, { i -> startOf(items[i].node)?.let { it + items[i].shift } }, { i -> endOf(items[i].node)?.let { it + items[i].shift } }) { offset ->
-            buffer.placeOf(offset.coerceIn(0, buffer.length)).line
+        LaneBlocks(items.map { it.id }, IntArray(items.size) { items[it].lines(buffer) }) {
+            var line = 0
+            IntArray(items.size) { i ->
+                val first = items[i].from?.let { buffer.placeOf(it + items[i].shift).line } ?: line
+                line = first + items[i].lines(buffer)
+                first
+            }
         }
     }
     val density = LocalDensity.current.density
@@ -214,17 +271,36 @@ fun MarkdownLive(
             .onFocusChanged {
                 state.focused = it.isFocused
                 if (it.isFocused) editor.keyboardIn = state
+                else {
+                    state.clearCtrl()
+                    editor.clearModifiers()
+                    cells?.assist?.completion?.close()
+                }
             }
             .focusable()
             .windowPlace(state.windowPlace)
-            .onKeyEvent { event -> state.ctrlKey(event); state.awayKey(event) || CodeKeys.handle(editor, event, state, {}, null, host = onKey) }
+            .onKeyEvent { event ->
+                state.ctrlKey(event)
+                // Escape closes Find before it puts the caret away; Find's own keys come after the host's.
+                find?.escapeKey(event) == true || state.awayKey(event) ||
+                    CodeKeys.handle(editor, event, state, onTyped, null, host = { onKey(it) || find?.editorKey(it) == true })
+            }
             .pointerHoverIcon(state.pointerIcon)
             .pointerInput(state) { state.pointer(this, focusRequester) },
     ) {
         // Laid out as the preview is: its padding, its gaps.
-        LazyColumn(Modifier.fillMaxSize().middleButtonAutoScroll(state.list), state = state.list, userScrollEnabled = false, contentPadding = PAGE_PADDING) {
-            itemsIndexed(items, key = { _, entry -> entry.id }) { index, entry ->
-                LiveItem(state, entry, context, index, starts, context.gapAbove(items.getOrNull(index - 1)?.node, entry.node), 0f)
+        val measurer = androidx.compose.ui.text.rememberTextMeasurer(cacheSize = 0)
+        // Output block positions are tracked only once a block has run, so an unrun document allocates nothing extra.
+        val inOutput = if (ran) remember(items) { outputMask(items) } else null
+        androidx.compose.runtime.CompositionLocalProvider(LocalMarkdownTextMeasurer provides measurer) {
+            LazyColumn(Modifier.fillMaxSize().middleButtonAutoScroll(state.list), state = state.list, userScrollEnabled = false, contentPadding = pagePadding(ran)) {
+                itemsIndexed(items, key = { _, entry -> entry.id }) { index, entry ->
+                    val above = context.gapAbove(seenBefore(index) { items.getOrNull(it)?.node }, entry.node)
+                    val seamAt = if (inOutput != null && index > 0 && !inOutput[index] && entry.node !is Gap) {
+                        entry.from?.let { it + entry.shift }
+                    } else null
+                    LiveItem(state, entry, context, index, starts, above, 0f, cells = if (seamAt != null) cells else null, insertAt = seamAt)
+                }
             }
         }
         val layout = remember(state) {
@@ -235,15 +311,143 @@ fun MarkdownLive(
             }
         }
         overlay(layout)
+        state.assist?.let { assist ->
+            assist.completion.Popup(layout)
+            state.problem?.let { NotebookProblemTip(it.message.orEmpty(), it.start, layout) }
+        }
     }
+}
+
+/** Marks every top-level entry that belongs to a `<!-- output --> ... <!-- /output -->` region. */
+private fun outputMask(items: List<TopEntry>): BooleanArray {
+    val mask = BooleanArray(items.size)
+    var inside = false
+    for ((i, entry) in items.withIndex()) {
+        val node = entry.node
+        if (node is HtmlBlock) {
+            val trimmed = node.literal.trim()
+            if (trimmed == "<!-- output -->") {
+                mask[i] = true
+                inside = true
+                continue
+            }
+            if (trimmed == "<!-- /output -->") {
+                mask[i] = true
+                inside = false
+                continue
+            }
+        }
+        if (inside) mask[i] = true
+    }
+    return mask
 }
 
 /** One top-level block. All parameters are stable, so unchanged blocks skip recomposition and layout. */
 @Composable
-private fun LiveItem(state: LiveState, entry: TopEntry, context: RenderContext, index: Int, starts: BlockStarts, above: Float, below: Float) {
+private fun LiveItem(
+    state: LiveState,
+    entry: TopEntry,
+    context: RenderContext,
+    index: Int,
+    starts: BlockStarts,
+    above: Float,
+    below: Float,
+    cells: Notebook? = null,
+    insertAt: Int? = null,
+) {
     val block = remember(entry) { LiveBlock(state, entry) }
     val blockContext = remember(context, block) { context.inBlock(block) }
-    TopBlock(index, starts, above, below) { exact -> Block(entry.node, blockContext, Nest(), exact) }
+    if (cells == null || insertAt == null) {
+        TopBlock(index, starts, above, below) { exact -> Block(entry.node, blockContext, Nest(), exact) }
+        return
+    }
+    Box(Modifier.fillMaxWidth()) {
+        TopBlock(index, starts, above, below) { exact -> Block(entry.node, blockContext, Nest(), exact) }
+        val seamHeight = above.coerceAtLeast(20f)
+        InsertBlockSeam(
+            seamHeight,
+            cells,
+            { insertAt },
+            state,
+            Modifier.align(Alignment.TopCenter).offset(y = ((above - seamHeight) / 2f).dp),
+        )
+    }
+}
+
+/**
+ * Hover zone between notebook blocks (IDE-163): invisible until hovered, reveals a subtle hairline and `+ Code` / `+ Text`
+ * pills without shifting block layout. Active only once a block in the document has run.
+ */
+@Composable
+private fun InsertBlockSeam(
+    heightDp: Float,
+    notebook: Notebook,
+    offset: () -> Int,
+    state: LiveState,
+    modifier: Modifier = Modifier,
+) {
+    var hovered by remember { mutableStateOf(false) }
+    Box(
+        modifier
+            .fillMaxWidth()
+            .height(heightDp.dp)
+            .pointerHoverIcon(PointerIcon.Default)
+            .pointerInput(notebook) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        when (event.type) {
+                            PointerEventType.Enter, PointerEventType.Move -> hovered = true
+                            PointerEventType.Exit -> hovered = false
+                        }
+                    }
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (hovered) {
+            DittoParts {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    val colors = Ditto.colors
+                    Box(Modifier.fillMaxWidth().height(1.dp).background(colors.outlineVariant))
+                    Row(
+                        Modifier
+                            .background(colors.surface, RoundedCornerShape(999.dp))
+                            .padding(horizontal = 4.dp, vertical = 1.dp),
+                        Arrangement.spacedBy(4.dp),
+                        Alignment.CenterVertically,
+                    ) {
+                        InsertPill("+ Code".loc, "Insert code block".loc) {
+                            hovered = false
+                            notebook.insertBlock(offset(), code = true)
+                            state.requestFocus?.invoke()
+                        }
+                        InsertPill("+ Text".loc, "Insert text block".loc) {
+                            hovered = false
+                            notebook.insertBlock(offset(), code = false)
+                            state.requestFocus?.invoke()
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun InsertPill(label: String, description: String, onClick: () -> Unit) {
+    val colors = Ditto.colors
+    Box(
+        Modifier
+            .semantics { contentDescription = description }
+            .pointerHoverIcon(PointerIcon.Hand)
+            .background(colors.surfaceHigh, RoundedCornerShape(999.dp))
+            .pressed(label) { onClick() }
+            .padding(horizontal = 8.dp, vertical = 2.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        DittoText(label, style = Ditto.type.caption, color = colors.accentText)
+    }
 }
 
 /** A blank line between blocks with the caret on it, shown as an empty paragraph. */
@@ -271,6 +475,23 @@ internal class Pending(val line: Int, val lines: Int, offset: Int, length: Int) 
 internal class TopEntry(val node: Node, val id: Long, val key: String?) {
     /** Added to the node offsets to get offsets in the current text. */
     var shift = 0
+
+    /** Where [node] starts and ends ([startOf], [endOf]), found once: every key asks it of every block. */
+    val from: Int? = startOf(node)
+    val to: Int? = endOf(node)
+
+    private var lines = 0
+
+    /** How many lines of [buffer] it stands on, found once: an edit in it makes another entry. */
+    fun lines(buffer: TextBuffer): Int {
+        if (lines == 0) {
+            val from = from
+            val to = to
+            lines = if (from == null || to == null) 1
+            else (buffer.placeOf(maxOf(0, to + shift - 1)).line - buffer.placeOf(from + shift).line + 1).coerceAtLeast(1)
+        }
+        return lines
+    }
 }
 
 /** Rendering context for one top-level block of the live view. */
@@ -309,9 +530,46 @@ internal class Leaf(val block: LiveBlock, val node: Node) {
 
     val attached: Boolean get() = coordinates?.isAttached == true
 
-    fun toSource(display: Int, after: Boolean = false): Int = if (map.isEmpty) start else map.toSource(display, after) + shift
+    /** An empty list item with its marker hidden takes a caret after its marker, where its text goes. */
+    fun toSource(display: Int, after: Boolean = false): Int = when {
+        !map.isEmpty -> map.toSource(display, after) + shift
+        node is ListItem -> end
+        else -> start
+    }
 
     fun toDisplay(offset: Int): Int = if (map.isEmpty) 0 else map.toDisplay(offset - shift)
+
+    /** Whether some selection holds text of it. */
+    val selected: Boolean get() = state.editor.let { editor -> editor.selections.any { !it.empty && editor.buffer.offsetOf(it.start) < end && editor.buffer.offsetOf(it.end) > start } }
+
+    /** Brings a place in a table wider than the view into sight sideways. */
+    val bringer = androidx.compose.foundation.relocation.BringIntoViewRequester()
+
+    /** Marks the matches Find found in it, the current one in its own colour. */
+    private fun DrawScope.drawFound() {
+        val editor = state.editor
+        val found = editor.found?.takeIf { it.revision == editor.revision } ?: return
+        val from = start
+        val to = end
+        // The first match that ends after its start.
+        var low = 0
+        var high = found.ends.size
+        while (low < high) {
+            val mid = (low + high) ushr 1
+            if (found.ends[mid] <= from) low = mid + 1 else high = mid
+        }
+        val palette = state.theme.palette
+        var i = low
+        while (i < found.starts.size && found.starts[i] < to) {
+            val current = i == found.current
+            val border = if (current) palette.searchMatchCurrentBorder else palette.searchMatchBorder
+            for (box in hits.boxes(toDisplay(max(found.starts[i], from)), toDisplay(min(found.ends[i], to)))) {
+                drawRect(if (current) palette.searchMatchCurrent else palette.searchMatch, box.topLeft, box.size)
+                if (border != null) drawRect(border, box.topLeft, box.size, style = androidx.compose.ui.graphics.drawscope.Stroke(density))
+            }
+            i++
+        }
+    }
 
     fun drawSelections(scope: DrawScope) = with(scope) {
         val editor = state.editor
@@ -324,6 +582,7 @@ internal class Leaf(val block: LiveBlock, val node: Node) {
             if (to <= from) continue
             for (box in hits.boxes(toDisplay(from), toDisplay(to))) drawRect(colour, box.topLeft, box.size)
         }
+        drawFound()
     }
 
     /** Underlines the link that Ctrl and the pointer are on, in the link's colour: a Ctrl+click opens it. */
@@ -336,6 +595,23 @@ internal class Leaf(val block: LiveBlock, val node: Node) {
             val from = word.range.first
             val to = word.range.last + 1
             if (from < start || to > end) continue
+            for (box in hits.boxes(toDisplay(from), toDisplay(to))) squiggle(colour, box.left, box.right, box.bottom - 1.5f * density, density)
+        }
+    }
+
+    /** Underlines the problems found in this block's code, as a code view does. */
+    fun drawProblems(scope: DrawScope) = with(scope) {
+        val assist = state.assist ?: return@with
+        if (node !is ditto.commonmark.node.FencedCodeBlock) return@with
+        val problems = assist.problems
+        if (problems.size == 0) return@with
+        problems.version
+        val buffer = state.editor.buffer
+        for (problem in problems.on(buffer.placeOf(start).line, buffer.placeOf(end).line)) {
+            val from = max(buffer.offsetOf(problem.start), start)
+            val to = min(buffer.offsetOf(problem.end), end)
+            if (to <= from) continue
+            val colour = if (problem.error) state.theme.palette.error else state.theme.palette.warning
             for (box in hits.boxes(toDisplay(from), toDisplay(to))) squiggle(colour, box.left, box.right, box.bottom - 1.5f * density, density)
         }
     }
@@ -376,16 +652,24 @@ internal class LiveState(
     private val partLines: Int = MarkdownSections.LINES,
     /** Blocks of parts read held before those far from the view are let go of. */
     private val keep: Int = KEPT,
+    /** Characters past which a paragraph beside a change is not read again with it. */
+    private val longParagraph: Int = LONG_PARAGRAPH,
 ) : KeyView, RowMoves {
     lateinit var theme: CodeTheme
     lateinit var look: MarkdownLook
     var density = 1f
     var spelling: ditto.ide.code.SpellMarks? = null
 
+    /** What finds the problems in the blocks that run, once the document was run; and the one the pointer is on. */
+    var assist: NotebookAssist? = null
+    var problem: ditto.ide.code.CodeMark? by mutableStateOf(null)
+        private set
+
     /** Told of a right click, with the place and the window point; null where the view has no menu. */
     var onContextMenu: ((Place, androidx.compose.ui.unit.IntOffset) -> Unit)? = null
     val windowPlace = toolkit.ui.WindowPlace()
     var onLink: (String) -> Unit = {}
+    var requestFocus: (() -> Unit)? = null
     lateinit var scope: CoroutineScope
 
     /** The editor's text, read where it lies: no copy of it is made or kept up to date. */
@@ -412,7 +696,57 @@ internal class LiveState(
         if (subscription == null) subscription = editor.buffer.listen(::changed)
     }
 
+    /** The sections opened and closed by hand, by where each begins, which follows the text's changes. */
+    private var toggled by mutableStateOf<Map<Int, Boolean>>(emptyMap())
+
+    /** Whether [details] is open: as it was last clicked, else as its tag says, and always with a caret past its summary. */
+    fun isOpen(details: HtmlDetails, shift: Int): Boolean {
+        val from = startOf(details) ?: return details.open
+        return holdsCaret(details, shift) || toggled[from + shift] ?: details.open
+    }
+
+    // Whatever is put away (Escape), so the text about a caret does not go from under it.
+    private fun holdsCaret(details: HtmlDetails, shift: Int): Boolean {
+        val from = endOf(details.head) ?: return false
+        val to = endOf(details) ?: return false
+        return editor.selections.any { editor.buffer.offsetOf(it.caret) - shift in from + 1..to }
+    }
+
+    /** Opens [details], or closes it, a caret in it going to its summary. */
+    fun toggle(details: HtmlDetails, shift: Int) {
+        val from = startOf(details) ?: return
+        val open = isOpen(details, shift)
+        if (open && holdsCaret(details, shift)) {
+            placeCaret(endOf(details.head.lastChild) ?: endOf(details.head), shift)
+            away = true
+        }
+        toggled = toggled + (from + shift to !open)
+    }
+
+    /** Puts the caret at [offset] of a node [shift] on, and the keyboard here. */
+    fun placeCaret(offset: Int?, shift: Int) {
+        editor.selectOne(editor.buffer.placeOf(((offset ?: return) + shift).coerceIn(0, text.length)))
+        away = false
+        requestFocus?.invoke()
+    }
+
+    /** Whether a caret is in [tags], a section's opening or closing tag, and in none of the blocks it holds. */
+    fun inTags(tags: Node, shift: Int): Boolean {
+        val from = startOf(tags) ?: return false
+        val to = endOf(tags) ?: return false
+        return caretsAt(shift).any { caret -> caret in from..to && generateSequence(tags.firstChild) { it.next }.none { caret in (startOf(it) ?: -1)..(endOf(it) ?: -2) } }
+    }
+
+    /** How the tables show: sorted, or a page of one. */
+    val tables = TablesShown()
+
     private fun changed(change: ditto.ide.code.TextChange) {
+        tables.changed(change, editor.buffer.offsetOf(change.start))
+        if (toggled.isNotEmpty()) {
+            val at = editor.buffer.offsetOf(change.start)
+            val delta = change.insertedLength - change.removedLength
+            toggled = toggled.entries.mapNotNull { (from, open) -> if (from >= at + change.removedLength) from + delta to open else if (from < at) from to open else null }.toMap()
+        }
         if (read) {
             val at = editor.buffer.offsetOf(change.start)
             val delta = change.insertedLength - change.removedLength
@@ -432,12 +766,17 @@ internal class LiveState(
 
     var entries: List<TopEntry> = emptyList()
         private set
+    var parsedRevision = -1L
+        private set
     private var items: List<TopEntry> = emptyList()
     private var gapIndex = -1
     private var definitions: String? = null
     private var nextId = 0L
 
     private val leaves = ArrayList<Leaf>()
+
+    // The header cells of the tables, whose arrows sort them.
+    private val heads = ArrayList<Leaf>()
     private var sorted: List<Leaf>? = null
     private var sortedFor = -1L
 
@@ -476,10 +815,12 @@ internal class LiveState(
             definitionTouched = false
             reparseWhole()
             expandCarets()
+            parsedRevision = editor.revision
             return entries
         }
         if (dirtyTo < 0) {
             expandCarets()
+            parsedRevision = editor.revision
             return entries
         }
         // Where "]:" was typed or taken, the definitions may differ: a text read in parts tells by finding them again.
@@ -491,11 +832,13 @@ internal class LiveState(
         if (around == null) {
             reparseWhole()
             expandCarets()
+            parsedRevision = editor.revision
             return entries
         }
         entries = around
         sorted = null
         expandCarets()
+        parsedRevision = editor.revision
         return entries
     }
 
@@ -530,7 +873,7 @@ internal class LiveState(
         val buffer = editor.buffer
         for (selection in editor.selections) {
             val offset = buffer.offsetOf(selection.caret)
-            val index = entries.indexOfFirst { (endOf(it.node) ?: -1) + it.shift >= offset }
+            val index = entries.indexOfFirst { (it.to ?: -1) + it.shift >= offset }
             if (index >= 0 && entries[index].node is Pending) expand(index)
         }
     }
@@ -572,21 +915,21 @@ internal class LiveState(
         val a = shown[first.coerceIn(0, shown.lastIndex)]
         val b = shown[last.coerceIn(0, shown.lastIndex)]
         val buffer = editor.buffer
-        val from = ((startOf(a.node) ?: 0) + a.shift).coerceIn(0, buffer.length)
-        val to = ((endOf(b.node) ?: 0) + b.shift).coerceIn(0, buffer.length)
+        val from = ((a.from ?: 0) + a.shift).coerceIn(0, buffer.length)
+        val to = ((b.to ?: 0) + b.shift).coerceIn(0, buffer.length)
         editor.shown(buffer.placeOf(from).line, buffer.placeOf(to).line)
     }
 
     /** Reads part [index] ([Pending]) with the text's definitions, its first block keeping its key so the view stays put. */
     private fun expand(index: Int) {
         val entry = entries[index]
-        val from = (startOf(entry.node) ?: return) + entry.shift
+        val from = (entry.from ?: return) + entry.shift
         val links = definitions.orEmpty().let { if (it.isEmpty()) it else it + "\n" }
         val shift = from - links.length
         // A fence left open at the part's end goes on into what follows, as the whole would read it: read with it.
         var last = index
         while (true) {
-            val to = (endOf(entries[last].node) ?: return) + entries[last].shift
+            val to = (entries[last].to ?: return) + entries[last].shift
             val region = text.subSequence(from, to).toString()
             val blocks = topBlocks(Markdown.parse(links + region)).filter { block -> (startOf(block) ?: 0) >= links.length && block !is Footnotes }
             val end = blocks.lastOrNull()
@@ -611,7 +954,7 @@ internal class LiveState(
         if (index == 0) return true
         val previous = entries[index - 1].node
         if (previous is ditto.commonmark.node.ListBlock) return false
-        var i = (startOf(entries[index].node) ?: return false) + entries[index].shift - 1
+        var i = (entries[index].from ?: return false) + entries[index].shift - 1
         if (i < 0 || text[i] != '\n') return false
         i--
         while (i >= 0 && (text[i] == ' ' || text[i] == '\t')) i--
@@ -627,8 +970,8 @@ internal class LiveState(
         val buffer = editor.buffer
         val carets = editor.selections.map { buffer.offsetOf(it.caret) }
         val n = entries.size
-        fun start(k: Int) = (startOf(entries[k].node) ?: 0) + entries[k].shift
-        fun end(k: Int) = (endOf(entries[k].node) ?: 0) + entries[k].shift
+        fun start(k: Int) = (entries[k].from ?: 0) + entries[k].shift
+        fun end(k: Int) = (entries[k].to ?: 0) + entries[k].shift
         // A caret on the block, or on the blank lines after it, keeps it read.
         fun holdsCaret(k: Int): Boolean {
             val until = if (k + 1 < n) start(k + 1) else buffer.length + 1
@@ -679,8 +1022,8 @@ internal class LiveState(
         val changeFrom = dirtyFrom
         val oldEnd = dirtyTo - delta
         // Entry ranges, in offsets before the change.
-        fun from(index: Int) = (startOf(entries[index].node) ?: 0) + entries[index].shift
-        fun to(index: Int) = (endOf(entries[index].node) ?: 0) + entries[index].shift
+        fun from(index: Int) = (entries[index].from ?: 0) + entries[index].shift
+        fun to(index: Int) = (entries[index].to ?: 0) + entries[index].shift
         // Blank line before [at] (old offset, at or before the change), or the text start.
         fun blankBefore(at: Int): Boolean {
             var i = at - 1
@@ -707,6 +1050,10 @@ internal class LiveState(
         // A part not read beside the change stays so where the text can be read apart from it ([MarkdownSections]).
         if (sectioned && a < first && a < b && entries[a].node is Pending) a++
         if (sectioned && b > last && b > a && entries[b].node is Pending) b--
+        // Nor is a long paragraph beside it read again (a picture's base64 is millions of characters): a blank line parts it.
+        fun long(index: Int) = entries[index].node is ditto.commonmark.node.Paragraph && to(index) - from(index) > longParagraph
+        if (first <= last && a < first && long(a)) a++
+        if (first <= last && b > last && long(b)) b--
         fun freshAt(at: Int) = MarkdownSections.fresh(editor.buffer.line(editor.buffer.placeOf(at).line))
         while (a > 0 && (!blankBefore(from(a)) || entries[a - 1].node is ditto.commonmark.node.ListBlock || entries[a - 1].node is Pending && !freshAt(from(a)))) a--
         if (sectioned && (first..last).any { it in entries.indices && (hasDefinition(entries[it].node) || entries[it].node is Pending) } && !sameDefinitions()) return null
@@ -720,6 +1067,8 @@ internal class LiveState(
             if (!sectioned && ("]:" in region || (a..b).any { hasDefinition(entries[it].node) })) return null
             val document = Markdown.parse(links + region)
             val blocks = topBlocks(document).filter { block -> (startOf(block) ?: 0) >= links.length && block !is Footnotes }
+            // A section's tag without its other pairs with one beyond these blocks, or did.
+            if (!sectioned && blocks.any { it is HtmlBlock && DetailsReader.depth(it.literal) != 0 }) return null
             val lastBlock = blocks.lastOrNull()
             val unclosed = lastBlock is FencedCodeBlock && lastBlock.closingFenceLength == null
             // Before a part not read, only an unclosed fence goes on: the part starts where nothing else does.
@@ -729,7 +1078,9 @@ internal class LiveState(
                 return@repeat
             }
             val shift = start - links.length
-            val read = blocks.map { block -> TopEntry(block, nextId++, text.substring((startOf(block) ?: 0) + shift, (endOf(block) ?: 0) + shift)).also { it.shift = shift } }
+            // As many blocks as there were are the same ones, edited: each stays in its place, with what its lines keep.
+            val same = blocks.size == b - a + 1
+            val read = blocks.mapIndexed { i, block -> TopEntry(block, if (same) entries[a + i].id else nextId++, text.substring((startOf(block) ?: 0) + shift, (endOf(block) ?: 0) + shift)).also { it.shift = shift } }
             for (index in b + 1..entries.lastIndex) entries[index].shift += delta
             return entries.subList(0, a) + read + entries.subList(b + 1, entries.size)
         }
@@ -755,7 +1106,7 @@ internal class LiveState(
             val to = endOf(block)
             val key = if (block is Footnotes || from == null || to == null) null else text.substring(from, to)
             val kept = key?.let { pool[it]?.removeFirstOrNull() }
-            if (kept != null) kept.also { it.shift = from!! - startOf(it.node)!! } else TopEntry(block, nextId++, key)
+            if (kept != null) kept.also { it.shift = from!! - it.from!! } else TopEntry(block, nextId++, key)
         }
         entries = next
         definitions = defined
@@ -800,9 +1151,10 @@ internal class LiveState(
         var index = 0
         for (entry in entries) {
             if (entry.node is Footnotes) break
-            val from = (startOf(entry.node) ?: continue) + entry.shift
-            val to = (endOf(entry.node) ?: continue) + entry.shift
+            val from = (entry.from ?: continue) + entry.shift
+            val to = (entry.to ?: continue) + entry.shift
             if (offset in from..to) return null
+            if (offset == to + 1 && trailingParagraph(entry.node)?.let { pendingHardBreak(it, entry.shift) } == true) return null
             if (to < offset) index++
         }
         val start = buffer.offsetOf(Place(caret.line, 0))
@@ -839,7 +1191,12 @@ internal class LiveState(
         val out = HashSet<Node>()
         fun visit(n: Node) {
             val s = if (n is HardLineBreak || n is SoftLineBreak) endOf(n.previous) else startOf(n)
-            val e = if (n is HardLineBreak || n is SoftLineBreak) startOf(n.next) else endOf(n)
+            val rawE = if (n is HardLineBreak || n is SoftLineBreak) startOf(n.next) else endOf(n)
+            // A hard break's `\` or trailing spaces live on the previous line; stop at `\n` so a caret on the next
+            // line does not uncover markup on the line above.
+            val e = if (n is HardLineBreak && s != null && rawE != null) {
+                (s until rawE).firstOrNull { text.getOrNull(it + shift) == '\n' } ?: s
+            } else rawE
             if (s != null && e != null && carets.any { it in s..e }) out += n
             val paired = if (n is HtmlInline) listOf("kbd", "u").firstOrNull { n.literal.lowercase().let { tag -> tag == "<$it>" || tag.startsWith("<$it ") } } else null
             if (n is HtmlInline && paired != null) {
@@ -859,6 +1216,60 @@ internal class LiveState(
         }
         visit(node)
         return out
+    }
+
+    /** Deepest trailing [Paragraph] inside [node], or null if [node] ends in another block. */
+    private fun trailingParagraph(node: Node): Paragraph? {
+        var cur: Node? = node
+        while (cur != null && cur !is Paragraph) cur = cur.lastChild
+        return cur
+    }
+
+    /**
+     * Whether [node] is a paragraph ending with an unescaped `\` followed by `\n` with a caret on that empty next line
+     * (e.g. just after Shift+Enter). CommonMark parses a trailing `\` before a blank line as literal text until the next
+     * line has content; rendering it as an in-progress hard break avoids flashing a literal `\` and a paragraph gap.
+     */
+    fun pendingHardBreak(node: Node, shift: Int): Boolean {
+        if (node !is Paragraph) return false
+        val last = node.lastChild as? TextNode ?: return false
+        if (!last.literal.endsWith('\\')) return false
+        val to = endOf(node) ?: return false
+        val rawTo = to + shift
+        if (rawTo <= 0 || rawTo >= text.length || text[rawTo] != '\n') return false
+        var slashes = 0
+        var k = rawTo - 1
+        while (k >= 0 && text[k] == '\\') {
+            slashes++
+            k--
+        }
+        if (slashes % 2 == 0) return false
+        val afterNl = rawTo + 1
+        if (afterNl < text.length && text[afterNl] != '\n') return false
+        return caretsAt(shift).any { it == to + 1 }
+    }
+
+    /** The furthest caret raw offset inside [from]..[limit], or [from] if none lies past [from]. */
+    fun caretLimitIn(from: Int, limit: Int, shift: Int): Int {
+        if (limit <= from) return from
+        val carets = caretsAt(shift)
+        var maxAt = from
+        for (c in carets) if (c in (from + 1)..limit && c > maxAt) maxAt = c
+        return maxAt
+    }
+
+    /** Whether [item]'s list marker (`- `, `1. `, `- [ ] `) is shown as editable text: a caret is in it (or on an empty item). */
+    fun markerRevealed(item: ListItem, shift: Int): Boolean {
+        val carets = caretsAt(shift)
+        if (carets.isEmpty()) return false
+        val from = startOf(item) ?: return false
+        val first = generateSequence(item.firstChild) { it.next }.firstOrNull { it !is ditto.commonmark.ext.task.list.items.TaskListItemMarker }
+        if (first == null) {
+            val to = endOf(item) ?: from
+            return carets.any { it in from..to }
+        }
+        val contentStart = itemContentStart(item, first, Shifted(text, shift)) ?: return false
+        return carets.any { it in from until contentStart }
     }
 
     /** Whether a non-text block shows its source: a caret is in it (for a table: outside every cell). */
@@ -884,7 +1295,29 @@ internal class LiveState(
             }
         }
         collect(node)
-        return inside.any { caret -> cells.none { cell -> caret in (startOf(cell) ?: -1)..(endOf(cell) ?: -2) } }
+        // A caret inside any cell (including padding spaces of empty or trimmed cells) stays in the rendered grid;
+        // only the delimiter row or offsets outside every cell show raw table source.
+        return inside.any { caret ->
+            cells.none { cell ->
+                val s = startOf(cell) ?: return@none false
+                val e = endOf(cell) ?: return@none false
+                caret in s..e
+            }
+        }
+    }
+
+    /**
+     * Where a caret is on an empty line of [quote], a quote (its `>` and no more) or a collapsible section, in none of its blocks and after an alert's
+     * marker, as an offset of the node's; null where none is.
+     */
+    fun emptyLineIn(quote: Node, shift: Int): Int? {
+        val from = (quote.firstChild as? AlertTitle)?.let { endOf(it) } ?: startOf(quote) ?: return null
+        val to = endOf(quote) ?: return null
+        return caretsAt(shift).firstOrNull { caret ->
+            if (caret !in from..to || generateSequence(quote.firstChild) { it.next }.any { caret in (startOf(it) ?: -1)..(endOf(it) ?: -2) }) return@firstOrNull false
+            val line = editor.buffer.line(editor.buffer.placeOf(caret + shift).line)
+            line.all { it == '>' || it == ' ' || it == '\t' }
+        }
     }
 
     /** Toggles [item]'s task box between `[ ]` and `[x]`. */
@@ -902,11 +1335,13 @@ internal class LiveState(
 
     fun register(leaf: Leaf) {
         leaves += leaf
+        if (TablesShown.sorts(leaf.node)) heads += leaf
         sorted = null
     }
 
     fun unregister(leaf: Leaf) {
         leaves -= leaf
+        if (leaf.node is TableCell) heads -= leaf
         sorted = null
     }
 
@@ -922,7 +1357,7 @@ internal class LiveState(
 
     /**
      * The leaf that draws a caret at [offset]: the leaf containing it, else (hidden markup such as a list marker or a
-     * table bar) the next leaf, else the previous one.
+     * table bar) the next leaf, else the previous one; null in a table's row that another page shows.
      */
     fun ownerOf(offset: Int): Leaf? {
         val leaves = ordered()
@@ -940,6 +1375,8 @@ internal class LiveState(
         if (found >= 0 && offset <= leaves[found].end) return leaves[found]
         // Spaces typed at a line's end lie past its leaf (the parser trims them): the caret is still at that line's end.
         if (found >= 0 && onlyBlanks(leaves[found].end, offset)) return leaves[found]
+        // In a table's row that another page shows, no leaf draws it.
+        if (tables.hiding(offset) != null) return null
         return leaves.getOrNull(found + 1) ?: leaves.getOrNull(found)
     }
 
@@ -1025,6 +1462,13 @@ internal class LiveState(
     private var pointerAt: Offset? = null
     private var ctrlHeld = false
 
+    /** Clears held link-modifier state when focus leaves the view or window, or after following a link. */
+    fun clearCtrl() {
+        if (!ctrlHeld && hoveredLink == null && pointerIcon == PointerIcon.Text) return
+        ctrlHeld = false
+        hovering(pointerAt)
+    }
+
     /** Hears Ctrl (or Cmd on macOS) pressed or let go, so the link under the pointer shows as one or stops. */
     fun ctrlKey(event: KeyEvent) {
         val isLinkModifier = event.key == Key.CtrlLeft || event.key == Key.CtrlRight ||
@@ -1036,16 +1480,41 @@ internal class LiveState(
         hovering(pointerAt)
     }
 
+    /** The header cell at a view point, its padding too, and whether the point is on its arrow, at its right. */
+    private fun headAt(point: Offset): Pair<Leaf, Boolean>? {
+        if (heads.isEmpty()) return null
+        val root = root ?: return null
+        val info = list.layoutInfo
+        // Only the block under the point is asked: its heads are few.
+        val item = info.visibleItemsInfo.firstOrNull { (point.y - info.beforeContentPadding).let { y -> y >= it.offset && y < it.offset + it.size } } ?: return null
+        val entry = items.getOrNull(item.index) ?: return null
+        val padX = CELL_X * density
+        val padY = CELL_Y * density
+        for (leaf in heads) {
+            if (leaf.block.entry !== entry) continue
+            val coordinates = leaf.coordinates?.takeIf { it.isAttached } ?: continue
+            val local = coordinates.localPositionOf(root, point)
+            if (local.y < -padY || local.y > coordinates.size.height + padY || local.x < -padX || local.x > coordinates.size.width + padX) continue
+            return leaf to (local.x >= coordinates.size.width)
+        }
+        return null
+    }
+
     /** The pointer at [point] (null: gone from the view): what it looks like there, and the link it shows. */
     private fun hovering(point: Offset?) {
         pointerAt = point
+        if (assist != null || problem != null) problem = point?.let(::placeAt)?.let { assist?.problemAt(it) }
         val link = if (ctrlHeld && point != null) linkSpanAt(point) else null
         if (link?.first !== hoveredLink?.first || link?.second !== hoveredLink?.second) hoveredLink = link
-        pointerIcon = if (link != null) PointerIcon.Hand else PointerIcon.Text
+        val head = point?.let(::headAt)
+        tables.hovered = head?.first?.node
+        tables.onArrow = head?.second == true
+        pointerIcon = if (link != null || tables.onArrow) PointerIcon.Hand else PointerIcon.Text
     }
 
     /** Follows [link]: a footnote's reference and its back-link put the caret at each other; any other is [onLink]'s. */
     private fun follow(link: String) {
+        clearCtrl()
         val (index, node) = footnoteTarget(items.map { it.node }, link) ?: return onLink(link)
         val offset = (startOf(node) ?: return) + items[index].shift
         editor.selectOne(editor.buffer.placeOf(offset))
@@ -1056,24 +1525,39 @@ internal class LiveState(
     private fun itemIndexOf(offset: Int): Int {
         for ((index, entry) in items.withIndex()) {
             if (entry.node is Footnotes) return index
-            val to = (endOf(entry.node) ?: continue) + entry.shift
+            val to = (entry.to ?: continue) + entry.shift
             if (offset <= to) return index
         }
         return items.lastIndex
     }
 
-    /** Scrolls so the primary caret is at least a line inside the view; scrolls to its block first if not composed. */
-    fun reveal() {
+    /**
+     * Scrolls so the primary caret is at least a line inside the view; scrolls to its block first if not composed.
+     * When [immediate] is true (before the next frame, with unchanged text), avoids jump-scrolling a block that is
+     * already visible whose leaf has not yet composed (e.g. a blank-line [Gap] or an opening section).
+     */
+    fun reveal(immediate: Boolean = false) {
         val buffer = editor.buffer
         val offset = buffer.offsetOf(editor.primary.caret)
         val index = itemIndexOf(offset)
         if (index < 0) return
+        tables.hiding(offset)?.let { table ->
+            table.turnTo(offset)
+            if (!immediate) scope.launch {
+                // Its page is composed in the next frame, and laid out by the one after.
+                repeat(2) { withFrameNanos { } }
+                reveal()
+            }
+            return
+        }
         val visible = list.layoutInfo.visibleItemsInfo
         val leaf = ownerOf(offset)
         val view = root?.size?.height?.toFloat() ?: return
-        if (visible.none { it.index == index } || leaf == null || !leaf.attached) {
-            scope.launch {
-                list.scrollToItem(index)
+        val inView = visible.any { it.index == index }
+        if (!inView || leaf == null || !leaf.attached) {
+            if (immediate && inView) return
+            list.requestScrollToItem(index)
+            if (!immediate) scope.launch {
                 withFrameNanos { }
                 reveal()
             }
@@ -1085,6 +1569,9 @@ internal class LiveState(
         val margin = lineHeight
         if (top < margin) list.dispatchRawDelta(top - margin)
         else if (bottom > view - margin) list.dispatchRawDelta(bottom - view + margin)
+        if (!immediate && leaf.node is TableCell) scope.launch {
+            leaf.bringer.bringIntoView(androidx.compose.ui.geometry.Rect(box.left - margin, box.top, box.right + margin, box.bottom))
+        }
     }
 
     // KeyView.
@@ -1131,37 +1618,107 @@ internal class LiveState(
     }
 
     override fun step(buffer: TextBuffer, place: Place, rows: Int, x: Int): Place {
+        val offset = buffer.offsetOf(place)
+        tables.hiding(offset)?.let { table -> return buffer.placeOf(table.rowsFrom(offset, if (rows > 0) 1 else -1) ?: table.rowsFrom(offset, 0) ?: offset) }
         val (leaf, display) = locate(buffer, place) ?: return LineRows(buffer).step(buffer, place, rows, 0)
         val all = rows()
         var current = all.firstOrNull { it.leaf === leaf && it.line == leaf.hits.lineOf(display) } ?: return LineRows(buffer).step(buffer, place, rows, 0)
         val down = rows > 0
         repeat(abs(rows)) {
-            val band = if (down) all.filter { it.top >= current.bottom - 0.5f } else all.filter { it.bottom <= current.top + 0.5f }
-            if (band.isEmpty()) {
+            val threshold = if (down) current.bottom - 0.5f else current.top + 0.5f
+            var hasSameLeaf = false
+            var edge = if (down) Float.POSITIVE_INFINITY else Float.NEGATIVE_INFINITY
+            var foundAny = false
+            for (r in all) {
+                val matches = if (down) r.top >= threshold else r.bottom <= threshold
+                if (!matches) continue
+                foundAny = true
+                if (r.leaf === current.leaf) hasSameLeaf = true
+                if (down) {
+                    if (r.top < edge) edge = r.top
+                } else {
+                    if (r.bottom > edge) edge = r.bottom
+                }
+            }
+            // From the last row a page of a table shows, or its first, to the next page or the one before.
+            val over = tables.holding(current.leaf.node)?.overThePage(current.leaf.node, down)
+            if (over != null && !hasSameLeaf) return buffer.placeOf(over)
+            if (!foundAny) {
                 // No rendered row further: go to the text's end or start, or step one source line if blocks beyond
                 // are not composed.
                 val past = if (down) buffer.lineCount - 1 > buffer.placeOf(current.leaf.end).line else buffer.placeOf(current.leaf.start).line > 0
                 return if (!past) (if (down) buffer.end else Place.START) else LineRows(buffer).step(buffer, buffer.placeOf(if (down) current.leaf.end else current.leaf.start), if (down) 1 else -1, 0)
             }
-            val edge = if (down) band.minOf { it.top } else band.maxOf { it.bottom }
-            val nearest = band.filter { if (down) it.top <= edge + 1f else it.bottom >= edge - 1f }
-            current = nearest.minBy { row -> if (x < row.left) row.left - x else if (x > row.right) x - row.right else 0f }
+            var best: Row? = null
+            var bestDist = Float.POSITIVE_INFINITY
+            for (r in all) {
+                val matches = if (down) r.top >= threshold && r.top <= edge + 1f else r.bottom <= threshold && r.bottom >= edge - 1f
+                if (!matches) continue
+                val dist = if (x < r.left) r.left - x else if (x > r.right) x - r.right else 0f
+                if (dist < bestDist) {
+                    bestDist = dist
+                    best = r
+                }
+            }
+            current = best!!
         }
         val target = current.leaf
         val local = (target.coordinates?.takeIf { it.isAttached }?.let { root?.let { r -> it.localPositionOf(r, Offset(x.toFloat(), 0f)).x } } ?: 0f)
         return buffer.placeOf(target.toSource(target.hits.offsetAt(current.line, local)))
     }
 
+    private fun firstBlockOf(item: ListItem): Node? =
+        generateSequence(item.firstChild) { it.next }.firstOrNull { it !is ditto.commonmark.ext.task.list.items.TaskListItemMarker }
+
+    /** The innermost list item that [leaf] is the first text of and whose marker starts before [offset]: `- > text` and `1. - text` have one marker behind another. */
+    private fun itemStartedBy(leaf: Leaf, offset: Int): ListItem? {
+        var node = leaf.node
+        while (true) {
+            val parent = node.parent ?: return null
+            val first = if (parent is ListItem) firstBlockOf(parent) else parent.firstChild
+            if (first !== node) return null
+            if (parent is ListItem && (startOf(parent) ?: return null) + leaf.block.entry.shift < offset) return parent
+            node = parent
+        }
+    }
+
+    /** In a table drawn as one, a change stays within its cells ([MarkdownTables.fitted]). */
+    override fun fitted(buffer: TextBuffer, selection: Selection, asked: CodeEditor.Replacement, deletes: Boolean): CodeEditor.Replacement? {
+        // Parse any changes not yet parsed by composition (keys can arrive between frames).
+        reparse()
+        val (table, shift) = blockAt(buffer.offsetOf(selection.start)) ?: return asked
+        if (table !is TableBlock) return asked
+        if (!selection.empty && blockAt(buffer.offsetOf(selection.end))?.first !== table) return asked
+        val header = buffer.placeOf((startOf(table) ?: return asked) + shift).line
+        return MarkdownTables.fitted(buffer, header, selection, asked, deletes)
+    }
+
     override fun home(buffer: TextBuffer, place: Place): Place {
+        buffer.offsetOf(place).let { offset -> tables.hiding(offset)?.rowsFrom(offset, 0) }?.let { return buffer.placeOf(it) }
         val (leaf, display) = locate(buffer, place) ?: return LineRows(buffer).home(buffer, place)
         val line = leaf.hits.lineOf(display)
-        return buffer.placeOf(leaf.toSource(leaf.hits.starts.getOrElse(line) { 0 }, after = true))
+        val start = leaf.toSource(leaf.hits.starts.getOrElse(line) { 0 }, after = true)
+        // At the start of an item's text already: its marker's start, which shows the marker to edit.
+        val offset = buffer.offsetOf(place)
+        if (line == 0 && offset <= start) itemStartedBy(leaf, offset)?.let { return buffer.placeOf(startOf(it)!! + leaf.block.entry.shift) }
+        return buffer.placeOf(start)
     }
 
     override fun end(buffer: TextBuffer, place: Place): Place {
+        buffer.offsetOf(place).let { offset -> tables.hiding(offset)?.endAt(offset) }?.let { return buffer.placeOf(it) }
         val (leaf, display) = locate(buffer, place) ?: return LineRows(buffer).end(buffer, place)
         val line = leaf.hits.lineOf(display)
-        return buffer.placeOf(leaf.toSource(leaf.hits.ends.getOrElse(line) { leaf.length }))
+        var end = leaf.hits.ends.getOrElse(line) { leaf.length }
+        // A row ends where the next begins, past the space or break between them, and a caret there stands on the
+        // next row: the row's own end is the character before, so that End stays on its row however often it is pressed.
+        val next = if (line + 1 < leaf.hits.lineCount) leaf.hits.starts[line + 1] else null
+        if (next != null && end >= next) {
+            end = next - 1
+        }
+        val to = buffer.placeOf(leaf.toSource(end))
+        // Never between the two halves of one character.
+        val halved = buffer.line(to.line).getOrNull(to.column)?.isLowSurrogate() == true
+        return if (halved) Place(to.line, to.column - 1) else to
     }
 
     override fun horizontal(buffer: TextBuffer, place: Place, right: Boolean, word: Boolean): Place? {
@@ -1177,7 +1734,9 @@ internal class LiveState(
                 if (source > offset && leaf.toDisplay(source) > display) return buffer.placeOf(source)
                 next++
             }
-            val after = leaves.getOrNull(leaves.indexOf(leaf) + 1) ?: return null
+            val table = tables.holding(leaf.node)
+            table?.beside(leaf.node, right = true)?.let { return buffer.placeOf(it) }
+            val after = (if (table != null) leaves.firstOrNull { it.start > table.to } else leaves.getOrNull(leaves.indexOf(leaf) + 1)) ?: return null
             return buffer.placeOf(after.toSource(0, after = true))
         } else {
             var next = display - 1
@@ -1186,7 +1745,19 @@ internal class LiveState(
                 if (source < offset && leaf.toDisplay(source) < display) return buffer.placeOf(source)
                 next--
             }
-            val before = leaves.getOrNull(leaves.indexOf(leaf) - 1) ?: return null
+            // At the start of a list item whose marker is hidden, step into the marker so it reveals as editable text.
+            val item = itemStartedBy(leaf, offset)
+            if (item != null) {
+                if (item === leaf.node.parent) return buffer.placeOf(offset - 1)
+                val content = firstBlockOf(item)?.let { itemContentStart(item, it, Shifted(text, leaf.block.entry.shift)) }
+                if (content != null) return buffer.placeOf(minOf(offset, content + leaf.block.entry.shift) - 1)
+            }
+            // At the start of a section's summary, into its tags, which then show.
+            val head = leaf.node.parent as? DetailsHead
+            if (head != null && head.firstChild === leaf.node && offset > 0) return buffer.placeOf(offset - 1)
+            val table = tables.holding(leaf.node)
+            table?.beside(leaf.node, right = false)?.let { return buffer.placeOf(it) }
+            val before = (if (table != null) leaves.lastOrNull { it.end < table.from } else leaves.getOrNull(leaves.indexOf(leaf) - 1)) ?: return null
             return buffer.placeOf(before.toSource(before.length))
         }
     }
@@ -1195,11 +1766,12 @@ internal class LiveState(
 
     /**
      * Escape, with one caret and nothing selected, puts the caret away ([away]); any other key brings it back, and goes
-     * on to do what it does. Escape with several carets, or a selection, leaves one caret first, as everywhere.
+     * on to do what it does. Escape with several carets, or a selection, leaves one caret first, as everywhere, and with
+     * the completion list open closes that.
      */
     fun awayKey(event: KeyEvent): Boolean {
         if (event.type != KeyEventType.KeyDown) return false
-        if (event.key == Key.Escape && editor.selections.size == 1 && editor.primary.empty && !away) {
+        if (event.key == Key.Escape && editor.selections.size == 1 && editor.primary.empty && !away && assist?.completion?.open == null) {
             away = true
             return true
         }
@@ -1213,6 +1785,9 @@ internal class LiveState(
         var lastPoint = Offset.Zero
         var dragFrom: Pair<Place, Place>? = null
         var dragUnit = 1
+        // A press uncovers the markup it lands in, which moves the text under a still pointer: the press selects only
+        // once the pointer itself has moved.
+        var dragging = false
         while (true) {
             val event = awaitPointerEvent()
             val change = event.changes.firstOrNull() ?: continue
@@ -1220,9 +1795,10 @@ internal class LiveState(
                 PointerEventType.Scroll -> {
                     // A code block scrolled sideways by it took it.
                     if (change.isConsumed) continue
+                    ctrlHeld = event.keyboardModifiers.let { it.pointerCtrl || (ditto.ide.Disk.mac && it.pointerMeta) }
                     // As many lines a notch as the system scrolls, a page where it turns a notch into one.
                     val page = (list.layoutInfo.viewportSize.height / lineHeight).coerceAtLeast(1f)
-                    list.dispatchRawDelta(event.wheelLines(change.scrollDelta.y, page) * lineHeight)
+                    list.dispatchRawDelta(event.wheelLines(event.wheelNotches().y, page) * lineHeight)
                     change.consume()
                     // The text moved under a pointer that did not: what it is on now, after the layout.
                     this@LiveState.scope.launch { withFrameNanos { }; hovering(pointerAt) }
@@ -1239,6 +1815,12 @@ internal class LiveState(
                         continue
                     }
                     if (change.isConsumed || !event.buttons.isPrimaryPressed) continue
+                    val head = headAt(change.position)
+                    if (head != null && head.second) {
+                        tables.sortBy(head.first.node, head.first.block.entry, adding = event.keyboardModifiers.pointerShift)
+                        change.consume()
+                        continue
+                    }
                     away = false
                     focus.requestFocus()
                     val point = change.position
@@ -1248,6 +1830,7 @@ internal class LiveState(
                     lastPoint = point
                     val modifiers = event.keyboardModifiers
                     val linkMod = modifiers.pointerCtrl || (ditto.ide.Disk.mac && modifiers.pointerMeta)
+                    ctrlHeld = linkMod
                     if (linkMod && clicks == 1) {
                         val link = linkAt(point)
                         if (link != null) {
@@ -1263,6 +1846,7 @@ internal class LiveState(
                         else -> place to place
                     }
                     dragUnit = clicks
+                    dragging = false
                     dragFrom = from to to
                     if (modifiers.pointerShift && clicks == 1) {
                         val primary = editor.primary
@@ -1276,6 +1860,8 @@ internal class LiveState(
                     if (!event.buttons.isPrimaryPressed) hovering(change.position)
                     val from = dragFrom ?: continue
                     if (!event.buttons.isPrimaryPressed) continue
+                    if (!dragging && (change.position - lastPoint).getDistance() < DRAG_SLOP * density) continue
+                    dragging = true
                     val place = placeAt(change.position) ?: continue
                     val (a, b) = when (dragUnit) {
                         2 -> CodeActions.wordAt(editor.buffer, place)
@@ -1285,8 +1871,15 @@ internal class LiveState(
                     editor.select(listOf(if (a < from.first) Selection(from.second, a) else Selection(from.first, maxOf(b, from.second))))
                     change.consume()
                 }
-                PointerEventType.Release -> dragFrom = null
-                PointerEventType.Exit -> hovering(null)
+                PointerEventType.Release -> {
+                    dragFrom = null
+                    ctrlHeld = event.keyboardModifiers.let { it.pointerCtrl || (ditto.ide.Disk.mac && it.pointerMeta) }
+                    if (!event.buttons.isPrimaryPressed) hovering(change.position)
+                }
+                PointerEventType.Exit -> {
+                    ctrlHeld = false
+                    hovering(null)
+                }
                 else -> {}
             }
         }
@@ -1333,14 +1926,30 @@ internal class LiveState(
         return null
     }
 
+    /** The block ending last before [offset] where [holder] holds it, a section or (null, the document) the top level, and its shift. */
+    fun blockBefore(holder: Node?, offset: Int, shift: Int): Pair<Node, Int>? =
+        if (holder is HtmlDetails) generateSequence(holder.lastChild) { it.previous }.firstOrNull { (endOf(it) ?: Int.MAX_VALUE) + shift < offset }?.let { it to shift }
+        else entryBefore(offset)?.let { it.node to it.shift }
+
+    /** The block starting first after [offset] where [holder] holds it, and its shift, as [blockBefore]. */
+    fun blockAfter(holder: Node?, offset: Int, shift: Int): Pair<Node, Int>? =
+        if (holder is HtmlDetails) generateSequence(holder.firstChild) { it.next }.firstOrNull { (startOf(it) ?: -1) + shift > offset }?.let { it to shift }
+        else entryAfter(offset)?.let { it.node to it.shift }
+
     /** The last top-level entry ending before [offset]. */
-    fun entryBefore(offset: Int): TopEntry? = entries.lastOrNull { entry -> entry.node !is Footnotes && ((endOf(entry.node) ?: Int.MAX_VALUE) + entry.shift) < offset }
+    fun entryBefore(offset: Int): TopEntry? = entries.lastOrNull { entry -> entry.node !is Footnotes && ((entry.to ?: Int.MAX_VALUE) + entry.shift) < offset }
 
     /** The first top-level entry starting after [offset]. */
-    fun entryAfter(offset: Int): TopEntry? = entries.firstOrNull { entry -> entry.node !is Footnotes && ((startOf(entry.node) ?: -1) + entry.shift) > offset }
+    fun entryAfter(offset: Int): TopEntry? = entries.firstOrNull { entry -> entry.node !is Footnotes && ((entry.from ?: -1) + entry.shift) > offset }
 
     internal companion object {
         const val GAP_ID = Long.MIN_VALUE
+
+        /** How far, in dp, a pressed pointer moves before it selects. */
+        const val DRAG_SLOP = 3f
+
+        /** Characters past which a paragraph is long: a picture's in base64, not prose. */
+        const val LONG_PARAGRAPH = 16_384
 
         /** A text longer than this is read in parts ([MarkdownSections]), only those near the view: 8M characters. */
         const val SECTIONED_CHARS = 8 shl 20
@@ -1358,7 +1967,7 @@ internal class LiveState(
 
 /**
  * Live view keys handled before [CodeKeys]. Enter: new paragraph, next list item, or next quote paragraph; on an empty
- * item, ends the list. Shift+Enter: hard line break. Backspace at a block start: joins with the previous paragraph, or
+ * item, ends the list; after an alert's marker, the alert's text. Shift+Enter: hard line break. Backspace at a block start: joins with the previous paragraph, or
  * removes the list marker or quote mark. Delete at a paragraph end: joins the next paragraph.
  */
 /** Keys that only change what others do, which bring no caret back. */
@@ -1411,6 +2020,15 @@ internal object LiveKeys {
         val offset = buffer.offsetOf(selection.start)
         // Between blocks: start a paragraph.
         val (block, blockShift) = state.blockAt(offset) ?: return insert(editor, "\n\n")
+        // Between a section's blocks: start a paragraph, as between the document's.
+        if (block is HtmlDetails) return insert(editor, "\n\n")
+        if (block.parent is DetailsHead) {
+            // A summary is one line of HTML: Enter goes on to a paragraph of the section's.
+            if (shift) return insert(editor, "<br>")
+            val head = buffer.placeOf((endOf(block.parent) ?: return false) + blockShift)
+            return editor.change(EditKind.NEW_LINE, listOf(CodeEditor.Replacement(head, head, "\n\n")), listOf(Selection(Place(head.line + 2, 0))))
+        }
+        if (block is DetailsHead || block is DetailsTail) return false
         if (block is FencedCodeBlock && editor.primary.empty) {
             ditto.ide.markdown.MarkdownFences.closing(buffer, selection.start)?.let { (text, at) ->
                 return editor.replaceEach(EditKind.NEW_LINE) { CodeEditor.Replacement(it.start, it.end, text, caretAt = at) }
@@ -1454,6 +2072,8 @@ internal object LiveKeys {
                 made
             }
         }
+        // After an alert's marker: its first line.
+        if (block is AlertTitle) return insert(editor, "\n" + continuing(prefix))
         // In a quote: next quote paragraph.
         if (block.parent is BlockQuote) return insert(editor, "\n" + continuing(prefix).trimEnd() + "\n" + continuing(prefix))
         if (block is Paragraph || block is Heading) return insert(editor, "\n\n")
@@ -1487,26 +2107,38 @@ internal object LiveKeys {
         val caret = editor.primary.caret
         val offset = buffer.offsetOf(caret)
         val inside = state.blockAt(offset)
-        if (inside == null && buffer.line(caret.line).isBlank()) {
+        if ((inside == null || inside.first is HtmlDetails) && buffer.line(caret.line).isBlank()) {
             // On a blank line between blocks: close the gap to one blank line, caret to the previous block's end.
-            val before = state.entryBefore(offset) ?: return false
-            val end = (endOf(before.node) ?: return false) + before.shift
+            val (before, beforeShift) = state.blockBefore(inside?.first, offset, inside?.second ?: 0) ?: return false
+            val end = (endOf(before) ?: return false) + beforeShift
             closeGap(state, end, buffer.placeOf(end))
             return true
         }
         val (block, shift) = inside ?: return false
+        if (block is BlockQuote && block.firstChild is AlertTitle && state.emptyLineIn(block, shift) == offset - shift) {
+            // On an alert's empty line: the line goes, caret to the end of the one before.
+            val before = Place(caret.line - 1, buffer.lineLength(caret.line - 1))
+            return editor.change(EditKind.DELETE, listOf(CodeEditor.Replacement(before, Place(caret.line, buffer.lineLength(caret.line)), "")), listOf(Selection(before)))
+        }
         // Only at the paragraph's first visible character (after a hidden task box).
         val leaf = state.ownerOf(offset)
         if (block !is Paragraph || leaf?.node !== block || leaf.toDisplay(offset) != 0) return false
         val parent = block.parent
         if (parent is ListItem && parent.firstChild?.let { if (it is ditto.commonmark.ext.task.list.items.TaskListItemMarker) it.next else it } === block) {
-            // At an item start: remove the marker.
-            val from = buffer.placeOf((startOf(parent) ?: return false) + shift)
+            // At an item's content start (marker hidden): remove the marker; at the marker's own start, let normal backspace join lines.
+            val itemStart = (startOf(parent) ?: return false) + shift
+            if (offset <= itemStart) return false
+            val from = buffer.placeOf(itemStart)
             return editor.grouped(EditKind.DELETE.title.loc) {
                 val made = editor.change(EditKind.DELETE, listOf(CodeEditor.Replacement(from, caret, "")), listOf(Selection(from)))
                 if (made) ditto.ide.markdown.MarkdownLists.renumber(editor, from.line)
                 made
             }
+        }
+        if (block.previous is AlertTitle) {
+            // At the start of an alert's text: into its marker, which is no text to join.
+            editor.selectOne(buffer.placeOf((endOf(block.previous) ?: return false) + shift))
+            return true
         }
         if (parent is BlockQuote && parent.firstChild === block) {
             val line = buffer.line(caret.line)
@@ -1515,14 +2147,21 @@ internal object LiveKeys {
             val from = Place(caret.line, mark)
             return editor.change(EditKind.DELETE, listOf(CodeEditor.Replacement(from, caret, "")), listOf(Selection(from)))
         }
-        if (parent is Document) {
+        if (parent is DetailsHead) {
+            // At a summary's start: into its tags, which are no text to join.
+            editor.selectOne(buffer.placeOf(offset - 1))
+            return true
+        }
+        if (parent is Document || parent is HtmlDetails) {
             // At a paragraph start: join with the previous paragraph or heading.
-            val before = state.entryBefore(offset) ?: return false
-            if (before.node !is Paragraph && before.node !is Heading) {
-                editor.selectOne(buffer.placeOf((endOf(before.node) ?: return false) + before.shift))
+            val (before, beforeShift) = state.blockBefore(parent, offset, shift) ?: return false
+            if (before !is Paragraph && before !is Heading) {
+                // A section's summary, where its first block comes to its start.
+                val last = (before as? DetailsHead)?.lastChild ?: before
+                editor.selectOne(buffer.placeOf((endOf(last) ?: return false) + beforeShift))
                 return true
             }
-            val end = buffer.placeOf((endOf(before.node) ?: return false) + before.shift)
+            val end = buffer.placeOf((endOf(before) ?: return false) + beforeShift)
             return editor.change(EditKind.DELETE, listOf(CodeEditor.Replacement(end, caret, "")), listOf(Selection(end)))
         }
         return false
@@ -1534,23 +2173,32 @@ internal object LiveKeys {
         val caret = editor.primary.caret
         val offset = buffer.offsetOf(caret)
         val inside = state.blockAt(offset)
-        if (inside == null && buffer.line(caret.line).isBlank()) {
+        if ((inside == null || inside.first is HtmlDetails) && buffer.line(caret.line).isBlank()) {
             // On a blank line between blocks: close the gap to one blank line, caret to the next block's start.
-            val after = state.entryAfter(offset) ?: return false
-            val before = state.entryBefore(offset)
-            val end = before?.let { (endOf(it.node) ?: return false) + it.shift } ?: 0
+            val holder = inside?.first
+            val holderShift = inside?.second ?: 0
+            state.blockAfter(holder, offset, holderShift) ?: return false
+            val before = state.blockBefore(holder, offset, holderShift)
+            val end = before?.let { (node, nodeShift) -> (endOf(node) ?: return false) + nodeShift } ?: 0
             closeGap(state, end, null)
-            state.reparse()
-            val start = state.entryAfter(end)?.let { (startOf(it.node) ?: 0) + it.shift } ?: return true
+            // The next block is the first text after the gap closed.
+            var start = end
+            while (start < state.text.length && state.text[start].isWhitespace()) start++
+            if (start >= state.text.length) return true
             editor.selectOne(buffer.placeOf(start))
             return true
         }
         val (block, shift) = inside ?: return false
-        if ((block !is Paragraph && block !is Heading) || block.parent !is Document) return false
+        // A summary's closing tag stays after it.
+        if (block.parent is DetailsHead) return offset == (endOf(block) ?: return false) + shift
+        val holder = block.parent
+        if ((block !is Paragraph && block !is Heading) || holder !is Document && holder !is HtmlDetails) return false
         if (offset != (endOf(block) ?: return false) + shift) return false
-        val after = state.entryAfter(offset) ?: return false
-        if (after.node !is Paragraph) return false
-        val start = buffer.placeOf((startOf(after.node) ?: return false) + after.shift)
+        val (after, afterShift) = state.blockAfter(holder, offset, shift) ?: return false
+        // A section's closing tag stays where it is.
+        if (after is DetailsTail) return true
+        if (after !is Paragraph) return false
+        val start = buffer.placeOf((startOf(after) ?: return false) + afterShift)
         return editor.change(EditKind.DELETE, listOf(CodeEditor.Replacement(caret, start, "")), listOf(Selection(caret)))
     }
 }

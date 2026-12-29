@@ -14,3 +14,6 @@ local.properties
 
 # The IDE's own cache beside a project it opens (kept marks).
 .dittocode/
+
+# What the Mermaid bundle is made from (ditto-ide-mermaid/src/bundle), installed there by npm.
+node_modules/

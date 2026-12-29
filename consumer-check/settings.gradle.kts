@@ -1,6 +1,6 @@
 // A program that takes dittoCODE's published modules as any other program does (com.isycat:ditto-ide, ditto-ide-module,
 // ditto-ide-native, its test fixtures, its sources and JDK parameter names), resolved from the stage a publish has built
-// (-Pstage=<directory>) and compiled against, before anything is uploaded (scripts/publication-check.py, docs/HANDOVER.md).
+// (-Pstage=<directory>) and compiled against, before anything is uploaded.
 rootProject.name = "consumer-check"
 
 val catalog = file("../gradle/libs.versions.toml").readText()

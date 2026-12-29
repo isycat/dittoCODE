@@ -25,6 +25,9 @@ class FileLanguages(private val store: () -> Preferences?, private val limit: In
     // Each extension set to a language, lowercase and without the dot, to its language's id.
     private var associations: Map<String, String> by mutableStateOf(readAssociations())
 
+    /** Every choice as it stands, as state: what was read by them is read again as this changes. */
+    val choices: Any get() = chosen to associations
+
     /** The language [file] was set to by hand, as last read, or null where it was not, or its language is no longer known. */
     fun chosen(file: FilePath): Language? = chosen[file]?.let(::byId)
 

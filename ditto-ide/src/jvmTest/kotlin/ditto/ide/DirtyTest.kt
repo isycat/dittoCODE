@@ -24,13 +24,18 @@ class DirtyTest {
         override val root: FilePath get() = directory.filePath
         override val sourceDirectory: FilePath? get() = null
         override val log: CodeLog = object : CodeLog {
-            override fun info(message: String) = Unit
+            override fun info(message: String) {
+                said += message
+            }
             override fun warning(message: String) = Unit
             override fun error(message: String, failure: Throwable?) = Unit
         }
         override fun show(document: CodeDocument) = Unit
         override val projectFind: ProjectFindState = ProjectFindState({ directory.filePath }, { emptyMap() }, { null })
     })
+
+    /** What the documents' log was told. */
+    private val said = java.util.concurrent.CopyOnWriteArrayList<String>()
 
     @AfterEach
     fun cleanUp() {
@@ -165,6 +170,27 @@ class DirtyTest {
         assertTrue(written)
         assertEquals("one!", document.file.path.toFile().readText())
         java.awt.EventQueue.invokeAndWait { assertTrue(document.dirty) }
+    }
+
+    @Test
+    fun savingByItselfTwiceAtOnceWritesOnceAndTextTypedBetweenIsWrittenToo() {
+        val document = open("one")
+        fun saved() = said.count { it.startsWith("Saved") }
+        kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.Swing) {
+            document.editor.buffer.replace(Place(0, 3), Place(0, 3), "!")
+            // As a tab that goes with the keyboard in it asks: its keyboard left, and it went.
+            documents.autoSave(document, inBackground = true)
+            assertTrue(documents.autoSaveAndWait(document))
+            assertFalse(document.dirty)
+            assertEquals(1, saved())
+            document.editor.buffer.replace(Place(0, 4), Place(0, 4), "?")
+            documents.autoSave(document, inBackground = true)
+            document.editor.buffer.replace(Place(0, 5), Place(0, 5), "?")
+            assertTrue(documents.autoSaveAndWait(document))
+            assertFalse(document.dirty)
+        }
+        assertEquals("one!??", document.file.path.toFile().readText())
+        assertEquals(3, saved())
     }
 
     @Test

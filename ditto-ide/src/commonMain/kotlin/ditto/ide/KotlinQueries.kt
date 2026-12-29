@@ -1,14 +1,16 @@
 package ditto.ide
 
+import com.isycat.compose.ditto.Tone
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.geometry.Offset
 import ditto.ide.code.CodeEditor
+import ditto.ide.code.CodeLayoutInfo
 import ditto.ide.code.CodeStripe
 import ditto.ide.code.CodeThemes
-import ditto.ide.code.CodeVision
 import ditto.ide.code.Place
-import ditto.ide.code.anchoredVisions
+import ditto.ide.code.Selection
 import ditto.ide.code.kotlin.KotlinAnalyses
 import ditto.ide.code.kotlin.KotlinFollow
 import ditto.ide.code.kotlin.KotlinOccurrenceMarks
@@ -19,6 +21,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import toolkit.files.FilePath
+import toolkit.text.loc
 
 /**
  * What a Kotlin document asks of its analysis beside its colours, in both programs: the uses of the name at the caret,
@@ -41,31 +44,43 @@ internal class KotlinQueries(
         analyses.parameterInfo(file, editor.text, editor.buffer.offsetOf(place), sources, documents.openKotlinTexts())
     }
 
+    /** Where the text is drawn, once it shows. */
+    var layout: CodeLayoutInfo? = null
+
+    /** What of the text shows, by its offsets: from the first line's start to the last one's end. */
+    private fun shown(): IntRange? {
+        val layout = layout?.takeIf { it.visibleHeight > 0f && it.visibleHeight < Float.MAX_VALUE } ?: return null
+        val last = layout.placeAt(Offset(0f, layout.visibleHeight)).line
+        return editor.buffer.offsetOf(Place(layout.placeAt(Offset.Zero).line, 0))..editor.buffer.offsetOf(editor.buffer.clamp(Place(last + 1, 0)))
+    }
+
     /** Follows the text, the caret and the analysis; [listing] is whether a refactoring's list stands for the marks now. */
     @Composable
     fun Run(listing: () -> Boolean) {
         // The usages of the file's declarations across the module, counted once the text and its colours have settled,
         // as IntelliJ's code vision counts them: giving way to colouring, the counts given last kept in place meanwhile.
+        // Those in sight first, as the rest of a large file's can take many times as long; and of them, those few files
+        // name, as `text` or `start` can take many times as long as all others.
         if (!document.readOnly) LaunchedEffect(editor, document.file) {
-            snapshotFlow { editor.revision to KotlinFollow.analysed }.collectLatest { (revision, _) ->
-                delay(KotlinFollow.PAUSE_MILLIS)
+            var countedRevision = -1L
+            snapshotFlow { editor.revision to KotlinFollow.analysed }.collectLatest { (revision, analysed) ->
+                if (analysed == 0L) return@collectLatest
+                if (countedRevision >= 0L) delay(KotlinFollow.PAUSE_MILLIS)
                 val text = editor.text
-                val counted = try {
-                    analyses.usageCounts(file, text, sources, documents.openKotlinTexts())
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (failure: Exception) {
-                    documents.log.warning("Counting the usages in ${document.name} failed (${failure::class.simpleName}: ${failure.message})")
-                    null
-                } ?: return@collectLatest
-                if (editor.revision != revision) return@collectLatest
-                val length = editor.buffer.offsetOf(editor.buffer.end)
-                marks.visions = anchoredVisions(counted.map { declaration ->
-                    CodeVision(
-                        editor.buffer.placeOf(declaration.start.coerceIn(0, length)), usagesText(declaration.count),
-                        editor.buffer.placeOf(declaration.name.coerceIn(0, length)),
-                    )
-                })
+                val shown = shown()
+                for ((within, quick) in listOfNotNull(shown?.let { it to true }, shown?.let { it to false }, null to false)) {
+                    val counted = try {
+                        analyses.usageCounts(file, text, sources, documents.openKotlinTexts(), within, quick)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (failure: Exception) {
+                        documents.log.warning("Counting the usages in ${document.name} failed (${failure::class.simpleName}: ${failure.message})")
+                        null
+                    } ?: return@collectLatest
+                    if (editor.revision != revision) return@collectLatest
+                    marks.visions = kotlinVisions(editor, counted, besides = marks.visions.takeIf { within != null })
+                }
+                countedRevision = revision
             }
         }
         // The uses of the name at the caret, read and written, from the last analysis of the text as it is, with a tick
@@ -91,7 +106,7 @@ internal class KotlinQueries(
                 }.orEmpty()
                 if (editor.revision != revision || listing()) return@collectLatest
                 editor.markOver(KotlinOccurrenceMarks.byLine(found, editor.buffer::placeOf))
-                marks.stripes = found.map { use -> CodeStripe(editor.buffer.placeOf(use.start).line, KotlinOccurrenceMarks.keyOf(use)) }
+                marks.stripes = found.map { use -> editor.buffer.placeOf(use.start).let { CodeStripe(it.line, KotlinOccurrenceMarks.keyOf(use), it.column) } }
             }
         }
         LaunchedEffect(parameters) { parameters.follow() }
@@ -130,13 +145,13 @@ internal class KotlinQueries(
             } catch (failure: CancellationException) {
                 throw failure
             } catch (failure: Exception) {
-                documents.log.error("Finding the usages in ${document.name} failed (${failure::class.simpleName}: ${failure.message})", failure)
+                documents.tellFailed("Finding the usages".loc, document, failure)
                 return@launch
             }
             // Text typed meanwhile moved what was found.
             if (editor.revision != revision) return@launch
             if (uses == null || !documents.usages.show(uses.listed())) {
-                editor.hint = if (uses == null) "Nothing here to find the usages of" else "No usages of ${uses.name} found in the project"
+                documents.tellAt(editor, if (uses == null) "Nothing here to find the usages of".loc else "No usages of {name} found in the project".loc("name" to uses.name), Tone.Quiet)
             }
         }
     }
@@ -152,17 +167,19 @@ internal class KotlinQueries(
             } catch (failure: CancellationException) {
                 throw failure
             } catch (failure: Exception) {
-                documents.log.error("Finding the implementations in ${document.name} failed (${failure::class.simpleName}: ${failure.message})", failure)
+                documents.tellFailed("Finding the implementations".loc, document, failure)
                 return@launch
             }
             if (editor.revision != revision) return@launch
-            if (found == null || !documents.usages.showImplementations(found.listed())) editor.hint = "No implementations found"
+            if (found == null || !documents.usages.showImplementations(found.listed())) documents.tellAt(editor, "No implementations found".loc, Tone.Quiet)
         }
     }
 
     val linkable: suspend (Place) -> Boolean = { place -> analyses.hasDefinition(analysed, file, editor.text, editor.buffer.offsetOf(place)) }
 
-    val documentation: suspend (Place) -> String? = { place -> analyses.documentation(analysed, editor.text, editor.buffer.offsetOf(place)) }
+    val inspect: suspend (Selection, Boolean) -> Inspection? = { at, asked ->
+        analyses.inspect(analysed, file, editor.text, editor.buffer.offsetOf(at.start), editor.buffer.offsetOf(at.end), asked, sources, documents.openKotlinTexts())
+    }
 }
 
 /** The uses as Find Usages lists them. */

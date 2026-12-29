@@ -1,5 +1,7 @@
 package ditto.ide.module
 
+import ditto.ide.tell
+import com.isycat.compose.ditto.Tone
 import ditto.ide.Disk
 import ditto.ide.DiskFailure
 import ditto.ide.gradle.CodeRoot
@@ -14,6 +16,7 @@ import toolkit.appshell.keys.KeyContext
 import toolkit.appshell.keys.KeyDeclaration
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.withContext
 
 /**
  * The directory a host works in, as the IDE's file tree shows it ([FileTree]): its files made, renamed, copied and deleted,
@@ -24,10 +27,11 @@ class IdeDirectory internal constructor(private val context: DocumentContext, pr
     /** The directory, as the host works in it. */
     val dir: FilePath = checkNotNull(context.workspace) { "the host works in no directory" }
 
-    init {
-        // A Gradle build's code is Kotlin: its parser made ready before the person opens a file of it.
-        if (ProjectBuilds.inBuild(dir)) ProjectBuilds.opened(dir)
-    }
+    /**
+     * The directory opened: a Gradle build's code is Kotlin, so its parser is made ready before the person opens a file of
+     * it. Whether it is one is read off the interface's thread.
+     */
+    internal suspend fun opened() = withContext(ditto.ide.ioDispatcher) { if (ProjectBuilds.inBuild(dir)) ProjectBuilds.opened(dir) }
 
     /** The file of the document in front, read as state. */
     val front: FilePath? get() = context.documentInFront?.file
@@ -63,13 +67,18 @@ class IdeDirectory internal constructor(private val context: DocumentContext, pr
     }
 
     /**
-     * Opens the README.md at the directory's root as a preview, where it has one and nothing is open, as VS Code and
-     * IntelliJ IDEA do: rendered whole, to be read.
+     * Opens the README.md at the directory's root as a preview, where it has one and nothing is open or opening, as VS Code
+     * and IntelliJ IDEA do: rendered whole, to be read. Looked for off the interface's thread.
      */
-    fun previewReadme() {
-        if (context.documentInFront != null || code.tabs.isNotEmpty()) return
-        readmeOf(dir)?.let { code.preview(it, read = true) }
+    suspend fun previewReadme() {
+        if (shows()) return
+        val readme = withContext(ditto.ide.ioDispatcher) { readmeOf(dir) } ?: return
+        // A file the person opened meanwhile keeps it away.
+        if (!shows()) code.preview(readme, read = true)
     }
+
+    /** Whether anything is open or opening. */
+    private fun shows(): Boolean = context.documentInFront != null || code.tabs.isNotEmpty() || code.opening != null
 
     /**
      * Makes [name] in [dir]: a file, opened in a tab, or a directory where [directory]; a name with `/` in it (`a/b.kt`)
@@ -85,7 +94,7 @@ class IdeDirectory internal constructor(private val context: DocumentContext, pr
             }
             path
         } catch (failure: DiskFailure) {
-            context.log.warning("Could not make ${path.relativeTo(dir)}: ${failure.message ?: failure::class.simpleName}")
+            code.documents.tell("Could not make ${path.relativeTo(dir)}: ${failure.message ?: failure::class.simpleName}", Tone.Failed)
             null
         }
     }
@@ -96,7 +105,7 @@ class IdeDirectory internal constructor(private val context: DocumentContext, pr
         val to = checkedName(path.parent ?: return null, name) ?: return null
         val under = code.tabs.filter { it.file.startsWith(path) }
         under.firstOrNull { it.dirty }?.let {
-            context.log.warning("${it.title} has unsaved changes: save it before renaming ${path.name}")
+            code.documents.tell("${it.title} has unsaved changes: save it before renaming ${path.name}", Tone.Warning)
             return null
         }
         return try {
@@ -109,7 +118,7 @@ class IdeDirectory internal constructor(private val context: DocumentContext, pr
             }
             to
         } catch (failure: DiskFailure) {
-            context.log.warning("Could not rename ${path.name}: ${failure.message ?: failure::class.simpleName}")
+            code.documents.tell("Could not rename ${path.name}: ${failure.message ?: failure::class.simpleName}", Tone.Failed)
             null
         }
     }
@@ -121,7 +130,7 @@ class IdeDirectory internal constructor(private val context: DocumentContext, pr
     fun copy(from: FilePath, dir: FilePath): FilePath? {
         if (!Disk.exists(from)) return null
         if (Disk.isDirectory(from) && dir.startsWith(from)) {
-            context.log.warning("${from.name} cannot be copied into itself")
+            code.documents.tell("${from.name} cannot be copied into itself", Tone.Failed)
             return null
         }
         val full = from.name
@@ -138,16 +147,16 @@ class IdeDirectory internal constructor(private val context: DocumentContext, pr
             Disk.copyTree(from, to)
             to
         } catch (failure: DiskFailure) {
-            context.log.warning("Could not copy ${from.name}: ${failure.message ?: failure::class.simpleName}")
+            code.documents.tell("Could not copy ${from.name}: ${failure.message ?: failure::class.simpleName}", Tone.Failed)
             null
         }
     }
 
     /** The file or directory the person asked to delete, which the files panel asks about before it goes; null while none is. */
-    var deleting: FilePath? by androidx.compose.runtime.mutableStateOf(null)
+    var deleting: List<FilePath> by androidx.compose.runtime.mutableStateOf(emptyList())
 
     /** The code documents open under [path] with unsaved changes, which deleting it loses. */
-    fun unsavedUnder(path: FilePath): List<IdeTab> = code.tabs.filter { it.dirty && it.file.startsWith(path) }
+    fun unsavedUnder(paths: List<FilePath>): List<IdeTab> = code.tabs.filter { tab -> tab.dirty && paths.any { tab.file.startsWith(it) } }
 
     /** Deletes [path], to the system's recycle bin where it has one; its tabs close. */
     fun delete(path: FilePath) {
@@ -156,7 +165,7 @@ class IdeDirectory internal constructor(private val context: DocumentContext, pr
         try {
             Disk.deleteTree(path)
         } catch (failure: DiskFailure) {
-            context.log.warning("Could not delete ${path.name}: ${failure.message ?: failure::class.simpleName}")
+            code.documents.tell("Could not delete ${path.name}: ${failure.message ?: failure::class.simpleName}", Tone.Failed)
         }
     }
 
@@ -166,8 +175,8 @@ class IdeDirectory internal constructor(private val context: DocumentContext, pr
         val path = dir.resolve(trimmed)
         return when {
             trimmed.isEmpty() -> null
-            path == dir || !path.startsWith(dir) -> null.also { context.log.warning("$name is not a name for a file there") }
-            Disk.exists(path) -> null.also { context.log.warning("${path.relativeTo(dir)} is there already") }
+            path == dir || !path.startsWith(dir) -> null.also { code.documents.tell("$name is not a name for a file there", Tone.Failed) }
+            Disk.exists(path) -> null.also { code.documents.tell("${path.relativeTo(dir)} is there already", Tone.Failed) }
             else -> path
         }
     }

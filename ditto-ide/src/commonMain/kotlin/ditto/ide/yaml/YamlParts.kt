@@ -114,8 +114,17 @@ internal object YamlParts {
         }
         val length = text.length
         var at = 0
+        if (text is String) {
+            while (at < length) {
+                val nl = text.indexOf('\n', at)
+                val end = if (nl >= 0) nl else length
+                each(at, line(text, at, end))
+                at = end + 1
+            }
+            return
+        }
         while (at < length) {
-            val end = (text as? String)?.indexOf('\n', at)?.takeIf { it >= 0 } ?: lineEnd(text, at)
+            val end = lineEnd(text, at)
             each(at, line(text, at, end))
             at = end + 1
         }
@@ -123,12 +132,19 @@ internal object YamlParts {
 
     /** Where the line at [at] ends: its line break, or the text's end. */
     private fun lineEnd(text: CharSequence, at: Int): Int {
+        if (text is String) {
+            val nl = text.indexOf('\n', at)
+            return if (nl >= 0) nl else text.length
+        }
         var i = at
-        while (i < text.length && text[i] != '\n') i++
+        val length = text.length
+        while (i < length && text[i] != '\n') i++
         return i
     }
 
     private fun lineStart(text: CharSequence, at: Int): Int {
+        if (at <= 0) return 0
+        if (text is String) return text.lastIndexOf('\n', at - 1) + 1
         var i = at
         while (i > 0 && text[i - 1] != '\n') i--
         return i
@@ -136,6 +152,10 @@ internal object YamlParts {
 
     /** The start of the line after the one at [at]. */
     private fun next(text: CharSequence, at: Int): Int {
+        if (text is String) {
+            val nl = text.indexOf('\n', at)
+            return if (nl < 0) text.length else nl + 1
+        }
         var i = at
         val length = text.length
         while (i < length && text[i] != '\n') i++
@@ -156,15 +176,17 @@ internal object YamlParts {
         val kind = when {
             c == '\r' || c == '#' -> NEUTRAL
             c == '-' -> if (i + 1 == end || text[i + 1].let { it == ' ' || it == '\r' }) ITEM else OTHER
-            c in INDICATORS || c == '\t' -> OTHER
+            c.code < 128 && IS_INDICATOR[c.code] -> OTHER
             colonOnLine(text, i, end) -> KEY
             else -> OTHER
         }
         return indent shl 2 or kind
     }
 
-    // Characters a plain key cannot start with: YAML's indicators.
-    private const val INDICATORS = "-?:,[]{}#&*!|>'\"%@`"
+    // Characters a plain key cannot start with: YAML's indicators, plus tab.
+    private val IS_INDICATOR = BooleanArray(128).apply {
+        for (c in "-?:,[]{}#&*!|>'\"%@`\t") this[c.code] = true
+    }
 
     /** Whether a colon followed by a space or the line's end comes on the line from [from] to [end], before a comment. */
     private fun colonOnLine(text: CharSequence, from: Int, end: Int): Boolean {

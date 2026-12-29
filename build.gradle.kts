@@ -5,18 +5,41 @@ plugins {
     // The host's build logic on the root's class path: the display integration tests open windows on (HeadlessDisplay)
     // and file names in every character (Utf8Locale).
     id("com.isycat.native") apply false
+    // Uploads all modules' packages together, and fails a release that lacks a target the last one had.
+    id("com.isycat.enhanced-maven-publish")
 }
 
 val HOST_VERSION: String = libs.versions.editor.module.host.get()
 
 allprojects {
+    // Snapshots (kotl) are looked for anew in CI, which keeps Gradle's caches from run to run: there one stood for a day after
+    // the next was published, so a run tested against a library that no longer was.
+    if (System.getenv("CI") != null) configurations.configureEach { resolutionStrategy.cacheChangingModulesFor(0, "seconds") }
+
     group = "com.isycat"
     version = providers.gradleProperty("version").get()
     tasks.configureEach { if (this is org.gradle.process.ProcessForkOptions) ditto.gradle.Utf8Locale.apply(this) }
     // Skia's Linux library (skiko) carries its native code as archives inside its own, which the Kotlin/Native compiler's
     // cache of it leaves out: a debug program or test linked from the cache misses every org_jetbrains_skia_* function.
     plugins.withId("org.jetbrains.kotlin.multiplatform") {
+        // A module's compile takes the others' classes where they offer them apart from their jar (ditto-ide-native's waits for Rust).
+        configurations.matching { it.name == "jvmCompileClasspath" }.configureEach {
+            attributes { attribute(LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE, objects.named(LibraryElements.CLASSES)) }
+        }
         val targets = the<org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension>().targets.withType<org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget>()
+        // Debug test binaries link without whole-program LTO, so parallel LLVM codegen uses all cores (IDE-130).
+        // On Windows, konan.properties omits clangDebugFlags.mingw_x64 (falling back to -O1) and runs clang -cc1
+        // single-threaded; handing bitcode to ld.lld runs -O0 codegen in parallel, as ditto-ide-program-library does at -O3.
+        targets.configureEach {
+            binaries.withType<org.jetbrains.kotlin.gradle.plugin.mpp.TestExecutable>().configureEach {
+                freeCompilerArgs += "-Xbackend-threads=0"
+                if (konanTarget == org.jetbrains.kotlin.konan.target.KonanTarget.MINGW_X64) {
+                    freeCompilerArgs += "-Xoverride-clang-options=-cc1,-emit-llvm-bc,-disable-llvm-passes,-x,ir,-femulated-tls,-ffunction-sections,-fdata-sections,-triple,x86_64-pc-windows-gnu,-O0"
+                    freeCompilerArgs += "-Xllvm-lto-passes=internalize<preserve-gv=Kotlin_mm_safePointFunctionPrologue>,globaldce,strip"
+                    linkerOpts("-Wl,-Xlink=/opt:lldltopartitions=8,-Xlink=/opt:lldlto=0,-Xlink=/opt:lldltocgo=0,-mllvm,-emulated-tls")
+                }
+            }
+        }
         // Windows tests link on Windows, where they run: linked on Linux they only took CI's build minutes (12-11).
         targets.matching { it.konanTarget == org.jetbrains.kotlin.konan.target.KonanTarget.MINGW_X64 }.configureEach {
             binaries.withType<org.jetbrains.kotlin.gradle.plugin.mpp.TestExecutable>().configureEach {
@@ -42,60 +65,102 @@ allprojects {
         val targets = mapOf("linux" to "linuxX64", "windows" to "mingwX64", "macos" to "macosArm64")
         val own = targets[system] ?: throw GradleException("ditto.system is linux, windows or macos, not $system")
         val others = targets.values - own
-        // A system's job in two parts (-Pditto.part): `jvm` leaves out this system's native tests and links, `native`
-        // the JVM's test runs (their classes are built still).
+        // A system's job in two parts (-Pditto.part): `jvm` leaves out this system's native tests and links; `native`
+        // skips the pure-JVM/web programs (:ditto-ide-app, :ditto-ide-kotlin-native, :ditto-ide-kotlin-web) and the
+        // JVM's tests (and their test-class compiles, except :ditto-ide, whose test classes :ditto-ide's native bridge
+        // tests put on their JVM class path, and :ditto-ide-program:jvmTest, whose pictures :ditto-ide-program:nativePictures
+        // compares against).
         val part = providers.gradleProperty("ditto.part").orNull
+        val nativeSkipProjects = setOf(":ditto-ide-app", ":ditto-ide-kotlin-native", ":ditto-ide-kotlin-web")
+        val jvmTestRunTasks = setOf("test", "jvmTest", "jvmGradleTest", "jvmRustTest", "integrationTest")
+        val jvmTestBuildTasks = setOf(
+            "compileTestKotlinJvm", "compileJvmTestJava", "jvmTestClasses", "jvmTestProcessResources",
+            "compileTestKotlin", "compileTestJava", "testClasses",
+            "compileIntegrationTestKotlin", "compileIntegrationTestJava", "integrationTestClasses",
+        )
+        val nativeKeepJvmTestBuild = setOf(":ditto-ide", ":ditto-ide-program")
+        // Windows and macOS `jvm` jobs only test the JVM: their own native target is built and tested by the `native`
+        // job on the same system, and cross-target / Wasm / common-metadata compiles run in `linux jvm` and `linux browser`.
+        val jvmOnly = part == "jvm" && system != "linux"
         tasks.configureEach {
             // A target's tasks are named for it either way: `mingwX64Test`, `linkDebugTestMingwX64`.
             fun of(target: String) = name.startsWith(target) || name.endsWith(target.replaceFirstChar(Char::uppercase))
             val testOrLink = name.contains("Test") || name.startsWith("link")
             val ofOther = others.any(::of) && (system != "linux" || testOrLink)
-            val apart = (part == "jvm" && of(own) && testOrLink) || (part == "native" && (name == "test" || name == "jvmTest" || name == "integrationTest"))
-            if (ofOther || apart) onlyIf("another job checks this") { false }
+            val ofNativeSupport = name == "commonizeNativeDistribution" ||
+                name == "commonizeCInterop" ||
+                name.startsWith("compileNativeMain") ||
+                (name == "downloadKotlinNativeDistribution" && project.path != ":ditto-ide-native")
+            val apart = (part == "jvm" && ((of(own) && (jvmOnly || testOrLink)) || (jvmOnly && ofNativeSupport))) ||
+                (part == "native" && (
+                    project.path in nativeSkipProjects ||
+                        name == "rustAnalyzer" ||
+                        (name in jvmTestRunTasks && path != ":ditto-ide-program:jvmTest") ||
+                        (name in jvmTestBuildTasks && project.path !in nativeKeepJvmTestBuild)
+                    ))
+            // The browser's tests, and the bundles only they run, have a job of their own (wasmJsBrowserTest): a compiler,
+            // Chrome and the JVM's tests at once are more than a machine's 16 GB, as is the page's program linked and
+            // optimised beside them (:ditto-ide-program:webApp) and its wasm32 Rust library (:ditto-ide-native:pageLibrary).
+            val skipBrowser = part == "native" || jvmOnly
+            val ofBrowser = part != null && (
+                name == "pageLibrary" ||
+                    (name.contains("wasmJs", ignoreCase = true) && (name.contains("Test") || name.contains("Executable") || skipBrowser)) ||
+                    (skipBrowser && (name.startsWith("kotlinWasm") || name == "wasmRootPackageJson"))
+                )
+            if (ofOther || apart || ofBrowser) onlyIf("another job checks this") { false }
         }
     }
 }
 
-/** The standalone program (its common code and native main, its JVM app), which ships packaged (`:ditto-ide-app:singleIde`) and is never published to Maven. */
-val programs = setOf("ditto-ide-program", "ditto-ide-program-library", "ditto-ide-app", "ditto-kotl-demo")
+// Kotlin's two yarn installs, the build's own (kotlinWasmNpmInstall) and its tools' (kotlinWasmToolingSetup), share yarn's
+// one-per-machine lock (--mutex network). Yarn 1.22's install that waits on it can stop, exit 0, without installing, and
+// kotlinWasmStoreYarnLock then finds no yarn.lock, as on Windows' runner. So the two never run at once, as in the host's build.
+tasks.matching { it.name == "kotlinWasmToolingSetup" }.configureEach { mustRunAfter("kotlinWasmNpmInstall") }
 
-/** Every publication of every module, as group:artifact:version: what a publish promises to upload, each or none. */
-val publicationCoordinates: ListProperty<String> = objects.listProperty<String>()
-tasks.register("publicationManifest") {
-    description = "Writes build/publication-manifest.txt: the publications a publish uploads (checked by scripts/publication-check.py)."
-    group = "publishing"
-    val coordinates = publicationCoordinates
-    val manifest = layout.buildDirectory.file("publication-manifest.txt")
-    outputs.file(manifest)
-    doLast { manifest.get().asFile.writeText(coordinates.get().distinct().sorted().joinToString("\n", postfix = "\n")) }
+/** The standalone program (its common code and native main, its JVM app, its natively compiled Kotlin analysis), which ships packaged (`:ditto-ide-app:singleIde`) and is never published to Maven. */
+val programs = setOf("ditto-ide-program", "ditto-ide-program-library", "ditto-ide-app", "ditto-ide-kotlin-native", "ditto-ide-kotlin-web")
+
+/**
+ * Test runs that may be under way at once, of every module and target: each is a process of up to 3 GB (a JVM, a browser,
+ * a native program), beside Gradle's and the Kotlin compiler's. One for each processor ran a machine of 16 GB out of memory.
+ */
+abstract class TestRuns : BuildService<BuildServiceParameters.None>
+val testRuns = gradle.sharedServices.registerIfAbsent("testRuns", TestRuns::class) { maxParallelUsages = 2 }
+
+// NativeLinks caps links by Gradle's own heap (maxMemory / 2 GiB -> 1 at -Xmx2560m) for in-process linking. When each
+// link runs in its own process (kotlin.native.disableCompilerDaemon=true), two links fit comfortably in 16 GB under
+// --max-workers=2 and overlap single-threaded IR lowering and codegen across cores (IDE-130).
+if (providers.gradleProperty("kotlin.native.disableCompilerDaemon").orNull == "true") {
+    gradle.sharedServices.registerIfAbsent("kotlinNativeLinks", ditto.gradle.NativeLinks::class) {
+        maxParallelUsages = 2
+    }
 }
 
 subprojects {
+    tasks.withType<AbstractTestTask>().configureEach { usesService(testRuns) }
+    // The browser's tests, where a module says nothing of its own (its karma.config.d), wait as long as a busy machine takes.
+    val karma = rootDir.resolve("karma.config.d")
+    if (!file("karma.config.d").isDirectory) tasks.withType<org.jetbrains.kotlin.gradle.targets.js.testing.KotlinJsTest>().configureEach {
+        onTestFrameworkSet { (this as? org.jetbrains.kotlin.gradle.targets.js.testing.karma.KotlinKarma)?.useConfigDirectory(karma) }
+    }
+
     // Every library module publishes to https://repo.isycat.com (or /private) from the publish workflow: a program embeds
     // the IDE by taking com.isycat:ditto-ide-module.
     if (name !in programs) apply(plugin = "maven-publish")
     else plugins.withId("maven-publish") { throw GradleException("$name is a standalone program: it ships packaged, never to Maven") }
     if (name !in programs) extensions.configure<PublishingExtension> {
         repositories {
-            fun isycat(id: String, address: String) = maven {
-                name = id
-                url = uri(address)
+            maven {
+                name = "isycat"
+                url = uri(providers.gradleProperty("publishTo").getOrElse("https://repo.isycat.com"))
                 credentials(HttpHeaderCredentials::class) {
                     name = "Authorization"
-                    value = "Bearer " + System.getenv("ISYCAT_REPO_MASTER_TOKEN").orEmpty()
+                    value = "Bearer " + System.getenv("ISYCAT_REPO_MASTER_TOKEN")
                 }
                 authentication { create<HttpHeaderAuthentication>("header") }
             }
-            isycat("isycat", "https://repo.isycat.com")
-            isycat("isycatPrivate", "https://repo.isycat.com/private")
-            // Everything is built and checked here (scripts/publication-check.py) before any of it is uploaded.
-            maven {
-                name = "stage"
-                url = rootProject.layout.buildDirectory.dir("stage").get().asFile.toURI()
-            }
         }
         publications.withType<MavenPublication>().configureEach {
-            publicationCoordinates.add(provider { "$groupId:$artifactId:$version" })
             pom {
                 url.set("https://github.com/isycat/dittoCODE")
                 scm {

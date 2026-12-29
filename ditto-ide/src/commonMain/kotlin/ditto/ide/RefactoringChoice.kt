@@ -11,12 +11,10 @@ import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
-import androidx.compose.ui.unit.IntOffset
 import ditto.ide.code.CodeEditor
 import ditto.ide.code.CodeLayoutInfo
 import ditto.ide.code.FoundMatches
 import ditto.ide.code.Place
-import toolkit.ui.EditorPopup
 
 /**
  * The list a refactoring asks from, under the caret (IntelliJ's dialogs, in the editor): its items, the one chosen
@@ -114,7 +112,7 @@ class RefactoringChoice(private val editor: CodeEditor) {
             androidx.compose.runtime.SideEffect { close() }
             return true
         }
-        EditorPopup(offset = IntOffset(under.left.toInt(), (under.bottom + 2).toInt())) {
+        PopupAt(layout, now.at) {
             ChoiceList(now.title, now.items, now.chosen, onHover = { if (it != now.chosen) { choice = now.moved(it); preview() } }, onPick = ::pick, notes = now.notes)
         }
         return true

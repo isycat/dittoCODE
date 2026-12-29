@@ -22,8 +22,12 @@ class StoredMarksTest {
         try {
             val file = directory.resolve("marks")
             val key = ByteArray(32) { it.toByte() }
-            StoredMarks.write(file, key, listOf(intArrayOf(0, 4, ids[0], 5, 9, ids[1]), null, intArrayOf(2, 3, ids[2])), written::getValue)
-            val read = assertNotNull(StoredMarks.read(file, key))
+            val lines = KotlinLines(listOf(intArrayOf(0, 4, ids[0], 5, 9, ids[1]), null, intArrayOf(2, 3, ids[2])))
+            StoredMarks.write(file, key, KotlinStored(lines, listOf(KotlinHint(7, ": Int")), listOf(KotlinUsageCount(0, 4, 12))), written::getValue)
+            val stored = assertNotNull(StoredMarks.read(file, key))
+            assertEquals(listOf(7 to ": Int"), stored.hints.map { it.offset to it.text })
+            assertEquals(listOf(Triple(0, 4, 12)), stored.counts?.map { Triple(it.start, it.name, it.count) })
+            val read = stored.lines.lines
             assertEquals(3, read.size)
             assertEquals(null, read[1])
             val first = assertNotNull(read[0])
@@ -31,7 +35,7 @@ class StoredMarksTest {
             assertTrue(HighlightKey.byId(first[2]) === plain, "plain key")
             assertTrue(HighlightKey.byId(first[5]) === layered, "layered key")
             assertTrue(HighlightKey.byId(assertNotNull(read[2])[2]) === stacked, "stacked key")
-            assertEquals(null, StoredMarks.read(file, ByteArray(32)), "other inputs")
+            assertEquals(null, StoredMarks.read(file, ByteArray(32)), "another text")
         } finally {
             directory.toFile().deleteRecursively()
         }

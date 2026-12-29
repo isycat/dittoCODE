@@ -11,6 +11,8 @@ What ditto-ide carries in its own resources has its notice beside it:
                               licence in vscode-themes/Dracula.LICENSE.txt)
   vscode-themes/Ayu-dark.json Ayu Dark, 1.5.0 (ayu-theme/vscode-ayu, MIT, Copyright (c) 2016 Ike Kurghinyan; licence in
                               vscode-themes/Ayu.LICENSE.txt)
+  vscode-themes/Tokyo-Night.json  Tokyo Night, 1.1.2 (tokyo-night/tokyo-night-vscode-theme, MIT, Copyright (c) 2018-present Enkia;
+                              semantic highlighting turned on; licence in vscode-themes/Tokyo-Night.LICENSE.txt)
   schemes/NOTICE.txt          IntelliJ IDEA's colour schemes (Apache 2.0), and what JetBrains' Rust plugin adds to them
                               (schemes/Rust*.xml, MIT; licence in schemes/intellij-rust.LICENSE.txt)
   fonts/SourceCodePro-*.ttf   Source Code Pro 2.042R-u/1.062R-i (adobe-fonts/source-code-pro, SIL Open Font License 1.1,
@@ -18,8 +20,9 @@ What ditto-ide carries in its own resources has its notice beside it:
   fonts/Monaspace*.otf        Monaspace Neon, Argon, Xenon, Radon and Krypton v1.400 (githubnext/monaspace, SIL Open Font
                               License 1.1, Copyright 2023 GitHub, Reserved Font Name "Monaspace"; licence in
                               fonts/Monaspace.LICENSE.txt)
+  ditto-fonts/*.ttf           in a native program and a page, and on the JVM in com.isycat.compose:compose-lib-ditto's jar: Roboto Flex,
+                              JetBrains Mono and Source Code Pro (SIL Open Font License 1.1; licences beside them)
   icons/*Bulb*.svg            IntelliJ IDEA's light bulbs (Apache 2.0; see below)
-  icons/find/*.svg            IntelliJ IDEA's find bar icons (Apache 2.0; see below)
   textmate/onig.LICENSE.txt   Oniguruma as vscode-oniguruma builds it (MIT, Copyright (c) Microsoft Corporation;
                               Oniguruma's own licence in onig.NOTICES.txt)
 
@@ -80,8 +83,7 @@ NOTICE file, which applies to it and to the colour schemes in schemes/, reads:
 ---------------------------------------------------------
 IntelliJ IDEA's Kotlin plugin and platform (intellij-community, tag idea/253.30387.90), parts ported to
 ditto.ide.code.kotlin (the element under the caret, exits, the Alt+Enter intentions), the platform's light bulb
-icons in icons/ (platform/icons/src/expui/codeInsight) and its find bar's icons in icons/find (platform/icons/src/expui
-inline, general and actions) - Apache License 2.0
+icons in icons/ (platform/icons/src/expui/codeInsight) - Apache License 2.0
 
 Copyright 2000-2025 JetBrains s.r.o. and contributors
 
@@ -246,6 +248,33 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+---------------------------------------------------------
+gemoji 8.1.0 (npm, wooorm/gemoji), GitHub's emoji names of github/gemoji (MIT, Copyright (c) 2019 GitHub, Inc.), read
+into ditto.ide.markdown.EMOJI_NAMES - MIT
+
+(The MIT License)
+
+Copyright (c) 2014 Titus Wormer <tituswormer@gmail.com>
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+'Software'), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED 'AS IS', WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ---------------------------------------------------------
 Prettier 3.9.9 (prettier/prettier): its YAML printer (src/language-yaml), doc printer (src/document) and string width

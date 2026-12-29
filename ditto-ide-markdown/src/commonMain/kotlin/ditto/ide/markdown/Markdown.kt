@@ -13,8 +13,8 @@ import kotlinx.atomicfu.atomic
 
 /**
  * Markdown as the IDE reads it: CommonMark (ditto-commonmark, commonmark-java's parser in common Kotlin, which passes all
- * of the CommonMark specification) with GitHub's tables, strikethrough, task lists and links found in text, and
- * footnotes, each node knowing where in the source it stands, which the live view edits by.
+ * of the CommonMark specification) with GitHub's tables, strikethrough, task lists and links found in text,
+ * footnotes, alerts, collapsible sections and emoji codes, each node knowing where in the source it stands, which the live view edits by.
  */
 object Markdown {
     private val extensions: List<Extension> = listOf(
@@ -31,7 +31,15 @@ object Markdown {
     fun parse(text: String): Node {
         val read = ahead.value
         if (read != null && read.text == text && ahead.compareAndSet(read, null)) return read.document
-        return parser.parse(text)
+        return read(text)
+    }
+
+    private fun read(text: String): Node = parser.parse(text).also {
+        // Sections first: a quote in one is no alert.
+        DetailsReader.group(it, text)
+        Alerts.split(it)
+        MarkdownTables.place(it, text)
+        Emojis.split(it, text)
     }
 
     /**
@@ -50,6 +58,6 @@ object Markdown {
 
     /** Its text's reading, made once by whichever of the read-ahead and the first [parse] comes to it first. */
     private class ReadAhead(val text: String) {
-        val document: Node by lazy { parser.parse(text) }
+        val document: Node by lazy { read(text) }
     }
 }
