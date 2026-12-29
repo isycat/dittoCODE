@@ -19,13 +19,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -34,13 +34,17 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ditto.ide.ViewedPlace
 import ditto.ide.code.CodeTheme
+import ditto.ide.looksAround
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.withContext
 import toolkit.files.FilePath
 import kotlin.math.min
 import kotlin.math.roundToInt
+
+private const val MOST_PIXELS = 4096f
 
 /** What a drawing is made from. */
 private data class Wanted(val text: String, val width: Float, val height: Float, val density: Float)
@@ -54,10 +58,15 @@ private data class Wanted(val text: String, val width: Float, val height: Float,
 internal fun SvgFile(text: String, directory: FilePath?, name: String, theme: CodeTheme, modifier: Modifier) {
     var drawn by remember { mutableStateOf<SvgDrawing.Drawn?>(null) }
     var failed by remember { mutableStateOf<SvgDrawing.Failed?>(null) }
-    BoxWithConstraints(modifier.fillMaxSize().background(theme.palette.background).clipToBounds(), contentAlignment = Alignment.Center) {
+    val place = remember { ViewedPlace() }
+    BoxWithConstraints(modifier.fillMaxSize().background(theme.palette.background).looksAround(place), contentAlignment = Alignment.Center) {
         val width = maxWidth.value
         val height = maxHeight.value
-        val wanted by rememberUpdatedState(Wanted(text, width, height, LocalDensity.current.density))
+        // Drawn again at more pixels as it is zoomed into, so it stays sharp, up to a picture of [MOST_PIXELS] a side.
+        val screen = LocalDensity.current.density
+        val longest = drawn?.let { maxOf(it.width, it.height) * screen } ?: MOST_PIXELS
+        val closer = place.zoom.coerceIn(1f, maxOf(1f, MOST_PIXELS / longest))
+        val wanted by rememberUpdatedState(Wanted(text, width, height, screen * closer))
         LaunchedEffect(directory) {
             snapshotFlow { wanted }.conflate().collect { next ->
                 // A file with nothing in it yet has nothing wrong.
@@ -79,7 +88,13 @@ internal fun SvgFile(text: String, directory: FilePath?, name: String, theme: Co
         drawn?.let { picture ->
             // As large as the view now allows, whatever it was drawn for: the next drawing is on its way.
             val scale = min(1f, min(width / picture.width, height / picture.height))
-            Canvas(Modifier.size((picture.width * scale).dp, (picture.height * scale).dp).semantics { contentDescription = name }) {
+            val looked = Modifier.graphicsLayer {
+                scaleX = place.zoom
+                scaleY = place.zoom
+                translationX = place.moved.x
+                translationY = place.moved.y
+            }
+            Canvas(Modifier.size((picture.width * scale).dp, (picture.height * scale).dp).then(looked).semantics { contentDescription = name }) {
                 val size = IntSize(this.size.width.roundToInt(), this.size.height.roundToInt())
                 val image = picture.picture
                 drawImage(image, IntOffset.Zero, IntSize(image.width, image.height), IntOffset.Zero, size, filterQuality = FilterQuality.Medium)

@@ -3,6 +3,9 @@ package ditto.ide.images
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.MouseButton
+import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -75,6 +78,34 @@ class ImageViewTest {
         val shown = bounds(open(png("large.png", 1600, 800)), 600, 400)
         assertEquals(600f, (shown.right - shown.left).value, 0.5f)
         assertEquals(300f, (shown.bottom - shown.top).value, 0.5f, "its proportions kept")
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun theWheelZoomsAtThePointerAndTheMiddleButtonMovesThePicture() = runComposeUiTest {
+        val document = open(png("small.png", 120, 80))
+        setContent { EditorTheme { document.Content(Modifier.size(600.dp, 400.dp)) } }
+        fun shown() = onNodeWithContentDescription("small.png").getBoundsInRoot()
+        val rest = shown()
+        // Zoomed about its left top corner, which stays where it is.
+        onRoot().performMouseInput {
+            moveTo(Offset(rest.left.toPx(), rest.top.toPx()))
+            scroll(-3f)
+        }
+        waitForIdle()
+        val zoomed = shown()
+        assertTrue((zoomed.right - zoomed.left).value > 160f, "zoomed: $zoomed")
+        assertEquals(rest.left.value, zoomed.left.value, 1f)
+        assertEquals(rest.top.value, zoomed.top.value, 1f)
+        onRoot().performMouseInput {
+            moveTo(Offset(300f, 200f))
+            press(MouseButton.Tertiary)
+            moveBy(Offset(40f, 30f))
+            release(MouseButton.Tertiary)
+        }
+        waitForIdle()
+        val moved = shown()
+        assertTrue(moved.left > zoomed.left && moved.top > zoomed.top, "moved: $moved")
     }
 
     @Test

@@ -36,6 +36,7 @@ import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.isCtrlPressed
 import androidx.compose.ui.input.pointer.isMetaPressed
 import androidx.compose.ui.input.pointer.isPrimaryPressed
+import androidx.compose.ui.input.pointer.isTertiaryPressed
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
@@ -60,54 +61,22 @@ import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.roundToInt
 import toolkit.text.loc
+import ditto.ide.ViewedPlace
+import ditto.ide.WHEEL_ZOOM
 import toolkit.ui.wheelNotches
 
 /** How far a diagram is zoomed in and moved from where it stands of itself, about the view's middle, as GitHub's viewer has it. */
 @Stable
-internal class DiagramPlace {
-    var zoom by mutableFloatStateOf(1f)
-        private set
-    var moved by mutableStateOf(Offset.Zero)
-        private set
-    var size by mutableStateOf(IntSize.Zero)
-
-    val untouched: Boolean get() = zoom == 1f && moved == Offset.Zero
-
-    /** Zoomed to [to], the point [about] of the view staying where it is (GitHub's buttons zoom about the middle of what is shown unmoved). */
-    fun zoomTo(to: Float, about: Offset? = null) {
-        val next = to.coerceIn(LEAST_ZOOM, MOST_ZOOM)
-        if (about != null) {
-            val middle = Offset(size.width / 2f, size.height / 2f)
-            moved = about - middle - (about - middle - moved) * (next / zoom)
-        }
-        zoom = next
-    }
-
-    fun move(by: Offset) {
-        moved += by
-    }
-
-    fun reset() {
-        zoom = 1f
-        moved = Offset.Zero
-    }
-
-    companion object {
-        const val LEAST_ZOOM = 0.5f
-        const val MOST_ZOOM = 8f
-    }
-}
-
 /** A diagram's picture on a view of a size: unzoomed, at [scale] from [origin]. */
 private class Standing(val origin: Offset, val scale: Float)
 
-private fun DiagramPlace.toPicture(point: Offset, standing: Standing): Offset {
+private fun ViewedPlace.toPicture(point: Offset, standing: Standing): Offset {
     val middle = Offset(size.width / 2f, size.height / 2f)
     return ((point - middle - moved) / zoom + middle - standing.origin) / standing.scale
 }
 
 /** Draws [picture] as [standing] and [place] have it. */
-private fun DrawScope.draw(picture: SvgPicture, standing: Standing, place: DiagramPlace) {
+private fun DrawScope.draw(picture: SvgPicture, standing: Standing, place: ViewedPlace) {
     val middle = Offset(size.width / 2, size.height / 2)
     val corner = middle + place.moved + (standing.origin - middle) * place.zoom
     val scale = standing.scale * place.zoom
@@ -146,7 +115,7 @@ internal fun DiagramBlock(
         }
         is Diagram.Drawn -> {
             val picture = shown.picture
-            val place = remember { DiagramPlace() }
+            val place = remember { ViewedPlace() }
             var pointed by remember { mutableStateOf(false) }
             Box(
                 modifier.fillMaxWidth().pointed { pointed = it }.layout { measurable, constraints ->
@@ -191,7 +160,7 @@ internal fun DiagramFile(text: String, theme: CodeTheme, onLink: (String) -> Uni
             is Diagram.Failed -> failed = diagram
         }
     }
-    val place = remember { DiagramPlace() }
+    val place = remember { ViewedPlace() }
     Box(modifier.fillMaxSize().background(theme.palette.background).clipToBounds()) {
         picture?.let { drawn ->
             Canvas(drawn, place, onLink, onEdit = null, wheel = true) { size, density ->
@@ -209,7 +178,7 @@ private fun fitting(picture: SvgPicture, size: Size, density: Float): Float = mi
 
 /** The bar over a diagram: zoom out, how large [picture] is drawn, which puts it back as it stood, and zoom in. */
 @Composable
-private fun ZoomBar(place: DiagramPlace, picture: SvgPicture) {
+private fun ZoomBar(place: ViewedPlace, picture: SvgPicture) {
     val density = LocalDensity.current.density
     val percent by remember(place, picture, density) {
         derivedStateOf { if (place.size == IntSize.Zero) 100 else (fitting(picture, place.size.toSize(), density) * place.zoom / density * 100).roundToInt() }
@@ -226,7 +195,7 @@ private fun ZoomBar(place: DiagramPlace, picture: SvgPicture) {
  * zooms it, always. Where its text is edited, a press that would drag it and does not is a click, which [onEdit] takes.
  */
 @Composable
-private fun Canvas(picture: SvgPicture, place: DiagramPlace, onLink: (String) -> Unit, onEdit: (() -> Unit)?, wheel: Boolean = false, standing: (Size, Float) -> Standing) {
+private fun Canvas(picture: SvgPicture, place: ViewedPlace, onLink: (String) -> Unit, onEdit: (() -> Unit)?, wheel: Boolean = false, standing: (Size, Float) -> Standing) {
     val follow by rememberUpdatedState(onLink)
     val stands by rememberUpdatedState(standing)
     val edit by rememberUpdatedState(onEdit)
@@ -249,14 +218,17 @@ private fun Canvas(picture: SvgPicture, place: DiagramPlace, onLink: (String) ->
                     var pressed: String? = null
                     var last: Offset? = null
                     var dragged = false
+                    var middle = false
                     while (true) {
                         val event = awaitPointerEvent()
                         val change = event.changes.firstOrNull() ?: continue
                         val follows = !needsCtrl || event.keyboardModifiers.let { it.isCtrlPressed || (Disk.mac && it.isMetaPressed) }
                         when (event.type) {
                             PointerEventType.Press -> {
-                                if (change.isConsumed || !event.buttons.isPrimaryPressed) continue
-                                pressed = if (follows) link(change.position) else null
+                                // The middle button moves a whole view's diagram, and follows and edits nothing.
+                                middle = wheel && event.buttons.isTertiaryPressed && !event.buttons.isPrimaryPressed
+                                if (change.isConsumed || !(event.buttons.isPrimaryPressed || middle)) continue
+                                pressed = if (follows && !middle) link(change.position) else null
                                 val moves = wheel || !place.untouched
                                 last = if (moves) change.position else null
                                 dragged = false
@@ -265,7 +237,7 @@ private fun Canvas(picture: SvgPicture, place: DiagramPlace, onLink: (String) ->
                             PointerEventType.Move, PointerEventType.Enter -> {
                                 hand = follows && link(change.position) != null
                                 val from = last ?: continue
-                                if (!event.buttons.isPrimaryPressed) continue
+                                if (!(event.buttons.isPrimaryPressed || event.buttons.isTertiaryPressed)) continue
                                 if (!dragged && (pressed != null || needsCtrl) && (change.position - from).getDistance() < SLOP * density) continue
                                 pressed = null
                                 dragged = true
@@ -277,13 +249,13 @@ private fun Canvas(picture: SvgPicture, place: DiagramPlace, onLink: (String) ->
                                 val target = pressed
                                 if (target != null) {
                                     if (link(change.position) == target) follow(target)
-                                } else if (last != null && !dragged) edit?.invoke()
+                                } else if (last != null && !dragged && !middle) edit?.invoke()
                                 pressed = null
                                 last = null
                             }
                             PointerEventType.Exit -> hand = false
                             PointerEventType.Scroll -> if (wheel && !change.isConsumed) {
-                                place.zoomTo(place.zoom * WHEEL.pow(-event.wheelNotches().y), change.position)
+                                place.zoomTo(place.zoom * WHEEL_ZOOM.pow(-event.wheelNotches().y), change.position)
                                 change.consume()
                             }
                         }
@@ -327,6 +299,5 @@ private fun Modifier.pointed(onChange: (Boolean) -> Unit): Modifier = pointerInp
 private const val LEAST_HEIGHT = 180
 private const val ZOOM_STEP = 0.1f
 
-/** How much a notch of the wheel zooms, and how far a press on a link may stray before it drags. */
-private const val WHEEL = 1.15f
+/** How far a press on a link may stray before it drags. */
 private const val SLOP = 4f

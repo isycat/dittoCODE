@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -31,6 +32,8 @@ import com.isycat.editormodule.extension.FileDocumentType
 import ditto.ide.Disk
 import ditto.ide.StatusPill
 import ditto.ide.StatusText
+import ditto.ide.ViewedPlace
+import ditto.ide.looksAround
 import ditto.ide.pictures.Picture
 import ditto.ide.pictures.playing
 import kotlin.math.min
@@ -100,8 +103,9 @@ class ImageDocument(override val file: FilePath, val picture: Picture) : EditorD
 
     @Composable
     override fun Content(modifier: Modifier) {
-        Box(modifier.fillMaxSize().viewGround(), contentAlignment = Alignment.Center) {
-            PictureView(picture, file.name)
+        val place = remember(this) { ViewedPlace() }
+        Box(modifier.fillMaxSize().viewGround().looksAround(place), contentAlignment = Alignment.Center) {
+            PictureView(picture, file.name, place)
             StatusPill { StatusText("{kind}, {width} × {height}".loc("kind" to file.name.substringAfterLast('.').uppercase(), "width" to picture.first.width, "height" to picture.first.height)) }
         }
     }
@@ -139,9 +143,12 @@ private fun Modifier.viewGround(): Modifier = background(Theme.colors.window).ba
 /** The ditto design standard's `well`. */
 private val WELL = Color(0x4D000000)
 
-/** [picture] at its own size, a pixel of it one CSS pixel, scaled down evenly to fit where larger; [name] said for it. */
+/**
+ * [picture] at its own size, a pixel of it one CSS pixel, scaled down evenly to fit where larger, then zoomed and moved
+ * as [place] has it; [name] said for it.
+ */
 @Composable
-fun PictureView(picture: Picture, name: String) {
+fun PictureView(picture: Picture, name: String, place: ViewedPlace? = null) {
     val frame = playing(picture)
     val animated = picture.frames > 1
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -152,14 +159,19 @@ fun PictureView(picture: Picture, name: String) {
         val shownHeight: Dp = (height * scale).dp
         Canvas(
             Modifier.size(shownWidth, shownHeight)
-                .then(if (animated) Modifier.graphicsLayer() else Modifier)
+                .then(if (place != null) Modifier.graphicsLayer {
+                    scaleX = place.zoom
+                    scaleY = place.zoom
+                    translationX = place.moved.x
+                    translationY = place.moved.y
+                } else if (animated) Modifier.graphicsLayer() else Modifier)
                 .semantics { contentDescription = name },
         ) {
             // Read frame inside draw so animated ticks invalidate only this isolated layer without recomposing.
             frame.value?.let {
                 // Drawn to whole device pixels, smoothed only where it is scaled down.
                 val size = IntSize(this.size.width.roundToInt(), this.size.height.roundToInt())
-                drawImage(it, IntOffset.Zero, IntSize(it.width, it.height), IntOffset.Zero, size, filterQuality = if (scale < 1f) FilterQuality.Medium else FilterQuality.None)
+                drawImage(it, IntOffset.Zero, IntSize(it.width, it.height), IntOffset.Zero, size, filterQuality = if (scale * (place?.zoom ?: 1f) < 1f) FilterQuality.Medium else FilterQuality.None)
             }
         }
     }

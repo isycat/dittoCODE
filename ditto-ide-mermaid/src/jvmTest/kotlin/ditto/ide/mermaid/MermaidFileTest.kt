@@ -83,7 +83,12 @@ class MermaidFileTest {
             assertTrue(zoomed != second)
             scene.drag(Offset(200f, 60f), listOf(Offset(230f, 80f), Offset(260f, 110f)))
             scene.frames(2)
-            assertTrue(shown("moved") != zoomed)
+            val moved = shown("moved")
+            assertTrue(moved != zoomed)
+            // So does a drag with the middle button.
+            scene.drag(Offset(200f, 60f), listOf(Offset(150f, 40f), Offset(120f, 30f)), middle = true)
+            scene.frames(2)
+            assertTrue(shown("moved-middle") != moved)
         }
     }
 }
