@@ -18,7 +18,7 @@ internal class YamlAnalysis(
     @Composable
     override fun Run() {
         RunChecks(document, marks, CheckMemory.YAML) { text ->
-            ditto.ide.yaml.YamlChecks.problems(text.toString()).map { TextProblem(it.start, it.end, it.error, it.message) }
+            ditto.ide.yaml.YamlChecks.problems(text).map { TextProblem(it.start, it.end, it.error, it.message) }
         }
         RunCompletion()
     }

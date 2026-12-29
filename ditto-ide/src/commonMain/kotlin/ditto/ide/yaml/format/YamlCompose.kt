@@ -63,6 +63,7 @@ internal class YamlComposeOptions(
     val includeTag: Boolean = false,
     val collect: Boolean = false,
     val buffer: Boolean = false,
+    val checkOnly: Boolean = false,
 )
 
 /** Thrown when the text is not valid YAML; [offset] is where yaml reports the first error. */
@@ -523,6 +524,263 @@ internal class YamlComposer(private val options: YamlComposeOptions = YamlCompos
     /** yaml's getErrorPos of a node's range: from its start to its value's end. */
     private fun error(range: IntArray, message: String) = report(range[0], range[1], message, false)
 
+    /** Streams [text] through [YamlParser.parseStream], checking all problems without retaining the CST or AST. */
+    fun composeProblems(text: CharSequence, flushAt: Int = 16): List<YamlProblem> {
+        val parser = YamlParser(lines = null)
+        parser.parseStream(
+            text,
+            flushAt = flushAt,
+            onTop = ::next,
+            onFlush = ::flushStack,
+            onFinish = ::finishStreamed,
+        )
+        val d = doc
+        if (d != null) {
+            decorate(d)
+            docs.add(d)
+        } else {
+            if (atDirectives) error(text.length, "Missing directives-end indicator line")
+            val empty = YDocument(null, intArrayOf(0, text.length, text.length))
+            decorate(empty)
+            docs.add(empty)
+        }
+        val out = ArrayList<YamlProblem>()
+        for (document in docs) {
+            out.addAll(document.errors)
+            out.addAll(document.warnings)
+        }
+        return out
+    }
+
+    private class StreamDoc(val ctx: Ctx, val document: YDocument, val dirs: Directives)
+
+    private sealed class StreamColl(val ctx: Ctx, var offset: Int)
+
+    private class StreamMap(ctx: Ctx, offset: Int, val keys: UniqueKeys?) : StreamColl(ctx, offset) {
+        var commentEnd: Int? = null
+    }
+
+    private class StreamSeq(ctx: Ctx, offset: Int) : StreamColl(ctx, offset)
+
+    private fun hasTag(tokens: List<CstToken>?): Boolean {
+        if (tokens == null) return false
+        for (t in tokens) if (t.type == CstType.TAG) return true
+        return false
+    }
+
+    private fun flushStack(stack: List<CstToken>) {
+        if (stack.size < 2) return
+        val docToken = stack[0] as? DocumentToken ?: return
+        if (stack.size - 1 >= nestingLimit) return
+        // Verify every open collection on the stack is an untagged block map/seq in value position.
+        if (docToken.stream == null && hasTag(docToken.start)) return
+        for (k in 1 until stack.size) {
+            val tok = stack[k]
+            if (tok !is BlockMapToken && tok !is BlockSeqToken) return
+            if (k > 1 && tok.stream == null) {
+                val parent = stack[k - 1]
+                when (parent) {
+                    is BlockMapToken -> {
+                        val last = parent.items.lastOrNull() ?: return
+                        if (last.value != null || last.sep == null) return
+                        if (hasTag(last.sep)) return
+                    }
+                    is BlockSeqToken -> {
+                        val last = parent.items.lastOrNull() ?: return
+                        if (last.value != null) return
+                        if (hasTag(last.start)) return
+                    }
+                    else -> return
+                }
+            }
+        }
+        // Step A: open DocumentToken's streaming state if needed.
+        val sDoc = (docToken.stream as? StreamDoc) ?: run {
+            val dirs = directives.atDocument()
+            val version = if (dirs.explicit) dirs.version else "1.2"
+            val schema = if (version == "1.1") Schema(withCustomTags(YAML11_TAGS), emptyMap())
+            else Schema(withCustomTags(CORE_TAGS.filter { options.merge || it !== MERGE }), knownTags)
+            val ctx = Ctx(dirs, schema)
+            val root = stack[1]
+            val props = resolveProps(docToken.start, CstType.DOC_START, root, docToken.offset, 0, true, null)
+            if (props.found != null) {
+                dirs.docStart = true
+                if (!props.hasNewline) error(props.end, "Block collection cannot start on same line with directives-end marker")
+            }
+            if (root is BlockSeqToken) checkBlockSeqProps(props)
+            if (props.anchor != null && props.anchor.source.length <= 1) error(props.anchor, "Anchor cannot be an empty string")
+            if (atDirectives && !dirs.docStart) error(docToken, "Missing directives-end/doc-start indicator line")
+            val d = YDocument(null, intArrayOf(docToken.offset, docToken.offset, docToken.offset))
+            doc?.let { docs.add(it) }
+            doc = d
+            atDirectives = false
+            StreamDoc(ctx, d, dirs).also { docToken.stream = it }
+        }
+        val ctx = sDoc.ctx
+        // Step B: ensure each open block collection along the path has a StreamColl, flushing finished items.
+        for (k in 1 until stack.size) {
+            val coll = stack[k] as CollectionToken
+            if (coll.stream == null) {
+                if (k > 1) {
+                    val parent = stack[k - 1] as CollectionToken
+                    val pStream = parent.stream as StreamColl
+                    flushCompletedItems(parent, pStream, keepTail = 1)
+                    openParentItem(parent, pStream, coll)
+                }
+                depth++
+                if (ctx.atRoot) ctx.atRoot = false
+                if (coll is BlockSeqToken && ctx.atKey) ctx.atKey = false
+                coll.stream = when (coll) {
+                    is BlockMapToken -> StreamMap(ctx, coll.offset, if (options.uniqueKeys) UniqueKeys() else null)
+                    is BlockSeqToken -> StreamSeq(ctx, coll.offset)
+                    else -> error("unreachable")
+                }
+            }
+            val cStream = coll.stream as StreamColl
+            if (k == stack.lastIndex) {
+                // Keep the last 2 items untouched for atIndentedComment and pop()'s trailing-comment transfer.
+                flushCompletedItems(coll, cStream, keepTail = 2)
+            }
+        }
+    }
+
+    private fun checkBlockSeqProps(props: Props) {
+        val anchor = props.anchor
+        val tagToken = props.tag
+        val lastProp = if (anchor != null && tagToken != null) {
+            if (anchor.offset > tagToken.offset) anchor else tagToken
+        } else {
+            anchor ?: tagToken
+        }
+        val nl = props.newlineAfterProp
+        if (lastProp != null && (nl == null || nl.offset < lastProp.offset)) error(lastProp, "Missing newline after block sequence props")
+    }
+
+    private fun flushCompletedItems(coll: CollectionToken, state: StreamColl, keepTail: Int) {
+        val count = coll.items.size - keepTail
+        if (count <= 0) return
+        when (coll) {
+            is BlockMapToken -> {
+                val ms = state as StreamMap
+                for (i in 0 until count) {
+                    val item = coll.items[i]
+                    if (!item.streamed) processBlockMapItem(ms.ctx, coll, item, ms, null)
+                }
+            }
+            is BlockSeqToken -> {
+                val ss = state as StreamSeq
+                for (i in 0 until count) {
+                    val item = coll.items[i]
+                    if (!item.streamed) processBlockSeqItem(ss.ctx, coll, item, ss, null)
+                }
+            }
+            else -> {}
+        }
+        coll.items.subList(0, count).clear()
+    }
+
+    private fun openParentItem(parent: CollectionToken, state: StreamColl, child: CollectionToken) {
+        val item = parent.items.last()
+        if (item.streamed) return
+        when (parent) {
+            is BlockMapToken -> {
+                val ms = state as StreamMap
+                val start = item.start
+                val key = item.key
+                val sep = item.sep
+                val keyProps = resolveProps(start, CstType.EXPLICIT_KEY_IND, key ?: sep?.firstOrNull(), ms.offset, parent.indent, true, null)
+                val implicitKey = keyProps.found == null
+                if (implicitKey) {
+                    if (key != null) {
+                        if (key.type == CstType.BLOCK_SEQ) error(ms.offset, "A block sequence may not be used as an implicit map key")
+                        else if (key.type != CstType.ERROR && key.indent != parent.indent) error(ms.offset, "All mapping items must start at the same column")
+                    }
+                    if (keyProps.newlineAfterProp != null || containsNewline(key)) {
+                        error(key ?: start.last(), "Implicit keys need to be on a single line")
+                    }
+                } else if (keyProps.found?.indent != parent.indent) {
+                    error(ms.offset, "All mapping items must start at the same column")
+                }
+                ms.ctx.atKey = true
+                val keyStart = keyProps.end
+                val keyNode = if (key != null) composeNode(ms.ctx, key, keyProps) else composeEmptyNode(ms.ctx, keyStart, start, null, keyProps)
+                ms.ctx.atKey = false
+                if (ms.keys != null && !ms.keys.add(keyNode)) error(keyStart, "Map keys must be unique")
+                val valueProps = resolveProps(sep ?: emptyList(), CstType.MAP_VALUE_IND, child, keyNode.range[2], parent.indent,
+                    key == null || key.type == CstType.BLOCK_SCALAR, null)
+                ms.offset = valueProps.end
+                val found = valueProps.found
+                if (found != null) {
+                    if (implicitKey) {
+                        if (child.type == CstType.BLOCK_MAP && !valueProps.hasNewline) error(ms.offset, "Nested mappings are not allowed in compact mappings")
+                        if (options.strict && keyProps.start < found.offset - 1024) {
+                            error(keyNode.range, "The : indicator must be at most 1024 chars after the start of an implicit block mapping key")
+                        }
+                    }
+                } else if (implicitKey) {
+                    error(keyNode.range, "Implicit map keys need to be followed by map values")
+                }
+                if (child is BlockSeqToken) checkBlockSeqProps(valueProps)
+                if (valueProps.anchor != null && valueProps.anchor.source.length <= 1) error(valueProps.anchor, "Anchor cannot be an empty string")
+                item.streamed = true
+            }
+            is BlockSeqToken -> {
+                val ss = state as StreamSeq
+                val props = resolveProps(item.start, CstType.SEQ_ITEM_IND, child, ss.offset, parent.indent, true, null)
+                if (props.found == null) {
+                    if (child.type == CstType.BLOCK_SEQ) error(props.end, "All sequence items must start at the same column")
+                    else error(ss.offset, "Sequence item without - indicator")
+                }
+                if (child is BlockSeqToken) checkBlockSeqProps(props)
+                if (props.anchor != null && props.anchor.source.length <= 1) error(props.anchor, "Anchor cannot be an empty string")
+                item.streamed = true
+            }
+            else -> {}
+        }
+    }
+
+    private fun finishStreamed(token: CollectionToken, parent: CstToken) {
+        val state = token.stream as? StreamColl ?: return
+        when (token) {
+            is BlockMapToken -> {
+                val ms = state as StreamMap
+                for (item in token.items) if (!item.streamed) processBlockMapItem(ms.ctx, token, item, ms, null)
+                val ce = ms.commentEnd
+                if (ce != null && ce != 0 && ce < ms.offset) error(ce, "Map comment with trailing content")
+            }
+            is BlockSeqToken -> {
+                val ss = state as StreamSeq
+                for (item in token.items) if (!item.streamed) processBlockSeqItem(ss.ctx, token, item, ss, null)
+            }
+            else -> {}
+        }
+        val endOffset = (state as? StreamMap)?.commentEnd ?: state.offset
+        val range = intArrayOf(token.offset, state.offset, endOffset)
+        depth--
+        token.items.clear()
+        token.stream = null
+        val done = StreamDoneToken(token.offset, range)
+        when (parent) {
+            is DocumentToken -> parent.value = done
+            is CollectionToken -> {
+                val pStream = parent.stream as? StreamColl
+                if (pStream != null) pStream.offset = range[2]
+                // Locate the item holding `token` (could be second-to-last if a trailing comment item was just appended).
+                for (i in parent.items.lastIndex downTo 0) {
+                    val it = parent.items[i]
+                    if (it.value === token) {
+                        it.start.clear()
+                        it.key = null
+                        it.sep = null
+                        it.value = done
+                        break
+                    }
+                }
+            }
+            else -> {}
+        }
+    }
+
     private fun next(token: CstToken) {
         when {
             token.type == CstType.DIRECTIVE -> {
@@ -532,6 +790,16 @@ internal class YamlComposer(private val options: YamlComposeOptions = YamlCompos
                 atDirectives = true
             }
             token is DocumentToken -> {
+                val sDoc = token.stream as? StreamDoc
+                if (sDoc != null) {
+                    val contentEnd = (token.value as? StreamDoneToken)?.range?.get(2) ?: token.offset
+                    val end = resolveEnd(token.end, contentEnd, false)
+                    sDoc.document.range[1] = contentEnd
+                    sDoc.document.range[2] = end
+                    decorate(sDoc.document)
+                    token.stream = null
+                    return
+                }
                 val (d, docStart) = composeDoc(token)
                 if (atDirectives && !docStart) error(token, "Missing directives-end/doc-start indicator line")
                 decorate(d)
@@ -578,7 +846,7 @@ internal class YamlComposer(private val options: YamlComposeOptions = YamlCompos
         val contents = if (value != null) composeNode(ctx, value, props) else composeEmptyNode(ctx, props.end, start, null, props)
         val contentEnd = contents.range[2]
         val end = resolveEnd(token.end, contentEnd, false)
-        return YDocument(contents, intArrayOf(token.offset, contentEnd, end)) to dirs.docStart
+        return YDocument(if (options.checkOnly) null else contents, intArrayOf(token.offset, contentEnd, end)) to dirs.docStart
     }
 
     private val knownTags = if (options.buffer) CORE_KNOWN_TAGS + (BINARY.tag to BINARY_BUFFER) else CORE_KNOWN_TAGS
@@ -741,6 +1009,10 @@ internal class YamlComposer(private val options: YamlComposeOptions = YamlCompos
             token.type == CstType.ALIAS -> {
                 node = composeAlias(token)
                 if (anchor != null || props.tag != null) error(token, "An alias node must not specify any properties")
+            }
+            token is StreamDoneToken -> {
+                node = YCollection(false).also { it.range = token.range }
+                isSrcToken = false
             }
             token is FlowScalarToken || token is BlockScalarToken -> {
                 node = composeScalar(ctx, token, props.tag)
@@ -915,12 +1187,17 @@ internal class YamlComposer(private val options: YamlComposeOptions = YamlCompos
     }
 
     private fun resolveCollection(ctx: Ctx, token: CollectionToken, tagName: String?): YCollection {
-        val coll = when (token) {
-            is BlockMapToken -> resolveBlockMap(ctx, token)
-            is BlockSeqToken -> resolveBlockSeq(ctx, token)
-            is FlowCollectionToken -> resolveFlowCollection(ctx, token)
+        val own = when (token) {
+            is BlockMapToken -> MAP.tag
+            is BlockSeqToken -> SEQ.tag
+            is FlowCollectionToken -> if (token.open.source == "{") MAP.tag else SEQ.tag
         }
-        val own = if (coll.isMap) MAP.tag else SEQ.tag
+        val retainItems = !options.checkOnly || (!tagName.isNullOrEmpty() && tagName != "!" && tagName != own)
+        val coll = when (token) {
+            is BlockMapToken -> resolveBlockMap(ctx, token, retainItems)
+            is BlockSeqToken -> resolveBlockSeq(ctx, token, retainItems)
+            is FlowCollectionToken -> resolveFlowCollection(ctx, token, retainItems)
+        }
         if (tagName == "!" || tagName == own) {
             coll.tag = own
             return coll
@@ -929,111 +1206,162 @@ internal class YamlComposer(private val options: YamlComposeOptions = YamlCompos
         return coll
     }
 
-    /** yaml's mapIncludes: whether [items] has a key that is [search] or a scalar of the same value. */
-    private fun mapIncludes(items: List<YItem>, search: YNode): Boolean {
-        if (!options.uniqueKeys) return false
-        return items.any { item ->
-            val key = (item as YPair).key
-            key === search || (key is YScalar && search is YScalar && strictEquals(key.value, search.value))
+    /** O(1) duplicate-key set matching yaml's [strictEquals] semantics (1 === 1.0, -0.0 === +0.0, NaN !== NaN). */
+    private class UniqueKeys {
+        private var seen: HashSet<Any>? = null
+        private var hasNull = false
+        private var nonScalars: ArrayList<YNode>? = null
+
+        fun add(key: YNode): Boolean {
+            if (key !is YScalar) {
+                val list = nonScalars ?: ArrayList<YNode>(2).also { nonScalars = it }
+                if (list.any { it === key }) return false
+                list.add(key)
+                return true
+            }
+            val v = key.value
+            if (v == null) {
+                if (hasNull) return false
+                hasNull = true
+                return true
+            }
+            val canonical: Any = when (v) {
+                is Double -> {
+                    if (v.isNaN()) return true
+                    if (v == 0.0) 0.0 else v
+                }
+                else -> v
+            }
+            val set = seen ?: HashSet<Any>(8).also { seen = it }
+            return set.add(canonical)
         }
     }
 
-    private fun resolveBlockMap(ctx: Ctx, bm: BlockMapToken): YCollection {
-        val map = YCollection(true)
-        if (ctx.atRoot) ctx.atRoot = false
-        var offset = bm.offset
-        var commentEnd: Int? = null
-        for (collItem in bm.items) {
-            val start = collItem.start
-            val key = collItem.key
-            val sep = collItem.sep
-            val value = collItem.value
-            val keyProps = resolveProps(start, CstType.EXPLICIT_KEY_IND, key ?: sep?.firstOrNull(), offset, bm.indent, true, null)
-            val implicitKey = keyProps.found == null
-            if (implicitKey) {
-                if (key != null) {
-                    if (key.type == CstType.BLOCK_SEQ) error(offset, "A block sequence may not be used as an implicit map key")
-                    else if (key.type != CstType.ERROR && key.indent != bm.indent) error(offset, "All mapping items must start at the same column")
-                }
-                if (keyProps.anchor == null && keyProps.tag == null && sep == null) {
-                    commentEnd = keyProps.end
-                    if (keyProps.comment.isNotEmpty()) {
-                        map.comment = if (map.comment.isNotEmpty()) map.comment + "\n" + keyProps.comment else keyProps.comment
-                    }
-                    continue
-                }
-                if (keyProps.newlineAfterProp != null || containsNewline(key)) {
-                    error(key ?: start.last(), "Implicit keys need to be on a single line")
-                }
-            } else if (keyProps.found?.indent != bm.indent) {
-                error(offset, "All mapping items must start at the same column")
+    private fun processBlockMapItem(ctx: Ctx, bm: BlockMapToken, collItem: CstItem, state: StreamMap, retainTo: YCollection?) {
+        val start = collItem.start
+        val key = collItem.key
+        val sep = collItem.sep
+        val value = collItem.value
+        val keyProps = resolveProps(start, CstType.EXPLICIT_KEY_IND, key ?: sep?.firstOrNull(), state.offset, bm.indent, true, null)
+        val implicitKey = keyProps.found == null
+        if (implicitKey) {
+            if (key != null) {
+                if (key.type == CstType.BLOCK_SEQ) error(state.offset, "A block sequence may not be used as an implicit map key")
+                else if (key.type != CstType.ERROR && key.indent != bm.indent) error(state.offset, "All mapping items must start at the same column")
             }
-            ctx.atKey = true
-            val keyStart = keyProps.end
-            val keyNode = if (key != null) composeNode(ctx, key, keyProps) else composeEmptyNode(ctx, keyStart, start, null, keyProps)
-            ctx.atKey = false
-            if (mapIncludes(map.items, keyNode)) error(keyStart, "Map keys must be unique")
-            val valueProps = resolveProps(sep ?: emptyList(), CstType.MAP_VALUE_IND, value, keyNode.range[2], bm.indent,
-                key == null || key.type == CstType.BLOCK_SCALAR, null)
-            offset = valueProps.end
-            val found = valueProps.found
-            if (found != null) {
-                if (implicitKey) {
-                    if (value?.type == CstType.BLOCK_MAP && !valueProps.hasNewline) error(offset, "Nested mappings are not allowed in compact mappings")
-                    if (options.strict && keyProps.start < found.offset - 1024) {
-                        error(keyNode.range, "The : indicator must be at most 1024 chars after the start of an implicit block mapping key")
-                    }
+            if (keyProps.anchor == null && keyProps.tag == null && sep == null) {
+                state.commentEnd = keyProps.end
+                if (retainTo != null && keyProps.comment.isNotEmpty()) {
+                    retainTo.comment = if (retainTo.comment.isNotEmpty()) retainTo.comment + "\n" + keyProps.comment else keyProps.comment
                 }
-                val valueNode = if (value != null) composeNode(ctx, value, valueProps) else composeEmptyNode(ctx, offset, sep, null, valueProps)
-                offset = valueNode.range[2]
-                map.items.add(YPair(keyNode, valueNode).also { it.srcToken = collItem })
-            } else {
-                if (implicitKey) error(keyNode.range, "Implicit map keys need to be followed by map values")
+                return
+            }
+            if (keyProps.newlineAfterProp != null || containsNewline(key)) {
+                error(key ?: start.last(), "Implicit keys need to be on a single line")
+            }
+        } else if (keyProps.found?.indent != bm.indent) {
+            error(state.offset, "All mapping items must start at the same column")
+        }
+        ctx.atKey = true
+        val keyStart = keyProps.end
+        val keyNode = if (key != null) composeNode(ctx, key, keyProps) else composeEmptyNode(ctx, keyStart, start, null, keyProps)
+        ctx.atKey = false
+        if (state.keys != null && !state.keys.add(keyNode)) error(keyStart, "Map keys must be unique")
+        val valueProps = resolveProps(sep ?: emptyList(), CstType.MAP_VALUE_IND, value, keyNode.range[2], bm.indent,
+            key == null || key.type == CstType.BLOCK_SCALAR, null)
+        state.offset = valueProps.end
+        val found = valueProps.found
+        if (found != null) {
+            if (implicitKey) {
+                if (value?.type == CstType.BLOCK_MAP && !valueProps.hasNewline) error(state.offset, "Nested mappings are not allowed in compact mappings")
+                if (options.strict && keyProps.start < found.offset - 1024) {
+                    error(keyNode.range, "The : indicator must be at most 1024 chars after the start of an implicit block mapping key")
+                }
+            }
+            val valueNode = if (value != null) composeNode(ctx, value, valueProps) else composeEmptyNode(ctx, state.offset, sep, null, valueProps)
+            state.offset = valueNode.range[2]
+            if (retainTo != null) retainTo.items.add(YPair(keyNode, valueNode).also { it.srcToken = collItem })
+        } else {
+            if (implicitKey) error(keyNode.range, "Implicit map keys need to be followed by map values")
+            if (retainTo != null) {
                 if (valueProps.comment.isNotEmpty()) {
                     keyNode.comment = if (keyNode.comment.isNotEmpty()) keyNode.comment + "\n" + valueProps.comment else valueProps.comment
                 }
-                map.items.add(YPair(keyNode).also { it.srcToken = collItem })
+                retainTo.items.add(YPair(keyNode).also { it.srcToken = collItem })
             }
         }
-        val ce = commentEnd
-        if (ce != null && ce != 0 && ce < offset) error(ce, "Map comment with trailing content")
-        map.range = intArrayOf(bm.offset, offset, ce ?: offset)
+    }
+
+    private fun resolveBlockMap(ctx: Ctx, bm: BlockMapToken, retainItems: Boolean): YCollection {
+        val map = YCollection(true)
+        if (ctx.atRoot) ctx.atRoot = false
+        val state = StreamMap(ctx, bm.offset, if (options.uniqueKeys) UniqueKeys() else null)
+        val retainTo = if (retainItems) map else null
+        for (collItem in bm.items) processBlockMapItem(ctx, bm, collItem, state, retainTo)
+        val ce = state.commentEnd
+        if (ce != null && ce != 0 && ce < state.offset) error(ce, "Map comment with trailing content")
+        map.range = intArrayOf(bm.offset, state.offset, ce ?: state.offset)
         return map
     }
 
-    private fun resolveBlockSeq(ctx: Ctx, bs: BlockSeqToken): YCollection {
+    private fun processBlockSeqItem(ctx: Ctx, bs: BlockSeqToken, item: CstItem, state: StreamSeq, retainTo: YCollection?) {
+        val start = item.start
+        val value = item.value
+        val props = resolveProps(start, CstType.SEQ_ITEM_IND, value, state.offset, bs.indent, true, null)
+        if (props.found == null) {
+            if (props.anchor != null || props.tag != null || value != null) {
+                if (value?.type == CstType.BLOCK_SEQ) error(props.end, "All sequence items must start at the same column")
+                else error(state.offset, "Sequence item without - indicator")
+            } else {
+                if (retainTo != null && props.comment.isNotEmpty()) retainTo.comment = props.comment
+                state.offset = props.end
+                return
+            }
+        }
+        val node = if (value != null) composeNode(ctx, value, props) else composeEmptyNode(ctx, props.end, start, null, props)
+        state.offset = node.range[2]
+        if (retainTo != null) retainTo.items.add(node)
+    }
+
+    private fun resolveBlockSeq(ctx: Ctx, bs: BlockSeqToken, retainItems: Boolean): YCollection {
         val seq = YCollection(false)
         if (ctx.atRoot) ctx.atRoot = false
         if (ctx.atKey) ctx.atKey = false
-        var offset = bs.offset
+        val state = StreamSeq(ctx, bs.offset)
+        val retainTo = if (retainItems) seq else null
         var commentEnd: Int? = null
+        var valueEnd = bs.offset
         for (item in bs.items) {
+            val before = state.offset
             val start = item.start
             val value = item.value
-            val props = resolveProps(start, CstType.SEQ_ITEM_IND, value, offset, bs.indent, true, null)
+            val props = resolveProps(start, CstType.SEQ_ITEM_IND, value, state.offset, bs.indent, true, null)
             if (props.found == null) {
                 if (props.anchor != null || props.tag != null || value != null) {
                     if (value?.type == CstType.BLOCK_SEQ) error(props.end, "All sequence items must start at the same column")
-                    else error(offset, "Sequence item without - indicator")
+                    else error(state.offset, "Sequence item without - indicator")
                 } else {
                     commentEnd = props.end
-                    if (props.comment.isNotEmpty()) seq.comment = props.comment
+                    if (retainTo != null && props.comment.isNotEmpty()) retainTo.comment = props.comment
                     continue
                 }
             }
             val node = if (value != null) composeNode(ctx, value, props) else composeEmptyNode(ctx, props.end, start, null, props)
-            offset = node.range[2]
-            seq.items.add(node)
+            state.offset = node.range[2]
+            valueEnd = state.offset
+            if (retainTo != null) retainTo.items.add(node)
         }
-        seq.range = intArrayOf(bs.offset, offset, commentEnd ?: offset)
+        seq.range = intArrayOf(bs.offset, valueEnd, commentEnd ?: valueEnd)
         return seq
     }
 
-    private fun resolveFlowCollection(ctx: Ctx, fc: FlowCollectionToken): YCollection {
+    private fun resolveFlowCollection(ctx: Ctx, fc: FlowCollectionToken, retainItems: Boolean): YCollection {
         val isMap = fc.open.source == "{"
         val fcName = if (isMap) "flow map" else "flow sequence"
         val coll = YCollection(isMap)
         coll.flow = true
+        val keys = if (isMap && options.uniqueKeys) UniqueKeys() else null
+        var hasAnyItem = false
         val atRoot = ctx.atRoot
         if (atRoot) ctx.atRoot = false
         if (ctx.atKey) ctx.atKey = false
@@ -1050,7 +1378,7 @@ internal class YamlComposer(private val options: YamlComposeOptions = YamlCompos
                 if (props.anchor == null && props.tag == null && sep == null && value == null) {
                     if (i == 0 && props.comma != null) error(props.comma, "Unexpected , in $fcName")
                     else if (i < items.size - 1) error(props.start, "Unexpected empty item in $fcName")
-                    if (props.comment.isNotEmpty()) {
+                    if (retainItems && props.comment.isNotEmpty()) {
                         coll.comment = if (coll.comment.isNotEmpty()) coll.comment + "\n" + props.comment else props.comment
                     }
                     offset = props.end
@@ -1072,18 +1400,22 @@ internal class YamlComposer(private val options: YamlComposeOptions = YamlCompos
                         break
                     }
                     if (prevItemComment.isNotEmpty()) {
-                        val p = when (val prev = coll.items.lastOrNull() ?: throw IllegalStateException("Cannot read properties of undefined (reading 'comment')")) {
-                            is YPair -> prev.value ?: prev.key
-                            is YNode -> prev
+                        if (!hasAnyItem) throw IllegalStateException("Cannot read properties of undefined (reading 'comment')")
+                        if (retainItems) {
+                            val p = when (val prev = coll.items.last()) {
+                                is YPair -> prev.value ?: prev.key
+                                is YNode -> prev
+                            }
+                            p.comment = if (p.comment.isNotEmpty()) p.comment + "\n" + prevItemComment else prevItemComment
                         }
-                        p.comment = if (p.comment.isNotEmpty()) p.comment + "\n" + prevItemComment else prevItemComment
                         props.comment = props.comment.substring(minOf(props.comment.length, prevItemComment.length + 1))
                     }
                 }
             }
             if (!isMap && sep == null && props.found == null) {
                 val valueNode = if (value != null) composeNode(ctx, value, props) else composeEmptyNode(ctx, props.end, sep, null, props)
-                coll.items.add(valueNode)
+                if (retainItems) coll.items.add(valueNode)
+                hasAnyItem = true
                 offset = valueNode.range[2]
                 if (isBlock(value)) error(valueNode.range, BLOCK_MSG)
             } else {
@@ -1123,14 +1455,14 @@ internal class YamlComposer(private val options: YamlComposeOptions = YamlCompos
                 }
                 if (valueNode != null) {
                     if (isBlock(value)) error(valueNode.range, BLOCK_MSG)
-                } else if (valueProps.comment.isNotEmpty()) {
+                } else if (retainItems && valueProps.comment.isNotEmpty()) {
                     keyNode.comment = if (keyNode.comment.isNotEmpty()) keyNode.comment + "\n" + valueProps.comment else valueProps.comment
                 }
-                val pair = YPair(keyNode, valueNode).also { it.srcToken = collItem }
                 if (isMap) {
-                    if (mapIncludes(coll.items, keyNode)) error(keyStart, "Map keys must be unique")
-                    coll.items.add(pair)
-                } else {
+                    if (keys != null && !keys.add(keyNode)) error(keyStart, "Map keys must be unique")
+                    if (retainItems) coll.items.add(YPair(keyNode, valueNode).also { it.srcToken = collItem })
+                } else if (retainItems) {
+                    val pair = YPair(keyNode, valueNode).also { it.srcToken = collItem }
                     val map = YCollection(true)
                     map.flow = true
                     map.items.add(pair)
@@ -1138,6 +1470,7 @@ internal class YamlComposer(private val options: YamlComposeOptions = YamlCompos
                     map.range = intArrayOf(keyNode.range[0], endRange[1], endRange[2])
                     coll.items.add(map)
                 }
+                hasAnyItem = true
                 offset = valueNode?.range?.get(2) ?: valueProps.end
             }
         }
