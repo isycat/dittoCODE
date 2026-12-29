@@ -21,8 +21,8 @@ class TitleBarPreferencesTest {
         assertEquals(0xBCB1F1, DittoCodeBrand.ACCENT)
         val separator = Color(0xFF777777)
         val accent = Color(0xFF000000 or DittoCodeBrand.ACCENT.toLong())
-        val text = IdeTitleBar.titleBarText("witchy-showcase", separatorColor = separator)
-        assertEquals("witchy-showcase | dittoCODE", text.text)
+        val text = IdeTitleBar.titleBarText("sample-project", separatorColor = separator)
+        assertEquals("sample-project | dittoCODE", text.text)
         val dittoStart = text.text.indexOf("ditto")
         val dittoSpan = text.spanStyles.first { it.start == dittoStart && it.end == dittoStart + 5 }
         assertEquals(FontWeight.Bold, dittoSpan.item.fontWeight)
@@ -37,8 +37,8 @@ class TitleBarPreferencesTest {
         IdeTitleBar.load(null)
         IdeTitleBar.chooseShowProductName(false)
         assertFalse(IdeTitleBar.showProductName)
-        val text = IdeTitleBar.titleBarText("witchy-showcase", separatorColor = Color.Gray)
-        assertEquals("witchy-showcase", text.text)
+        val text = IdeTitleBar.titleBarText("sample-project", separatorColor = Color.Gray)
+        assertEquals("sample-project", text.text)
         assertTrue(text.spanStyles.isEmpty())
     }
 
