@@ -1113,7 +1113,7 @@ class KotlinAnalysis(
                 }
                 if (!any && i != 0 && !using!!.betweenMembers(file, internals)) return@mapIndexed null
             }
-            Resolved(file, made.session, fir, files - file, made.scope, classpath).also { index(it, made.resolution) }
+            Resolved(file, made.session, fir, if (i == 0) files - file else emptyList(), made.scope, classpath).also { index(it, made.resolution) }
         }
     }
 
