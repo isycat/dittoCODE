@@ -90,10 +90,6 @@ allprojects {
             val ofNativeSupport = name == "commonizeNativeDistribution" ||
                 name == "commonizeCInterop" ||
                 name.startsWith("compileNativeMain") ||
-                name.contains("SwiftPM") ||
-                name.endsWith("Macosx") ||
-                name == "fingerprintSyntheticPackage" ||
-                name == "computeLocalPackageDependencyInputFiles" ||
                 (name == "downloadKotlinNativeDistribution" && project.path != ":ditto-ide-native")
             val apart = (part == "jvm" && ((of(own) && (jvmOnly || testOrLink)) || (jvmOnly && ofNativeSupport))) ||
                 (part == "native" && (
