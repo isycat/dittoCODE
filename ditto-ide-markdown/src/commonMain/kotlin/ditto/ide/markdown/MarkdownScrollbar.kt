@@ -91,22 +91,52 @@ internal class MarkdownScrollbar(val list: LazyListState) {
     var blocks: LaneBlocks = LaneBlocks.NONE
         set(value) {
             if (field === value) return
+            val prevCount = field.count
             if (measured.isNotEmpty()) {
                 // What was laid out of the blocks kept stays known.
-                val kept = HashMap<Any, Measured>(measured.size * 2)
-                measuredHeight = 0f
-                measuredLines = 0
-                for (i in 0 until value.count) {
-                    val key = value.keys[i]
-                    measured[key]?.let { prev ->
-                        val lines = value.lines(i)
-                        kept[key] = Measured(i, prev.height, lines)
+                // Common case on typing/gap moves: every measured block stayed at its index or shifted by count delta.
+                val delta = value.count - prevCount
+                var fast = true
+                for ((key, prev) in measured) {
+                    val idx = prev.index
+                    val matched = (idx in 0 until value.count && value.keys[idx] == key) ||
+                        (delta != 0 && idx + delta in 0 until value.count && value.keys[idx + delta] == key)
+                    if (!matched) {
+                        fast = false
+                        break
+                    }
+                }
+                if (fast) {
+                    measuredHeight = 0f
+                    measuredLines = 0
+                    for ((key, prev) in measured) {
+                        val idx = prev.index
+                        val at = if (idx in 0 until value.count && value.keys[idx] == key) idx else idx + delta
+                        val lines = value.lines(at)
+                        if (prev.index != at || prev.lines != lines) {
+                            prev.index = at
+                            prev.lines = lines
+                            measuredDirty = true
+                        }
                         measuredHeight += prev.height
                         measuredLines += lines
                     }
+                } else {
+                    val kept = HashMap<Any, Measured>(measured.size * 2)
+                    measuredHeight = 0f
+                    measuredLines = 0
+                    for (i in 0 until value.count) {
+                        val key = value.keys[i]
+                        measured[key]?.let { prev ->
+                            val lines = value.lines(i)
+                            kept[key] = Measured(i, prev.height, lines)
+                            measuredHeight += prev.height
+                            measuredLines += lines
+                        }
+                    }
+                    measured = kept
+                    measuredDirty = true
                 }
-                measured = kept
-                measuredDirty = true
             }
             field = value
         }

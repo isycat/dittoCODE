@@ -244,7 +244,7 @@ fun MarkdownLive(
     val scrollbar = remember(state) { MarkdownScrollbar(state.list) }
     val laneBlocks = remember(items, revision) {
         val buffer = editor.buffer
-        LaneBlocks(items.map { it.id }, IntArray(items.size) { items[it].lines(buffer) }) {
+        LaneBlocks(EntryIds(items), IntArray(items.size) { items[it].lines(buffer) }) {
             var line = 0
             IntArray(items.size) { i ->
                 val first = items[i].from?.let { buffer.placeOf(it + items[i].shift).line } ?: line
@@ -455,6 +455,22 @@ internal class Gap(line: Int, offset: Int, length: Int) : CustomBlock() {
     init {
         sourceSpans = listOf(SourceSpan.of(line, 0, offset, length))
     }
+}
+
+/** [entries] with [gap] standing at [at], without copying [entries] when the caret enters a blank line. */
+private class GapList(private val entries: List<TopEntry>, private val at: Int, private val gap: TopEntry) : AbstractList<TopEntry>(), RandomAccess {
+    override val size: Int get() = entries.size + 1
+    override fun get(index: Int): TopEntry = when {
+        index < at -> entries[index]
+        index == at -> gap
+        else -> entries[index - 1]
+    }
+}
+
+/** Lazy view of [items]'s ids for [LaneBlocks], avoiding a full-document `List<Long>` copy on every edit. */
+private class EntryIds(private val items: List<TopEntry>) : AbstractList<Any>(), RandomAccess {
+    override val size: Int get() = items.size
+    override fun get(index: Int): Any = items[index].id
 }
 
 /**
@@ -873,8 +889,8 @@ internal class LiveState(
         val buffer = editor.buffer
         for (selection in editor.selections) {
             val offset = buffer.offsetOf(selection.caret)
-            val index = entries.indexOfFirst { (it.to ?: -1) + it.shift >= offset }
-            if (index >= 0 && entries[index].node is Pending) expand(index)
+            val index = firstEndingAtOrAfter(entries, offset)
+            if (index < orderedCount(entries) && entries[index].node is Pending) expand(index)
         }
     }
 
@@ -940,7 +956,7 @@ internal class LiveState(
             val read = blocks.mapIndexed { i, block ->
                 TopEntry(block, if (i == 0) entry.id else nextId++, region.substring((startOf(block) ?: 0) - links.length, (endOf(block) ?: 0) - links.length)).also { it.shift = shift }
             }
-            entries = entries.subList(0, index) + read + entries.subList(last + 1, entries.size)
+            entries = replaceEntries(index, last + 1, read)
             sorted = null
             return
         }
@@ -1082,7 +1098,7 @@ internal class LiveState(
             val same = blocks.size == b - a + 1
             val read = blocks.mapIndexed { i, block -> TopEntry(block, if (same) entries[a + i].id else nextId++, text.substring((startOf(block) ?: 0) + shift, (endOf(block) ?: 0) + shift)).also { it.shift = shift } }
             for (index in b + 1..entries.lastIndex) entries[index].shift += delta
-            return entries.subList(0, a) + read + entries.subList(b + 1, entries.size)
+            return replaceEntries(a, b + 1, read)
         }
         return null
     }
@@ -1213,12 +1229,18 @@ internal class LiveState(
         return GapAt(i, caret.line, start, buffer.lineLength(caret.line))
     }
 
+    private fun replaceEntries(from: Int, toExclusive: Int, replacement: List<TopEntry>): List<TopEntry> {
+        val out = ArrayList<TopEntry>(from + replacement.size + (entries.size - toExclusive))
+        for (i in 0 until from) out += entries[i]
+        out.addAll(replacement)
+        for (i in toExclusive until entries.size) out += entries[i]
+        return out
+    }
+
     /** [entries] plus the blank-line paragraph for [gap]. */
     fun itemsWith(gap: GapAt?): List<TopEntry> {
         gapIndex = gap?.index ?: -1
-        items = if (gap == null) entries else entries.toMutableList().apply {
-            add(gap.index, TopEntry(Gap(gap.line, gap.offset, gap.length), GAP_ID, null))
-        }
+        items = if (gap == null) entries else GapList(entries, gap.index, TopEntry(Gap(gap.line, gap.offset, gap.length), GAP_ID, null))
         sorted = null
         return items
     }
