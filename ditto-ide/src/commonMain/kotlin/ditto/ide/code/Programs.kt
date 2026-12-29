@@ -94,6 +94,7 @@ object Programs {
      * directory); its bare name where none has it.
      */
     fun tool(name: String): String {
+        if ('/' in name || '\\' in name) return probe(FilePath.of(name)) ?: name
         Disk.environment(name.uppercase())?.let { return it }
         val path = Disk.environment("PATH").orEmpty().split(Disk.pathSeparator).filter { it.isNotEmpty() }
         path.firstNotNullOfOrNull { probe(FilePath.of(it).resolve(name)) }?.let { return it }

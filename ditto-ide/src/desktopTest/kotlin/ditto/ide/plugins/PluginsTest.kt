@@ -11,6 +11,7 @@ import ditto.ide.textmate.TextMateTheme
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.JsonPrimitive
 import toolkit.files.FilePath
 import toolkit.files.systemFiles
 import kotlin.test.AfterTest
@@ -210,5 +211,195 @@ class PluginsTest {
         } finally {
             servers.closeAll()
         }
+    }
+
+    /**
+     * Self-contained drop-in plugin exercising language configuration, TextMate grammar, external formatter, and LSP
+     * server on JVM and native across Windows, Linux, and macOS without requiring optional third-party tools on PATH.
+     */
+    @Test
+    fun aDropInPluginColoursFormatsAndAnalysesEndToEnd() = runBlocking {
+        val java = javaProgram()
+        val dir = directory("toy-1.0.0")
+        val formatterScript = dir.resolve("ToyFormatter.java")
+        val serverScript = dir.resolve("ToyServer.java")
+        Disk.write(formatterScript, TOY_FORMATTER)
+        Disk.write(serverScript, TOY_SERVER)
+        Disk.write(
+            dir.resolve("package.json"),
+            """
+            {
+              "name": "toy", "displayName": "Toy", "version": "1.0.0",
+              "contributes": {
+                "languages": [{ "id": "toy", "aliases": ["Toy"], "extensions": [".toy"], "configuration": "./language-configuration.json" }],
+                "grammars": [{ "language": "toy", "scopeName": "source.toy", "path": "./syntaxes/toy.tmLanguage.json" }]
+              },
+              "dittocode": {
+                "languageServers": [{ "languages": ["toy"], "name": "toy-lsp", "command": [${jsonString(java)}, ${jsonString(Programs.systemPath(serverScript))}] }],
+                "formatters": [{ "languages": ["toy"], "name": "toy-fmt", "command": [${jsonString(java)}, ${jsonString(Programs.systemPath(formatterScript))}, "${'$'}{tabSize}", "${'$'}{insertSpaces}", "${'$'}{file}"] }]
+              }
+            }
+            """.trimIndent(),
+        )
+        Disk.write(
+            dir.resolve("language-configuration.json"),
+            """
+            {
+              "comments": { "lineComment": "#", "blockComment": ["/*", "*/"] },
+              "brackets": [["{", "}"], ["(", ")"]],
+              "autoClosingPairs": [["\"", "\""]],
+              "folding": { "markers": { "start": "^\\s*#\\s*region\\b", "end": "^\\s*#\\s*endregion\\b" } }
+            }
+            """.trimIndent(),
+        )
+        Disk.makeDirectories(dir.resolve("syntaxes"))
+        Disk.write(
+            dir.resolve("syntaxes/toy.tmLanguage.json"),
+            """{ "scopeName": "source.toy", "patterns": [{ "match": "\\b(fn|let)\\b", "name": "keyword.toy" }, { "match": "#.*", "name": "comment.line.toy" }] }""",
+        )
+
+        val plugins = Plugins.read(listOf(root))
+        val module = assertNotNull(Plugins.modules(plugins, known = emptyList()).single())
+        val toy = module.languages.single()
+        assertEquals("toy", toy.id)
+        assertEquals(listOf("toy"), toy.extensions)
+        assertEquals("#", toy.lineComment)
+        assertEquals(1, assertNotNull(toy.folding).regions("# region top\nx\n# endregion\n").size)
+
+        val grammars = Grammars.load(Grammars.plugins(plugins))
+        val grammar = assertNotNull(grammars.grammar(grammars.registry(TextMateTheme.create(emptyList())), "toy"))
+        val tokens = grammar.tokenizeLineScopes("fn addOne() # doc", null).tokens
+        assertEquals("source.toy keyword.toy", tokens.first().second?.scopeNames()?.joinToString(" "))
+        assertEquals("source.toy comment.line.toy", tokens.last().second?.scopeNames()?.joinToString(" "))
+
+        val project = directory("toy-project")
+        val main = project.resolve("main.toy")
+        val source = "fn addOne(x) {\n  x + 1\n}\nfn main() {\n  let y = addOne(1)\n}\n"
+        Disk.write(main, source)
+
+        val formatter = assertNotNull(module.formatter(toy))
+        assertEquals("toy-fmt", formatter.name)
+        assertEquals(
+            "fn addOne(x) {\n  x + 1\n}\n# main.toy 2 true\n",
+            formatter.format("fn  addOne(x) {\n  x + 1   \n}\n", main, "  ").getOrThrow(),
+        )
+
+        val servers = assertNotNull(module.servers(toy))
+        var server: ditto.ide.lsp.LanguageServerClient? = null
+        try {
+            server = assertNotNull(servers.startIn(project))
+            assertTrue(server.started(), server.failure ?: "started")
+            server.opened(main, source)
+            val problems = withTimeout(60_000) { server.problems(main).first { found -> found.any { it.error } } }
+            assertEquals(3, problems.first { it.error }.start.line, problems.joinToString { "${it.start}: ${it.message}" })
+            val def = assertNotNull(server.definition(main, Place(4, 10)))
+            assertEquals(main.name, def.file.name)
+            assertEquals(Place(0, 3), def.place)
+            assertEquals(listOf("addOne", "main"), server.outline(main).map { it.name })
+        } finally {
+            servers.closeAll()
+            server?.awaitExited()
+        }
+    }
+
+    private fun jsonString(value: String): String = JsonPrimitive(value).toString()
+
+    private fun javaProgram(): String {
+        val home = Disk.environment("JAVA_HOME")
+        if (home != null) {
+            val bin = FilePath.of(home).resolve("bin").resolve(if (Disk.windows) "java.exe" else "java")
+            if (Disk.isFile(bin)) return Programs.systemPath(bin)
+        }
+        return Programs.tool("java")
+    }
+
+    private companion object {
+        val TOY_FORMATTER = """
+            import java.io.*;
+            import java.nio.charset.StandardCharsets;
+
+            class ToyFormatter {
+                public static void main(String[] args) throws Exception {
+                    String input = new String(System.in.readAllBytes(), StandardCharsets.UTF_8).replace("\r\n", "\n");
+                    StringBuilder out = new StringBuilder();
+                    String[] lines = input.split("\n", -1);
+                    int end = lines.length > 0 && lines[lines.length - 1].isEmpty() ? lines.length - 1 : lines.length;
+                    for (int i = 0; i < end; i++) {
+                        String line = lines[i].replaceAll(" +$", "").replace("fn  ", "fn ");
+                        out.append(line).append('\n');
+                    }
+                    String file = args[2];
+                    int slash = Math.max(file.lastIndexOf('/'), file.lastIndexOf('\\'));
+                    out.append("# ").append(slash >= 0 ? file.substring(slash + 1) : file)
+                       .append(' ').append(args[0]).append(' ').append(args[1]).append('\n');
+                    System.out.write(out.toString().getBytes(StandardCharsets.UTF_8));
+                }
+            }
+        """.trimIndent()
+
+        val TOY_SERVER = """
+            import java.io.*;
+            import java.nio.charset.StandardCharsets;
+            import java.util.regex.*;
+
+            class ToyServer {
+                static final OutputStream out = System.out;
+
+                static void send(String json) throws IOException {
+                    byte[] body = json.getBytes(StandardCharsets.UTF_8);
+                    out.write(("Content-Length: " + body.length + "\r\n\r\n").getBytes(StandardCharsets.UTF_8));
+                    out.write(body);
+                    out.flush();
+                }
+
+                static String readLine(InputStream in) throws IOException {
+                    ByteArrayOutputStream buf = new ByteArrayOutputStream();
+                    int b;
+                    while ((b = in.read()) != -1) {
+                        if (b == '\n') break;
+                        if (b != '\r') buf.write(b);
+                    }
+                    if (b == -1 && buf.size() == 0) return null;
+                    return buf.toString(StandardCharsets.UTF_8);
+                }
+
+                public static void main(String[] args) throws Exception {
+                    InputStream in = new BufferedInputStream(System.in);
+                    String lastUri = "";
+                    while (true) {
+                        int length = 0;
+                        String line;
+                        while ((line = readLine(in)) != null && !line.isEmpty()) {
+                            if (line.toLowerCase().startsWith("content-length:")) {
+                                length = Integer.parseInt(line.substring(15).trim());
+                            }
+                        }
+                        if (line == null) return;
+                        String msg = new String(in.readNBytes(length), StandardCharsets.UTF_8);
+                        Matcher method = Pattern.compile("\"method\":\"([^\"]+)\"").matcher(msg);
+                        if (!method.find()) continue;
+                        Matcher id = Pattern.compile("\"id\":(\\d+)").matcher(msg);
+                        String m = method.group(1);
+                        if ("exit".equals(m)) return;
+                        if ("textDocument/didOpen".equals(m)) {
+                            Matcher uri = Pattern.compile("\"uri\":\"([^\"]+)\"").matcher(msg);
+                            if (uri.find()) {
+                                lastUri = uri.group(1);
+                                send("{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\",\"params\":{\"uri\":\"" + lastUri + "\",\"diagnostics\":[{\"range\":{\"start\":{\"line\":3,\"character\":0},\"end\":{\"line\":3,\"character\":4}},\"severity\":1,\"message\":\"bad value\"}]}}");
+                            }
+                            continue;
+                        }
+                        if (!id.find()) continue;
+                        String reqId = id.group(1);
+                        switch (m) {
+                            case "initialize" -> send("{\"jsonrpc\":\"2.0\",\"id\":" + reqId + ",\"result\":{\"capabilities\":{\"textDocumentSync\":1,\"definitionProvider\":true,\"documentSymbolProvider\":true}}}");
+                            case "textDocument/definition" -> send("{\"jsonrpc\":\"2.0\",\"id\":" + reqId + ",\"result\":{\"uri\":\"" + lastUri + "\",\"range\":{\"start\":{\"line\":0,\"character\":3},\"end\":{\"line\":0,\"character\":9}}}}");
+                            case "textDocument/documentSymbol" -> send("{\"jsonrpc\":\"2.0\",\"id\":" + reqId + ",\"result\":[{\"name\":\"addOne\",\"kind\":12,\"range\":{\"start\":{\"line\":0,\"character\":0},\"end\":{\"line\":2,\"character\":1}},\"selectionRange\":{\"start\":{\"line\":0,\"character\":3},\"end\":{\"line\":0,\"character\":9}}},{\"name\":\"main\",\"kind\":12,\"range\":{\"start\":{\"line\":3,\"character\":0},\"end\":{\"line\":5,\"character\":1}},\"selectionRange\":{\"start\":{\"line\":3,\"character\":3},\"end\":{\"line\":3,\"character\":7}}}]}");
+                            default -> send("{\"jsonrpc\":\"2.0\",\"id\":" + reqId + ",\"result\":null}");
+                        }
+                    }
+                }
+            }
+        """.trimIndent()
     }
 }

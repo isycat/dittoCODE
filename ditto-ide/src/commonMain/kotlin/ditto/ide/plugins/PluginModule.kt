@@ -76,7 +76,7 @@ class PluginModule private constructor(
             val formatters = HashMap<String, CodeFormat.Formatter>()
             for (entry in ours.entries("formatters")) {
                 val command = entry.strings("command").takeIf { it.isNotEmpty() } ?: continue
-                val name = entry.string("name") ?: command.first().substringAfterLast('/')
+                val name = entry.string("name") ?: command.first().substringAfterLast('/').substringAfterLast('\\')
                 val formatter = ProgramFormatter(name) { path, indent -> command.map { expand(it, path, indent) }.let { listOf(plugin.program(it.first())) + it.drop(1) } }
                 for (id in entry.strings("languages")) formatters.getOrPut(id) { formatter }
             }
@@ -188,7 +188,7 @@ internal class PluginServer private constructor(
 
     override val semanticLanguage: String get() = languages.first()
 
-    private fun found(program: String): Boolean = Disk.isFile(FilePath.of(program)) || (Disk.windows && Disk.isFile(FilePath.of("$program.exe")))
+    private fun found(program: String): Boolean = Disk.isFile(FilePath.of(program)) || (Disk.windows && (Disk.isFile(FilePath.of("$program.exe")) || Disk.isFile(FilePath.of("$program.cmd"))))
 
     companion object {
         fun of(plugin: Plugin, entry: JsonObject): PluginServer? {
@@ -202,7 +202,7 @@ internal class PluginServer private constructor(
 
 /** The program [command] names: a file of the plugin's where it starts `./`, else found on the `PATH` as a terminal finds it. */
 internal fun Plugin.program(command: String): String =
-    if (command.startsWith("./") || command.startsWith(".\\")) file(command.substring(2)).text else Programs.tool(command)
+    if (command.startsWith("./") || command.startsWith(".\\")) Programs.tool(file(command.substring(2)).text) else Programs.tool(command)
 
 internal fun JsonElement?.text(): String? = (this as? JsonPrimitive)?.takeIf { it.isString }?.content
 

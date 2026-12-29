@@ -98,15 +98,17 @@ class HtmlPreviewTest {
         )
         CodeScene(document.editor, width = 1100, height = 520, content = { CodeDocumentPanel(documents, document) }).use { scene ->
             fun colour(x: Int, y: Int) = Bitmap.makeFromImage(scene.render()).use { it.getColor(x, y) and 0xFFFFFF }
+            // WebView2's Windows colour profile can round a CSS channel by 1 (e.g. #e0ffe0 -> #dffee0).
+            fun close(got: Int, want: Int) = listOf(16, 8, 0).all { s -> kotlin.math.abs(((got ushr s) and 0xFF) - ((want ushr s) and 0xFF)) <= 2 }
             fun save(name: String) = scene.save(scene.render(), Path.of(System.getProperty("ditto.ide.captures")).createDirectories().resolve("html-$name.png"))
             save("source")
             onUi { document.modes!!.choose(DocumentMode.Split) }
-            scene.renderUntil("the page", limitSeconds = 30) { colour(1080, 480) == 0xF4F1EA }
+            scene.renderUntil("the page", limitSeconds = 30) { close(colour(1080, 480), 0xF4F1EA) }
             save("split")
             onUi { CodeActions.type(document.editor, "<style>body { background: #e0ffe0 !important }</style>") }
-            scene.renderUntil("the page as typed", limitSeconds = 30) { colour(1080, 480) == 0xE0FFE0 }
+            scene.renderUntil("the page as typed", limitSeconds = 30) { close(colour(1080, 480), 0xE0FFE0) }
             onUi { document.modes!!.choose(DocumentMode.View(document.modes!!.preview!!)) }
-            scene.renderUntil("the page alone", limitSeconds = 30) { colour(100, 480) == 0xE0FFE0 }
+            scene.renderUntil("the page alone", limitSeconds = 30) { close(colour(100, 480), 0xE0FFE0) }
             save("preview")
         }
     }

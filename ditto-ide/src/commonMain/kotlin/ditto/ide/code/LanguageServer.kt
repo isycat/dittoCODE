@@ -8,8 +8,8 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
@@ -48,6 +48,11 @@ class LanguageServer(
 
     /** Completed with why it stopped, once it has. */
     val ended = CompletableDeferred<String>()
+
+    /** Completed once the process has ended and its handles are closed. */
+    val exited = CompletableDeferred<Unit>()
+
+    private var closing = false
 
     // What it writes to its standard error, kept short, for saying why it stopped.
     private val errors = StringBuilder()
@@ -200,6 +205,8 @@ class LanguageServer(
 
     /** Asks the server to shut down and exit, as a client closing does; ends it where it has not within a second. */
     override fun close() {
+        val startClose = synchronized(lock) { if (closing) false else { closing = true; true } }
+        if (!startClose) return
         if (stopped == null) {
             // Both in order behind what is queued: the server answers `shutdown`, then reads `exit`.
             send(buildJsonObject { put("jsonrpc", "2.0"); put("id", ids.incrementAndGet()); put("method", "shutdown") })
@@ -207,10 +214,17 @@ class LanguageServer(
         }
         stop("closed")
         pipes.launch {
-            delay(1_000)
-            if (process.exitCode == null) process.end()
-            process.waitFor()
-            process.close()
+            try {
+                // Waited for outside the timeout, which would otherwise wait for the wait itself.
+                val wait = pipes.async { process.waitFor() }
+                if (withTimeoutOrNull(1_000) { wait.await() } == null) {
+                    process.end()
+                    wait.await()
+                }
+                process.close()
+            } finally {
+                exited.complete(Unit)
+            }
         }
     }
 

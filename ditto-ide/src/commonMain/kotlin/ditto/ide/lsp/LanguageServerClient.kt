@@ -961,6 +961,11 @@ open class LanguageServerClient(val root: FilePath, val kind: ServerKind) : Auto
         server?.close()
     }
 
+    /** Waits until a closed server's process has ended and released its handles. */
+    suspend fun awaitExited() {
+        server?.exited?.await()
+    }
+
     companion object {
         /** How long after an edit its file's problems are asked for, so a burst of typing asks once. */
         const val ASK_PAUSE_MILLIS = 50L
