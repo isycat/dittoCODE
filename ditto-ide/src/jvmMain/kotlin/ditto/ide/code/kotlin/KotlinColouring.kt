@@ -77,7 +77,10 @@ object KotlinColouring {
 
     /** Analyses each open file again whose [hostArguments] differ from those its last analysis was made with. On any thread. */
     fun hostArgumentsChanged() {
-        executor.execute { beyond.clear() }
+        executor.execute {
+            beyond.clear()
+            ownCounts.clear()
+        }
         ditto.ide.gradle.GradleBuilds.changed()
     }
 
@@ -204,13 +207,14 @@ object KotlinColouring {
 
     /** Frees the compiler's environments and what was kept of their analyses. On the analysis thread. */
     private fun releaseAll() {
-        val had = analyses.isNotEmpty() || kept.isNotEmpty() || latest.isNotEmpty() || beyond.isNotEmpty()
+        val had = analyses.isNotEmpty() || kept.isNotEmpty() || latest.isNotEmpty() || beyond.isNotEmpty() || ownCounts.isNotEmpty()
         kept.clear()
         KotlinOccurrences.forget()
         analyses.values.forEach(KotlinAnalysis::close)
         analyses.clear()
         latest.clear()
         beyond.clear()
+        ownCounts.clear()
         read.clear()
         if (had) onReleased()
     }
@@ -1244,10 +1248,47 @@ object KotlinColouring {
         }
     }
 
+    /** 32-byte SHA-256 digest of a sequence of source texts, so usage caches do not pin full module sources in memory. */
+    private class TextsDigest(private val bytes: ByteArray) {
+        override fun equals(other: Any?): Boolean = other is TextsDigest && bytes.contentEquals(other.bytes)
+        override fun hashCode(): Int = bytes.contentHashCode()
+    }
+
+    private fun digestOf(vararg groups: List<String>): TextsDigest {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        val header = ByteArray(4)
+        fun feedInt(value: Int) {
+            header[0] = (value ushr 24).toByte()
+            header[1] = (value ushr 16).toByte()
+            header[2] = (value ushr 8).toByte()
+            header[3] = value.toByte()
+            digest.update(header)
+        }
+        val chunk = ByteArray(4096)
+        for (group in groups) {
+            feedInt(group.size)
+            for (text in group) {
+                feedInt(text.length)
+                var i = 0
+                while (i < text.length) {
+                    val count = minOf(chunk.size / 2, text.length - i)
+                    for (j in 0 until count) {
+                        val c = text[i + j].code
+                        chunk[j * 2] = (c ushr 8).toByte()
+                        chunk[j * 2 + 1] = c.toByte()
+                    }
+                    digest.update(chunk, 0, count * 2)
+                    i += count
+                }
+            }
+        }
+        return TextsDigest(digest.digest())
+    }
+
     /** What a count that gave way to a question goes on with. */
     private class Counting {
-        /** The texts it counts in, of the file and its module; the rest is of these. */
-        var texts: List<String> = emptyList()
+        /** Digest of the texts it counts in, of the file and its module; the rest is of these. */
+        var texts: TextsDigest? = null
 
         /** The uses in the file's own source set, once counted. */
         var own: List<KotlinUsageCount>? = null
@@ -1263,7 +1304,7 @@ object KotlinColouring {
      * A count in another platform's code, whose uses are [from] these texts: by a compiler of its own, on a thread of its
      * own ([elsewhereThread]), beside the analysis' thread and without a hold on it. Once [ended] it stops, its count of no use.
      */
-    private class Elsewhere(val from: List<String>, count: (stop: () -> Boolean) -> List<KotlinUsageCount>) {
+    private class Elsewhere(val from: TextsDigest, count: (stop: () -> Boolean) -> List<KotlinUsageCount>) {
         @Volatile
         var ended = false
 
@@ -1305,7 +1346,7 @@ object KotlinColouring {
      * null for one not counted yet, and [from] what they were counted. Reused across the incremental passes (visible
      * quick -> visible all -> whole file) so no declaration is counted twice for the same source texts.
      */
-    private class OwnCounted(val from: List<String>, val counts: Array<Int?>)
+    private class OwnCounted(val from: TextsDigest, val counts: Array<Int?>)
 
     // Those of the files last counted, by target file. On the analysis' thread.
     private val ownCounts = object : LinkedHashMap<Path, OwnCounted>(8, 0.75f, true) {
@@ -1334,10 +1375,10 @@ object KotlinColouring {
                 // the projects it uses and its friends cannot, so their bodies are not resolved.
                 val sources = listOf(source) + others
                 val ownSources = sources.filter { it.module?.use != KotlinAnalysis.Module.Use.DEPENDENT }
-                val ownFrom = ownSources.map { it.text }
+                val ownFrom = digestOf(ownSources.map { it.text })
                 val keptOwn = ownCounts[target]?.takeIf { it.from == ownFrom && it.counts.size == declarations.size }
                     ?: OwnCounted(ownFrom, arrayOfNulls(declarations.size)).also { ownCounts[target] = it }
-                val texts = sources.map { it.text }
+                val texts = digestOf(sources.map { it.text })
                 if (texts != counting.texts) { counting.texts = texts; counting.own = null; counting.declared = null }
 
                 val missingOutside = BooleanArray(declarations.size) { asked[it] && keptOwn.counts[it] == null }
@@ -1368,8 +1409,14 @@ object KotlinColouring {
                 }
                 java.util.Optional.of(counts)
             } catch (stopped: java.util.concurrent.CancellationException) {
-                if (job?.isActive == false) throw stopped
-                if (colouringWaits.get() > 0) java.util.Optional.empty() else null
+                if (job?.isActive == false) {
+                    analysis.releaseDependents()
+                    throw stopped
+                }
+                if (colouringWaits.get() > 0) {
+                    analysis.releaseDependents()
+                    java.util.Optional.empty()
+                } else null
             } catch (failure: Throwable) {
                 // Counted again without the compiler plugin it failed in.
                 if (analysis.leaveOutFailed(failure)) null else throw failure
@@ -1380,7 +1427,7 @@ object KotlinColouring {
      * Uses of a file's counted declarations in the source sets of a platform that use its own, each declaration's in
      * order, null for one not counted yet, and [from] what they were counted.
      */
-    private class Beyond(val from: List<String>, val counts: Array<Int?>)
+    private class Beyond(val from: TextsDigest, val counts: Array<Int?>)
 
     // Those of the files last counted, by platform. On the analysis' thread.
     private val beyond = object : LinkedHashMap<Pair<Path, ditto.ide.gradle.GradleModel.Platform>, Beyond>(8, 0.75f, true) {
@@ -1416,7 +1463,7 @@ object KotlinColouring {
             val uses = usesOwn(others, paths, seen)
             if (true !in uses) continue
             val with = listOf(source) + others
-            val from = declared + with.filterIndexed { i, _ -> uses[i] }.map { it.text }
+            val from = digestOf(declared, with.filterIndexed { i, _ -> uses[i] }.map { it.text })
             val kept = beyond[target to seen.platform]?.takeIf { it.from == from } ?: Beyond(from, arrayOfNulls<Int>(asked.size)).also { beyond[target to seen.platform] = it }
             fun left(of: BooleanArray) = asked.indices.filterTo(HashSet()) { of[it] && kept.counts[it] == null }
             fun count(by: KotlinAnalysis, mentions: KotlinMentions, stop: () -> Boolean) = KotlinUsages.counts(by.analyseMentions(with, mentions, within = uses::get, stop = stop), 0, uses::get)
