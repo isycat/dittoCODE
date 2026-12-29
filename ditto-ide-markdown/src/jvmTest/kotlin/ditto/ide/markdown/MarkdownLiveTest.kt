@@ -210,8 +210,10 @@ class MarkdownLiveTest {
         val read = MarkdownViewState()
         val preview = OffScreenScene(1000, 1100, 1f) { MarkdownView(text, green, Modifier, base = base, state = read) }
         val live = OffScreenScene(1000, 1100, 1f) { MarkdownLive(editor, green, Modifier, base = base) }
+        val wideA = ImageRef(base.resolve("pictures/wide-a.png"), null, "")
+        val wideB = ImageRef(base.resolve("pictures/wide-b.png"), null, "")
         try {
-            val a = settle(preview) { read.readText == text }
+            val a = settle(preview) { read.readText == text && Pictures.kept(wideA) != null && Pictures.kept(wideB) != null }
             val b = settle(live)
             save(b, "markdown-live-html-table-away.png")
             val pa = pixels(a)

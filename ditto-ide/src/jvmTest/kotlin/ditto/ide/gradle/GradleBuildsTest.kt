@@ -731,10 +731,6 @@ class GradleBuildsTest {
             }
             repositories {
                 mavenCentral()
-                gradlePluginPortal()
-            }
-            dependencies {
-                implementation("org.jetbrains.kotlin:kotlin-gradle-plugin:$KOTLIN")
             }
             """.trimIndent() + "\n",
         )
@@ -742,13 +738,15 @@ class GradleBuildsTest {
             "src/main/kotlin/my.conventions.gradle.kts",
             """
             plugins {
-                id("org.jetbrains.kotlin.jvm")
+                `java-library`
             }
-            kotlin {
-                jvmToolchain(21)
+            java {
+                toolchain {
+                    languageVersion.set(JavaLanguageVersion.of(21))
+                }
             }
             dependencies {
-                implementation("org.jetbrains:annotations:24.0.0")
+                api("org.jetbrains:annotations:24.0.0")
             }
             """.trimIndent() + "\n",
         )
