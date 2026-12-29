@@ -134,6 +134,72 @@ class LanguageServersTest {
     }
 
     @Test
+    fun followDeduplicatesOpenChangeSaveAndCloseAcrossSplitViews() {
+        val dir = Files.createTempDirectory("lsp-follow")
+        val events = ArrayList<String>()
+        val client = object : LanguageServerClient(
+            dir.filePath,
+            object : ServerKind {
+                override val name = "none"
+                override fun languageId(file: FilePath) = "rust"
+                override fun command(root: FilePath): List<String>? = null
+            },
+        ) {
+            override fun opened(file: FilePath, text: String) {
+                events += "open:${file.name}:$text"
+            }
+
+            override fun changed(file: FilePath, change: ditto.ide.code.TextChange) {
+                events += "change:${file.name}:${change.inserted}"
+            }
+
+            override fun saved(file: FilePath) {
+                events += "save:${file.name}"
+            }
+
+            override fun closed(file: FilePath) {
+                events += "close:${file.name}"
+            }
+        }
+        try {
+            val file = dir.resolve("lib.rs").filePath
+            val buffer = ditto.ide.code.TextBuffer("fn a() {}\n")
+            val first = client.follow(file, buffer)
+            val second = client.follow(file, buffer)
+            assertEquals(listOf("open:lib.rs:fn a() {}\n"), events, "second split view must not send duplicate didOpen")
+
+            buffer.replace(Place(0, 0), Place(0, 0), "// ")
+            assertEquals(
+                listOf("open:lib.rs:fn a() {}\n", "change:lib.rs:// "),
+                events,
+                "shared buffer edit must send didChange once across split views",
+            )
+
+            val saveToken = Any()
+            first.saved(saveToken)
+            second.saved(saveToken)
+            assertEquals(3, events.size, "shared save must send didSave once across split views")
+            assertEquals("save:lib.rs", events.last())
+
+            assertEquals(false, first.release(), "closing first view while second stays open must not close on server")
+            assertEquals(false, first.release(), "releasing an already released handle is a no-op")
+            assertEquals(3, events.size)
+
+            buffer.replace(Place(0, 0), Place(0, 0), "!")
+            assertEquals("change:lib.rs:!", events.last(), "surviving view still delivers edits")
+
+            assertTrue(second.release(), "closing last view closes document on server")
+            assertEquals("close:lib.rs", events.last())
+
+            buffer.replace(Place(0, 0), Place(0, 0), "?")
+            assertEquals("close:lib.rs", events.last(), "edits after last view closes no longer notify server")
+        } finally {
+            client.close()
+            dir.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
     fun aProgramFormatsTheTextOnItsInput() {
         Assumptions.assumeTrue(Programs.run(listOf(Programs.tool("gofmt")), null, input = ByteArray(0)) != null, "gofmt")
         val gofmt = ProgramFormatter("gofmt") { _, _ -> listOf("gofmt") }
