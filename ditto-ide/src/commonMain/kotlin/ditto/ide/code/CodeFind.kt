@@ -68,6 +68,11 @@ object CodeFind {
         } catch (failure: FindSyntaxException) {
             return Found(IntArray(0), IntArray(0), error = failure.description)
         }
+        return search(text, query, pattern, LIMIT, from, to)
+    }
+
+    /** Where compiled [pattern] for [query] matches in [text] (up to [limit] matches), between [from] and [to]. */
+    internal fun search(text: CharSequence, query: FindQuery, pattern: FindPattern, limit: Int = LIMIT, from: Int = 0, to: Int = text.length): Found {
         // Its bounds see past the part searched, so `^`, `$`, `\b` and look-arounds read the text as it stands.
         val matcher = pattern.matcher(text).region(from, to)
         val starts = IntArrayBuilder()
@@ -77,7 +82,7 @@ object CodeFind {
             val start = matcher.start()
             val end = matcher.end()
             if (query.words && !wholeWord(text, start, end)) continue
-            if (starts.size == LIMIT) return Found(starts.toArray(), ends.toArray(), more = true)
+            if (starts.size == limit) return Found(starts.toArray(), ends.toArray(), more = true)
             starts += start
             ends += end
         }
