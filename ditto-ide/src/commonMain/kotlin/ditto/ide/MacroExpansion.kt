@@ -1,7 +1,7 @@
 package ditto.ide
 
+import com.isycat.compose.ditto.ScrollColumn
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
 import ditto.ide.code.SelectableText
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -115,11 +114,12 @@ fun MacroExpansionContent(expansion: MacroExpansion) {
         Label("Recursive expansion of {name}!".loc("name" to expansion.name), style = Theme.type.small, color = colors.textSecondary)
         Spacer(Modifier.height(4.dp))
         SelectableText {
-            BasicText(
-                code,
-                Modifier.widthIn(max = 760.dp).heightIn(max = 480.dp).verticalScroll(rememberScrollState()).horizontalScroll(rememberScrollState()),
-                style = Theme.type.mono.copy(color = theme.palette.foreground), softWrap = false,
-            )
+            ScrollColumn(Modifier.widthIn(max = 760.dp).heightIn(max = 480.dp)) {
+                BasicText(
+                    code, Modifier.horizontalScroll(rememberScrollState()),
+                    style = Theme.type.mono.copy(color = theme.palette.foreground), softWrap = false,
+                )
+            }
         }
     }
 }
