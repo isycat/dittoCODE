@@ -32,6 +32,11 @@ import kotlin.test.assertTrue
 
 /** A table's find and filter panels and its tools, over the document as the editor shows it. */
 class TablePanelsTest {
+    private companion object {
+        const val CELL_X = 80f
+        const val CELL_Y = 124f
+    }
+
     private val directory: Path = Files.createTempDirectory("ditto-table-panels")
     private val documents = CodeDocuments(object : CodeHost {
         override val root: FilePath get() = directory.filePath
@@ -253,6 +258,24 @@ class TablePanelsTest {
         scene.key(KeyEvent.VK_ESCAPE)
         scene.settled().close()
         assertTrue(!table.filtering)
+    }
+
+    @Test
+    fun aRightClickInTheCellBeingTypedOpensOurMenuAndKeepsTheCellOpen() = shown { table, scene ->
+        onUi { table.select(Cell(0, 0)) }
+        scene.settled().close()
+        scene.key(KeyEvent.VK_F2)
+        scene.settled().close()
+        scene.type("s")
+        scene.settled().close()
+        // Where the first cell's field stands.
+        scene.rightClick(CELL_X, CELL_Y)
+        scene.settled().close()
+        CodeScene.captures?.let { scene.save(scene.render(), it.resolve("table-cell-menu.png")) }
+        assertEquals(Cell(0, 0), table.editing, "the cell is still typed into")
+        scene.key(KeyEvent.VK_ESCAPE)
+        scene.settled().close()
+        assertEquals(Cell(0, 0), table.editing, "Escape closed the menu only")
     }
 
     @Test

@@ -65,6 +65,12 @@ import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.isShiftPressed as pointerShift
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.input.pointer.PointerEventPass
+import toolkit.ui.MenuItem
+import toolkit.ui.PopupMenu
+import toolkit.text.loc
+import com.isycat.compose.ditto.DittoIcons
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
@@ -858,6 +864,31 @@ private fun CellEditor(state: TableState, cell: Cell, layout: TableLayout, faces
     val top = layout.top + cell.row * layout.rowHeight - state.rowsFrom
     val width = max(layout.lefts[column + 1] - layout.lefts[column], 12 * faces.cell)
     var hadFocus by remember(cell) { mutableStateOf(false) }
+    // The program's own menu over the field, at a place in the window while open.
+    val place = remember { WindowPlace() }
+    var menuAt by remember(cell) { mutableStateOf<IntOffset?>(null) }
+    fun put(text: String) {
+        val at = value.selection
+        value = TextFieldValue(value.text.replaceRange(at.min, at.max, text), TextRange(at.min + text.length))
+        state.editText = value.text
+    }
+    menuAt?.let { at ->
+        val clipboard = state.editor.clipboard
+        val chosen = value.text.substring(value.selection.min, value.selection.max)
+        PopupMenu(
+            listOf(
+                MenuItem("Cut".loc, shortcut = "Ctrl+X", icon = DittoIcons.ContentCut, enabled = chosen.isNotEmpty()) { clipboard.text = chosen; put("") },
+                MenuItem("Copy".loc, shortcut = "Ctrl+C", icon = DittoIcons.ContentCopy, enabled = chosen.isNotEmpty()) { clipboard.text = chosen },
+                MenuItem("Paste".loc, shortcut = "Ctrl+V", icon = DittoIcons.ContentPaste) { clipboard.read { clipboard.text?.let(::put) } },
+                MenuItem("Select all".loc, shortcut = "Ctrl+A") { value = value.copy(selection = TextRange(0, value.text.length)) },
+            ),
+            onDismiss = {
+                menuAt = null
+                focus.requestFocus()
+            },
+            at = at,
+        )
+    }
     // Keys typed before the field took the keyboard reach the table, which adds them to the text.
     LaunchedEffect(state.editText) { if (state.editText != value.text) value = TextFieldValue(state.editText, TextRange(state.editText.length)) }
     LaunchedEffect(cell) { focus.requestFocus() }
@@ -874,12 +905,24 @@ private fun CellEditor(state: TableState, cell: Cell, layout: TableLayout, faces
             .background(colors.surfaceLowest, RoundedCornerShape(6.dp))
             .border(2.dp, colors.primary, RoundedCornerShape(6.dp))
             .padding(horizontal = (layout.pad / density).dp)
+            .windowPlace(place)
+            // Its right click opens the program's menu, not the one each platform draws in a look of its own.
+            .pointerInput(cell) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        if (event.type != PointerEventType.Press || !event.buttons.isSecondaryPressed || event.buttons.isPrimaryPressed) continue
+                        menuAt = place.at(event.changes.first().position)
+                        event.changes.forEach { it.consume() }
+                    }
+                }
+            }
             .wrapContentHeight()
             .focusRequester(focus)
             .onFocusChanged {
                 // Leaving the field (a click elsewhere) keeps what was typed, as spreadsheets do; not the first report, before it has the keys.
                 if (it.isFocused) hadFocus = true
-                else if (hadFocus && state.editing == cell) { state.editText = value.text; state.stopEditing(commit = true) }
+                else if (hadFocus && menuAt == null && state.editing == cell) { state.editText = value.text; state.stopEditing(commit = true) }
             }
             .onPreviewKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
