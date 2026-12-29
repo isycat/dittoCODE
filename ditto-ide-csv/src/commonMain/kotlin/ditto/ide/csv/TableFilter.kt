@@ -113,7 +113,7 @@ internal fun BoxScope.TableFilterPanel(state: TableState, work: CoroutineScope, 
                                     before = state.filters[column].orEmpty()
                                 }
                             },
-                            search = search, onSearching = { searching = it },
+                            search = search, onSearching = { searching = it }, backToTable = backToTable,
                         )
                     }
                 }
@@ -134,7 +134,7 @@ internal fun BoxScope.TableFilterPanel(state: TableState, work: CoroutineScope, 
 @Composable
 private fun ColumnFilter(
     state: TableState, column: Int, open: Boolean, field: Modifier, before: () -> String, onKeep: (String) -> Unit, onOpen: () -> Unit,
-    search: MutableState<String>, onSearching: (Boolean) -> Unit,
+    search: MutableState<String>, onSearching: (Boolean) -> Unit, backToTable: () -> Unit,
 ) {
     val typed = state.filters[column].orEmpty()
     val name = state.columnName(column)
@@ -148,7 +148,7 @@ private fun ColumnFilter(
             SaysWhatFilters(shows = error == null, Modifier.weight(1f)) {
                 Field(
                     typed, { set(it); onKeep(it) }, name, field.fillMaxWidth().onFocusChanged { if (it.hasFocus) onOpen() }, "Any".loc,
-                    error = error, onDraft = { set(it ?: before()) },
+                    error = error, onDraft = { set(it ?: before()) }, onEnter = { if (error == null) backToTable(); true },
                 )
             }
         }

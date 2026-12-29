@@ -593,6 +593,7 @@ private fun tableKey(state: TableState, event: KeyEvent, page: Int, work: Corout
         event.key == Key.Delete || event.key == Key.Backspace -> state.clear()
         event.key == Key.Escape -> when {
             state.findShown -> state.showFind(false)
+            state.filtering -> state.filtering = false
             state.anchor != state.caret -> state.select(caret)
             else -> return false
         }
