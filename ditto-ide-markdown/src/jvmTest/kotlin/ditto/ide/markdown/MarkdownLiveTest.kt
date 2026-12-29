@@ -1310,6 +1310,33 @@ class MarkdownLiveTest {
             assertEquals(104, up.line)
         }
     }
+
+    @Test
+    fun pageDownScrollsOnTheFirstFrameAndBlankLineDoesNotJumpScroll() {
+        val text = (1..80).joinToString("\n\n") { "Paragraph $it with enough words to stand as its own line." }
+        val (editor, scene) = live(text, 0, width = 800, height = 400)
+        scene.use {
+            val view = editor.rows as LiveState
+            assertEquals(0, view.list.firstVisibleItemIndex)
+            assertEquals(0, view.list.firstVisibleItemScrollOffset)
+            // Pressing Page Down with unchanged text starts scrolling immediately, visible on the first frame.
+            scene.key(java.awt.event.KeyEvent.VK_PAGE_DOWN)
+            scene.render()
+            assertTrue(
+                view.list.firstVisibleItemIndex > 0 || view.list.firstVisibleItemScrollOffset > 0,
+                "Page Down should scroll on the first frame (index=${view.list.firstVisibleItemIndex}, offset=${view.list.firstVisibleItemScrollOffset})",
+            )
+            scene.frames(3)
+            val beforeGapIndex = view.list.firstVisibleItemIndex
+            val beforeGapOffset = view.list.firstVisibleItemScrollOffset
+            // Stepping onto a visible blank line between two visible blocks must not jump-scroll it to the top.
+            val caretLine = editor.primary.caret.line
+            editor.selectOne(Place(caretLine + 1, 0))
+            scene.frames(3)
+            assertEquals(beforeGapIndex, view.list.firstVisibleItemIndex, "entering a visible blank line must not jump-scroll")
+            assertEquals(beforeGapOffset, view.list.firstVisibleItemScrollOffset, "entering a visible blank line must not jump-scroll offset")
+        }
+    }
 }
 
 /** The colour the test picture is cleared to, which no text or background here draws. */

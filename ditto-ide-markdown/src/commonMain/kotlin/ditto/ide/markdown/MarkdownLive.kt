@@ -195,13 +195,15 @@ fun MarkdownLive(
         find.shown = words
         onDispose { if (find.shown === words) find.shown = null }
     }
-    // Scroll the primary caret into view after the next layout.
+    // Scroll the primary caret into view; when the text did not change, start scrolling before the next frame.
     LaunchedEffect(editor) {
         var first = true
         snapshotFlow { editor.reveals }.collect {
             // Asked to show the caret since: one put away (Escape) comes back, with the markup round a match Find selected.
             if (!first) state.away = false
+            val ready = !first && state.parsedRevision == editor.revision
             first = false
+            if (ready) state.reveal(immediate = true)
             withFrameNanos { }
             state.reveal()
             // That frame's layout may still be the one before the caret moved: a table standing as its source, a section
@@ -764,6 +766,8 @@ internal class LiveState(
 
     var entries: List<TopEntry> = emptyList()
         private set
+    var parsedRevision = -1L
+        private set
     private var items: List<TopEntry> = emptyList()
     private var gapIndex = -1
     private var definitions: String? = null
@@ -811,10 +815,12 @@ internal class LiveState(
             definitionTouched = false
             reparseWhole()
             expandCarets()
+            parsedRevision = editor.revision
             return entries
         }
         if (dirtyTo < 0) {
             expandCarets()
+            parsedRevision = editor.revision
             return entries
         }
         // Where "]:" was typed or taken, the definitions may differ: a text read in parts tells by finding them again.
@@ -826,11 +832,13 @@ internal class LiveState(
         if (around == null) {
             reparseWhole()
             expandCarets()
+            parsedRevision = editor.revision
             return entries
         }
         entries = around
         sorted = null
         expandCarets()
+        parsedRevision = editor.revision
         return entries
     }
 
@@ -1523,15 +1531,19 @@ internal class LiveState(
         return items.lastIndex
     }
 
-    /** Scrolls so the primary caret is at least a line inside the view; scrolls to its block first if not composed. */
-    fun reveal() {
+    /**
+     * Scrolls so the primary caret is at least a line inside the view; scrolls to its block first if not composed.
+     * When [immediate] is true (before the next frame, with unchanged text), avoids jump-scrolling a block that is
+     * already visible whose leaf has not yet composed (e.g. a blank-line [Gap] or an opening section).
+     */
+    fun reveal(immediate: Boolean = false) {
         val buffer = editor.buffer
         val offset = buffer.offsetOf(editor.primary.caret)
         val index = itemIndexOf(offset)
         if (index < 0) return
         tables.hiding(offset)?.let { table ->
             table.turnTo(offset)
-            scope.launch {
+            if (!immediate) scope.launch {
                 // Its page is composed in the next frame, and laid out by the one after.
                 repeat(2) { withFrameNanos { } }
                 reveal()
@@ -1541,9 +1553,11 @@ internal class LiveState(
         val visible = list.layoutInfo.visibleItemsInfo
         val leaf = ownerOf(offset)
         val view = root?.size?.height?.toFloat() ?: return
-        if (visible.none { it.index == index } || leaf == null || !leaf.attached) {
-            scope.launch {
-                list.scrollToItem(index)
+        val inView = visible.any { it.index == index }
+        if (!inView || leaf == null || !leaf.attached) {
+            if (immediate && inView) return
+            list.requestScrollToItem(index)
+            if (!immediate) scope.launch {
                 withFrameNanos { }
                 reveal()
             }
@@ -1555,7 +1569,7 @@ internal class LiveState(
         val margin = lineHeight
         if (top < margin) list.dispatchRawDelta(top - margin)
         else if (bottom > view - margin) list.dispatchRawDelta(bottom - view + margin)
-        if (leaf.node is TableCell) scope.launch {
+        if (!immediate && leaf.node is TableCell) scope.launch {
             leaf.bringer.bringIntoView(androidx.compose.ui.geometry.Rect(box.left - margin, box.top, box.right + margin, box.bottom))
         }
     }
