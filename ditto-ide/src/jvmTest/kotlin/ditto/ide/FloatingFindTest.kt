@@ -81,8 +81,13 @@ class FloatingFindTest {
             scene.key(KeyEvent.VK_C, InputEvent.ALT_DOWN_MASK)
             scene.settled().close()
             CodeScene.captures?.let { scene.save(scene.render(), it.resolve("find-none.png")) }
+            // The first Escape empties the field, the next closes.
+            scene.key(KeyEvent.VK_ESCAPE)
+            scene.settled().close()
+            assertTrue(onUi { document.commands.findShown() }, "still open")
             scene.key(KeyEvent.VK_ESCAPE)
             assertTrue(left(before, 100).contentEquals(left(scene.settled(), 100)))
+            assertTrue(onUi { !document.commands.findShown() }, "closed")
             // Escape gave the code the keyboard back: with a word selected, the panel opens on it, selected to type over.
             onUi { document.editor.selectOne(Place(0, 4), Place(0, 9)) }
             scene.key(KeyEvent.VK_F, InputEvent.CTRL_DOWN_MASK)
@@ -132,6 +137,38 @@ class FloatingFindTest {
             assertEquals(0, text().split("value").size - 1, "replace all")
             press(872f, 28f)
             assertTrue(onUi { !document.commands.findShown() }, "close")
+        }
+    }
+
+    @Test
+    fun tabGoesToTheReplacementAndBackAndEscapeTakesBackWhatWasTypedThere() {
+        val document = open("Main.txt", code)
+        scene(document).use { scene ->
+            scene.key(KeyEvent.VK_R, InputEvent.CTRL_DOWN_MASK)
+            scene.settled().close()
+            scene.type("value")
+            scene.settled().close()
+            scene.key(KeyEvent.VK_TAB)
+            scene.settled().close()
+            scene.type("worth")
+            scene.settled().close()
+            scene.key(KeyEvent.VK_TAB, InputEvent.SHIFT_DOWN_MASK)
+            scene.settled().close()
+            scene.type("other")
+            scene.renderUntil("back in the search") { document.editor.selected(document.editor.primary) == "other" }
+            scene.key(KeyEvent.VK_TAB)
+            scene.settled().close()
+            scene.key(KeyEvent.VK_A, InputEvent.ALT_DOWN_MASK)
+            scene.renderUntil("replaced with what was typed there") { "worth" in document.editor.text && "other" !in document.editor.text }
+            // Something typed: Escape takes it back and the panel stays; then it leaves the field, then closes.
+            scene.type("x")
+            scene.settled().close()
+            scene.key(KeyEvent.VK_ESCAPE)
+            scene.settled().close()
+            assertTrue(onUi { document.commands.findShown() }, "still open")
+            scene.key(KeyEvent.VK_ESCAPE)
+            scene.settled().close()
+            assertTrue(onUi { !document.commands.findShown() }, "closed")
         }
     }
 

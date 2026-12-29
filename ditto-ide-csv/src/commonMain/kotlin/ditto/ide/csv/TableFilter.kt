@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -73,6 +74,9 @@ internal fun BoxScope.TableFilterPanel(state: TableState, work: CoroutineScope, 
     var open by remember { mutableStateOf(first) }
     // What the open column's field held when it was entered, or kept since: what Escape puts back.
     var before by remember { mutableStateOf(state.filters[first].orEmpty()) }
+    // The value list's search of the open column: with something typed in it, Escape empties it first.
+    val search = remember(open) { mutableStateOf("") }
+    var searching by remember { mutableStateOf(false) }
     fun close() {
         state.filtering = false
         backToTable()
@@ -81,7 +85,8 @@ internal fun BoxScope.TableFilterPanel(state: TableState, work: CoroutineScope, 
         Panel(
             "Filter".loc,
             Modifier.clearOfNotice().takesPointer().onPreviewKeyEvent { event ->
-                val closes = event.type == KeyEventType.KeyDown && event.key == Key.Escape && state.filters[open].orEmpty() == before
+                val closes = event.type == KeyEventType.KeyDown && event.key == Key.Escape && state.filters[open].orEmpty() == before &&
+                    !(searching && search.value.isNotEmpty())
                 if (closes) close()
                 closes
             },
@@ -108,6 +113,7 @@ internal fun BoxScope.TableFilterPanel(state: TableState, work: CoroutineScope, 
                                     before = state.filters[column].orEmpty()
                                 }
                             },
+                            search = search, onSearching = { searching = it },
                         )
                     }
                 }
@@ -126,7 +132,10 @@ internal fun BoxScope.TableFilterPanel(state: TableState, work: CoroutineScope, 
 
 /** [column]'s name and the field filtering by it, and while [open] its value list under them. */
 @Composable
-private fun ColumnFilter(state: TableState, column: Int, open: Boolean, field: Modifier, before: () -> String, onKeep: (String) -> Unit, onOpen: () -> Unit) {
+private fun ColumnFilter(
+    state: TableState, column: Int, open: Boolean, field: Modifier, before: () -> String, onKeep: (String) -> Unit, onOpen: () -> Unit,
+    search: MutableState<String>, onSearching: (Boolean) -> Unit,
+) {
     val typed = state.filters[column].orEmpty()
     val name = state.columnName(column)
     fun set(text: String) {
@@ -146,7 +155,7 @@ private fun ColumnFilter(state: TableState, column: Int, open: Boolean, field: M
         if (open) Column(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(Ditto.raised).padding(8.dp),
             Arrangement.spacedBy(Ditto.sizes.gap),
-        ) { ColumnValueList(state, column) }
+        ) { ColumnValueList(state, column, search, onSearching = onSearching) }
     }
 }
 
@@ -204,11 +213,13 @@ internal class ValueListAt(val column: Int, val at: IntOffset)
 /** [list]'s column's values ([ColumnValueList]) in a popup of their own; Escape or a click outside closes it. */
 @Composable
 internal fun ValueList(state: TableState, list: ValueListAt, onDismiss: () -> Unit) {
+    val search = remember(list.column) { mutableStateOf("") }
     EditorPopup(
         onDismissRequest = onDismiss, at = list.at, focusable = true,
-        onPreviewKeyEvent = { event -> (event.type == KeyEventType.KeyDown && event.key == Key.Escape).also { if (it) onDismiss() } },
+        // With something searched for, Escape is the search field's, which empties.
+        onPreviewKeyEvent = { event -> (event.type == KeyEventType.KeyDown && event.key == Key.Escape && search.value.isEmpty()).also { if (it) onDismiss() } },
     ) {
-        DittoParts { Popover(Modifier.width(300.dp)) { ColumnValueList(state, list.column, focused = true) } }
+        DittoParts { Popover(Modifier.width(300.dp)) { ColumnValueList(state, list.column, search, focused = true) } }
     }
 }
 
@@ -218,11 +229,13 @@ internal fun ValueList(state: TableState, list: ValueListAt, onDismiss: () -> Un
  * Each change filters the rows at once.
  */
 @Composable
-private fun ColumnScope.ColumnValueList(state: TableState, column: Int, focused: Boolean = false) {
+private fun ColumnScope.ColumnValueList(
+    state: TableState, column: Int, searched: MutableState<String>, focused: Boolean = false, onSearching: (Boolean) -> Unit = {},
+) {
     var values by remember(column) { mutableStateOf<ColumnValues?>(null) }
     val others = (state.filters - column).toMap() to (state.valueFilters - column).toMap()
     LaunchedEffect(column, state.editor.revision, state.header, others) { values = state.columnValues(column) ?: values }
-    var search by remember(column) { mutableStateOf("") }
+    var search by searched
     val filter = state.valueFilters[column] ?: ValueFilter.ALL
     val all = values
     // The values the search finds, by their place in the list: worked out again only as the search or the values change.
@@ -231,7 +244,7 @@ private fun ColumnScope.ColumnValueList(state: TableState, column: Int, focused:
         else if (search.isEmpty()) IntArray(all.size) { it }
         else (0 until all.size).filter { all.values[it].contains(search, ignoreCase = true) }.toIntArray()
     }
-    SearchField(search, { search = it }, "Search the values".loc, Modifier.fillMaxWidth(), focused = focused)
+    SearchField(search, { search = it }, "Search the values".loc, Modifier.fillMaxWidth().onFocusChanged { onSearching(it.hasFocus) }, focused = focused)
     if (all == null || found.isEmpty()) {
         Text(if (all == null) "Counting the values".loc else "No value holds that".loc, Modifier.padding(horizontal = 6.dp, vertical = 5.dp), color = Ditto.colors.onSurfaceVariant)
         return

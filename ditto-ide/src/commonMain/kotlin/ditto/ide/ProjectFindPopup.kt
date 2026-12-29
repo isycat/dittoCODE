@@ -18,6 +18,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
@@ -173,7 +176,10 @@ fun ProjectFindPopup(state: ProjectFindState) {
             state.search()
         }
     }
-    HitsPopup(shown, { state.left = it }, state::close, state::key) { ProjectFindContent(state, it) }
+    // Escape is left to the fields first, which take back what was typed in them.
+    HitsPopup(shown, { state.left = it }, state::close, { it.key != Key.Escape && state.key(it) }) {
+        ProjectFindContent(state, it.onKeyEvent { event -> event.key == Key.Escape && state.key(event) })
+    }
 }
 
 /** Find in files' own content: the query and the mask, the matches and the chosen one in its file. */
@@ -187,13 +193,21 @@ fun ProjectFindContent(state: ProjectFindState, modifier: Modifier = Modifier.fi
         result.hits.isEmpty() -> "No matches".loc
         else -> "${result.hits.size}${if (result.more) "+" else ""} matches in ${result.files} files"
     }
+    val search = remember { FocusRequester() }
+    val mask = remember { FocusRequester() }
     HitsPanel(
         "Find in files".loc, DittoIcons.Search, count, result.error != null, result.hits, state.root, state.chosen, { state.chosen = it },
         onOpen = state::go, onClose = state::close, textOf = state::textOf, modifier = modifier,
     ) {
-        QueryField(state.query, { state.query = it }, "Search in every file of the project".loc, state.opened, working = false)
+        QueryField(
+            state.query, { state.query = it }, "Search in every file of the project".loc, state.opened, working = false,
+            Modifier.focusRequester(search), onTab = { mask.requestFocus() },
+        )
         PropertyRow("File mask".loc) {
-            Field(state.mask, { state.mask = it }, "File mask".loc, Modifier.weight(1f), "*.kt, !*.md", onDraft = { if (it != null) state.mask = it })
+            Field(
+                state.mask, { state.mask = it }, "File mask".loc, Modifier.weight(1f).focusRequester(mask).tabsBack { search.requestFocus() }, "*.kt, !*.md",
+                onDraft = { if (it != null) state.mask = it }, onEscape = { false },
+            )
         }
     }
 }

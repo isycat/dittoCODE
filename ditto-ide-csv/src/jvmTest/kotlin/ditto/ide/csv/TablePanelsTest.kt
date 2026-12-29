@@ -225,8 +225,34 @@ class TablePanelsTest {
         scene.settled().close()
         scene.key(KeyEvent.VK_A, InputEvent.ALT_DOWN_MASK)
         scene.renderUntil("replaced") { table.editor.text.split("marl").size == 4 }
+        // The first Escape empties the search, the next closes.
+        scene.key(KeyEvent.VK_ESCAPE)
+        scene.settled().close()
+        assertTrue(table.findShown)
+        assertEquals("", table.find.text)
         scene.key(KeyEvent.VK_ESCAPE)
         assertTrue(!table.findShown)
+    }
+
+    @Test
+    fun escapeEmptiesTheValueSearchBeforeItClosesTheFilters() = shown { table, scene ->
+        onUi {
+            table.select(Cell(0, 3))
+            table.filtering = true
+        }
+        scene.settled().close()
+        // From the column's field to the value list's search.
+        scene.key(KeyEvent.VK_TAB)
+        scene.settled().close()
+        scene.type("clay")
+        scene.settled().close()
+        assertEquals(10, table.rowCount, "typed in the search, not the column's field")
+        scene.key(KeyEvent.VK_ESCAPE)
+        scene.settled().close()
+        assertTrue(table.filtering, "the search is emptied first")
+        scene.key(KeyEvent.VK_ESCAPE)
+        scene.settled().close()
+        assertTrue(!table.filtering)
     }
 
     @Test

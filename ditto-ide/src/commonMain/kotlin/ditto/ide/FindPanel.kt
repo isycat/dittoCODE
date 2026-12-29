@@ -22,6 +22,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.PointerEventType
@@ -59,7 +67,8 @@ class FindCount(val count: String, val none: Boolean = false, val wrong: String?
  * Find and replace over a text or a table, as a panel that floats at its right: what to look for, with its case, words
  * and regular expression toggles, how many matches and which, the steps between them, [more] of the view's own, and
  * where [replacement] is given, what to put and the two replaces. Each new [opened] gives the search field the keyboard,
- * its text selected to type over. [onKey] hears every key pressed in it first.
+ * its text selected to type over. [onKey] hears every key pressed in it first, but Escape only once no field has used it:
+ * a field with something typed takes that back first. Tab goes from the search to the replacement, and Shift+Tab back.
  */
 @Composable
 fun FindPanel(
@@ -93,11 +102,13 @@ private fun FoundPanel(
     onKey: (KeyEvent) -> Boolean, replacement: String?, onReplacement: (String) -> Unit, canReplace: Boolean, onReplace: () -> Unit, onReplaceAll: () -> Unit,
     replaceTip: String, replaceAllTip: String, more: @Composable ColumnScope.() -> Unit,
 ) {
+    val search = remember { FocusRequester() }
+    val replace = remember { FocusRequester() }
     Panel(
-        "Find and replace".loc, Modifier.clearOfNotice().takesPointer().onPreviewKeyEvent(onKey), DittoIcons.Search,
+        "Find and replace".loc, Modifier.clearOfNotice().takesPointer().escapesLast(onKey), DittoIcons.Search,
         actions = { ClosePanel(onClose) },
     ) {
-        AskedField(query, onQuery, placeholder, opened, count)
+        AskedField(query, onQuery, placeholder, opened, count, Modifier.focusRequester(search), replacement?.let { { replace.requestFocus() } })
         Row(Modifier.fillMaxWidth().height(32.dp), Arrangement.spacedBy(2.dp), Alignment.CenterVertically) {
             CountText(count, Modifier.weight(1f))
             IconButton(DittoIcons.KeyboardArrowUp, "Previous occurrence".loc, { onStep(false) }, keys = listOf("Shift", "Enter"))
@@ -107,8 +118,9 @@ private fun FoundPanel(
         more()
         if (replacement != null) {
             Field(
-                replacement, onReplacement, "Replace".loc, Modifier.fillMaxWidth().padding(top = 4.dp), "Replace".loc, PartIcons.FindReplace,
-                onDraft = { if (it != null) onReplacement(it) },
+                replacement, onReplacement, "Replace".loc,
+                Modifier.fillMaxWidth().padding(top = 4.dp).focusRequester(replace).tabsBack { search.requestFocus() }, "Replace".loc, PartIcons.FindReplace,
+                onDraft = { if (it != null) onReplacement(it) }, onEscape = { false },
             )
             Row(Modifier.fillMaxWidth().padding(top = 4.dp), Arrangement.spacedBy(8.dp, Alignment.End)) {
                 Tooltip(replaceTip, keys = listOf("Alt", "R")) { Button("Replace".loc, onReplace, enabled = canReplace) }
@@ -119,8 +131,9 @@ private fun FoundPanel(
 }
 
 @Composable
-private fun AskedField(query: State<FindQuery>, onQuery: (FindQuery) -> Unit, placeholder: String, opened: Int, count: State<FindCount>) =
-    QueryField(query.value, onQuery, placeholder, opened, count.value.working)
+private fun AskedField(
+    query: State<FindQuery>, onQuery: (FindQuery) -> Unit, placeholder: String, opened: Int, count: State<FindCount>, modifier: Modifier, onTab: (() -> Unit)?,
+) = QueryField(query.value, onQuery, placeholder, opened, count.value.working, modifier, onTab)
 
 @Composable
 private fun CountText(count: State<FindCount>, modifier: Modifier) {
@@ -140,9 +153,26 @@ private fun WrongText(count: State<FindCount>) {
 @Composable
 fun PartsBox(modifier: Modifier, content: @Composable () -> Unit) = Box(modifier) { DittoParts(content) }
 
-/** The search field of [query] with its toggles; each new [opened] gives it the keyboard, its text selected. */
+/**
+ * Hears keys before what is inside, as [onKey] takes them, but Escape only after it: a field with something typed takes
+ * that back, or empties, and only the next Escape reaches [onKey].
+ */
+internal fun Modifier.escapesLast(onKey: (KeyEvent) -> Boolean): Modifier =
+    onPreviewKeyEvent { it.key != Key.Escape && onKey(it) }.onKeyEvent { it.key == Key.Escape && onKey(it) }
+
+/** Shift+Tab goes [back], to the field before. */
+internal fun Modifier.tabsBack(back: () -> Unit): Modifier = onPreviewKeyEvent {
+    (it.key == Key.Tab && it.isShiftPressed && it.type == KeyEventType.KeyDown).also { tabbed -> if (tabbed) back() }
+}
+
+/**
+ * The search field of [query] with its toggles; each new [opened] gives it the keyboard, its text selected. Tab goes to
+ * the next field where there is one ([onTab]).
+ */
 @Composable
-internal fun QueryField(query: FindQuery, onQuery: (FindQuery) -> Unit, placeholder: String, opened: Int, working: Boolean, modifier: Modifier = Modifier) {
+internal fun QueryField(
+    query: FindQuery, onQuery: (FindQuery) -> Unit, placeholder: String, opened: Int, working: Boolean, modifier: Modifier = Modifier, onTab: (() -> Unit)? = null,
+) {
     // Read as they are used: what stands round the text is not composed again for a letter typed.
     val asked = rememberUpdatedState(query)
     val change = rememberUpdatedState(onQuery)
@@ -150,6 +180,11 @@ internal fun QueryField(query: FindQuery, onQuery: (FindQuery) -> Unit, placehol
     key(opened) {
         SearchField(
             query.text, { change.value(asked.value.copy(text = it)) }, placeholder, modifier.fillMaxWidth(), focused = true, working = working,
+            onKey = {
+                (onTab != null && it.key == Key.Tab && !it.isShiftPressed).also { tabbed -> if (tabbed) onTab?.invoke() }
+            },
+            // Empty, it has nothing to take back: Escape goes on to what it stands in.
+            onEscape = { false },
             trail = { QueryToggles(asked, change) },
         )
     }
