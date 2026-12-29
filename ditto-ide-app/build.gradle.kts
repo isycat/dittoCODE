@@ -298,9 +298,10 @@ object StoredJars {
 }
 
 // The JDK's parameter names the IDE shows, which its runtime image has no sources for (ditto-ide's build).
-// Windows and Linux ship as zstd-compressed single-file launchers, where storing unsigned jars cuts >50 MB (IDE-169);
-// macOS ships an unpacked .app bundle, so it keeps jars deflated.
+// Windows and Linux ship as zstd-compressed single-file launchers, where storing unsigned jars and the JDK modules
+// image uncompressed cuts >60 MB (IDE-169); macOS ships an unpacked .app bundle, so it keeps both deflated.
 val storePackageJars = !ditto.gradle.Packaging.TARGET_OS.startsWith("Mac")
+val jlinkCompress = if (storePackageJars) "zip-0" else "zip-9"
 tasks.named<Sync>("packageJars") {
     inputs.property("storePackageJars", storePackageJars)
     from(project(":ditto-ide").tasks.named("jdkParameterNamesJar"))
@@ -342,11 +343,13 @@ val packageIde by tasks.registering(Exec::class) {
     inputs.dir(lib).withPropertyName("jars")
     inputs.dir(icons).withPropertyName("icons")
     inputs.property("modules", javaModules)
+    inputs.property("jlinkCompress", jlinkCompress)
     val imageName = ditto.gradle.Packaging.image("ditto-ide")
     outputs.dir(output.map { it.dir(imageName) })
     val files = fileServices
     val mainJar = "ditto-ide-app-${project.version}.jar"
     val modules = javaModules
+    val compress = jlinkCompress
     val javaOptions = ideJavaOptions
     val analyzer = rustAnalyzerProgram
     val shippedSlangd = slangdProgram
@@ -375,7 +378,7 @@ val packageIde by tasks.registering(Exec::class) {
             *ditto.gradle.Packaging.NATIVE_OPTIONS.flatMap { listOf("--java-options", it) }.toTypedArray(),
             "--add-modules", modules.joinToString(","),
             // jpackage's own jlink options, less the stripping of the commands, as java makes the class cache below.
-            "--jlink-options", "--strip-debug --no-man-pages --no-header-files --compress=zip-9",
+            "--jlink-options", "--strip-debug --no-man-pages --no-header-files --compress=$compress",
             "--icon", ditto.gradle.Packaging.icon(icons.get().asFile, "dittocode").absolutePath,
             "--dest", output.get().asFile.absolutePath,
         )
@@ -554,12 +557,14 @@ val windowsImage by tasks.registering {
     val output = layout.buildDirectory.dir("image-windows")
     val gradleHome = gradle.gradleUserHomeDir
     val modules = javaModules
+    val compress = jlinkCompress
     val javaOptions = ideJavaOptions
     val mainJar = "ditto-ide-app-${project.version}.jar"
     val analyzer = rustAnalyzerProgram
     val shippedSlangd = slangdProgram
     inputs.dir(lib).withPropertyName("jars")
     inputs.property("modules", modules)
+    inputs.property("jlinkCompress", compress)
     inputs.property("options", javaOptions)
     outputs.dir(output)
     val files = fileServices
@@ -578,7 +583,7 @@ val windowsImage by tasks.registering {
         val jlink = ditto.gradle.PinnedJava.command(gradleHome, "jlink")
         val process = ProcessBuilder(
             jlink.absolutePath, "--module-path", modulesDirectory.absolutePath, "--add-modules", modules.joinToString(","),
-            "--strip-debug", "--no-man-pages", "--no-header-files", "--compress=zip-9", "--output", image.resolve("runtime").absolutePath,
+            "--strip-debug", "--no-man-pages", "--no-header-files", "--compress=$compress", "--output", image.resolve("runtime").absolutePath,
         ).redirectErrorStream(true).start()
         val said = process.inputStream.bufferedReader().readText()
         check(process.waitFor() == 0) { "jlink could not make the Windows runtime:\n$said" }
