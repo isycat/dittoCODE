@@ -22,10 +22,12 @@ import com.isycat.compose.ditto.SearchState
 import ditto.ide.code.CodeEditor
 import ditto.ide.code.Place
 import ditto.ide.code.SymbolMatch
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.withContext
 import toolkit.files.FilePath
 import toolkit.text.loc
 import toolkit.ui.EditorPopup
@@ -86,7 +88,7 @@ class GoToSymbolState(
     private var opensFirst = false
 
     /** A symbol as listed: where the pattern's letters fall in its name, to mark them. */
-    class Shown(val symbol: CodeSymbol, val at: IntArray)
+    class Shown(val symbol: CodeSymbol, val at: IntArray, internal val score: Int = 0)
 
     internal var drawnBy: Any? by mutableStateOf(null)
 
@@ -120,11 +122,19 @@ class GoToSymbolState(
         try {
             source.find(pattern).collect { symbols ->
                 if (pattern != query) return@collect
+                val ranked = withContext(Dispatchers.Default) {
+                    symbols.mapNotNull { symbol ->
+                        SymbolMatch.indices(symbol.name, pattern)?.let { at ->
+                            Shown(symbol, at, SymbolMatch.score(symbol.name, pattern, at))
+                        }
+                    }
+                        .sortedWith(compareByDescending<Shown> { it.score }.thenBy { it.symbol.name }.thenBy { it.symbol.file.text })
+                        .take(LIMIT)
+                }
+                if (pattern != query) return@collect
                 // More found for the same text leaves the choice where it was.
                 val kept = if (foundBy == pattern) found.getOrNull(chosen)?.symbol else null
-                found = symbols.mapNotNull { symbol -> SymbolMatch.indices(symbol.name, pattern)?.let { Shown(symbol, it) } }
-                    .sortedWith(compareByDescending<Shown> { SymbolMatch.score(it.symbol.name, pattern, it.at) }.thenBy { it.symbol.name }.thenBy { it.symbol.file.toString() })
-                    .take(LIMIT)
+                found = ranked
                 if (foundBy != pattern) search.chosen = search.chosen.coerceIn(0, found.lastIndex.coerceAtLeast(0))
                 else search.chosen = found.indexOfFirst { it.symbol === kept }.coerceAtLeast(0)
                 foundBy = pattern
