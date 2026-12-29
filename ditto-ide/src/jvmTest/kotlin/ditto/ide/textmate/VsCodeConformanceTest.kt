@@ -19,6 +19,8 @@ import kotlin.io.path.listDirectoryEntries
 import kotlin.io.path.name
 import kotlin.io.path.readText
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.parallel.Execution
+import org.junit.jupiter.api.parallel.ExecutionMode
 import kotlin.test.assertEquals
 
 /**
@@ -28,6 +30,7 @@ import kotlin.test.assertEquals
  * names the directory holding that reference (the script, VS Code's modules and grammars), VS Code is asked; elsewhere, as
  * in CI, what it answered last is read from `conformance/vscode`, which `ditto.ide.record` writes anew.
  */
+@Execution(ExecutionMode.CONCURRENT)
 class VsCodeConformanceTest {
     private val reference = System.getProperty("ditto.ide.vscode")?.let(Path::of)
     private val record = System.getProperty("ditto.ide.record") != null
@@ -70,27 +73,26 @@ class VsCodeConformanceTest {
         return answer
     }
 
+    private fun registryFor(theme: Theme, settings: Path): Registry = synchronized(registries) {
+        registries.getOrPut(theme.key to settings) {
+            val vscodeTheme = theme.load().customized(VsCodeSettings.parse(settings.readText()))
+            bundledGrammarsLoaded.registry(vscodeTheme.textMateTheme())
+        }
+    }
+
     private fun compare(file: Path, language: String, settings: Path, theme: Theme = dark2026) {
         val expected = expected(file, language, settings, theme)
-        val grammars = Grammars.load(listOf(Grammars.bundled()))
-        val vscodeTheme = theme.load().customized(VsCodeSettings.parse(settings.readText()))
-        val registry = grammars.registry(vscodeTheme.textMateTheme())
-        val grammar = grammars.grammar(registry, language)!!
+        val registry = registryFor(theme, settings)
         val colorMap = registry.theme.colorMap
         val lines = file.readText().replace("\r\n", "\n").split('\n')
-        var state: StateStack? = null
-        val ours = HashMap<Pair<Int, Int>, Triple<String?, Int, String?>>()
-        val start = System.nanoTime()
-        val results = lines.map { line -> grammar.tokenizeLine(line, state).also { state = it.state } }
-        val elapsed = (System.nanoTime() - start) / 1e6
-        for ((l, result) in results.withIndex()) {
-            val t = result.tokens
-            for (i in t.indices step 2) {
-                val end = if (i + 2 < t.size) t[i + 2] else lines[l].length
-                val meta = t[i + 1]
-                for (c in t[i] until end) ours[l to c] = Triple(colorMap[EncodedTokenAttributes.foreground(meta)], EncodedTokenAttributes.fontStyle(meta), colorMap[EncodedTokenAttributes.background(meta)])
-            }
+        val start: Long
+        val results = synchronized(registry) {
+            val grammar = bundledGrammarsLoaded.grammar(registry, language)!!
+            var state: StateStack? = null
+            start = System.nanoTime()
+            lines.map { line -> grammar.tokenizeLine(line, state).also { state = it.state } }
         }
+        val elapsed = (System.nanoTime() - start) / 1e6
         var compared = 0
         val differences = ArrayList<String>()
         for (token in expected["tokens"]!!.jsonArray) {
@@ -98,11 +100,28 @@ class VsCodeConformanceTest {
             val l = a[0].jsonPrimitive.int
             val s = a[1].jsonPrimitive.int
             val e = a[2].jsonPrimitive.int
-            val want = Triple(a[3].jsonPrimitive.content, a[4].jsonPrimitive.int, a[5].jsonPrimitive.content)
+            val wantFg = a[3].jsonPrimitive.content
+            val wantStyle = a[4].jsonPrimitive.int
+            val wantBg = a[5].jsonPrimitive.content
+            val t = results[l].tokens
+            val lineLen = lines[l].length
+            var idx = 0
             for (c in s until e) {
                 compared++
-                val got = ours[l to c]
-                if (got != want && differences.size < 20) differences += "${file.fileName}:${l + 1}:${c + 1} '${lines[l].substring(s, e)}' VS Code $want, ours $got"
+                while (idx + 2 < t.size && t[idx + 2] <= c) idx += 2
+                val ok = if (idx < t.size && c >= t[idx] && c < (if (idx + 2 < t.size) t[idx + 2] else lineLen)) {
+                    val meta = t[idx + 1]
+                    colorMap[EncodedTokenAttributes.foreground(meta)] == wantFg &&
+                        EncodedTokenAttributes.fontStyle(meta) == wantStyle &&
+                        colorMap[EncodedTokenAttributes.background(meta)] == wantBg
+                } else false
+                if (!ok && differences.size < 20) {
+                    val got = if (idx < t.size && c >= t[idx] && c < (if (idx + 2 < t.size) t[idx + 2] else lineLen)) {
+                        val meta = t[idx + 1]
+                        Triple(colorMap[EncodedTokenAttributes.foreground(meta)], EncodedTokenAttributes.fontStyle(meta), colorMap[EncodedTokenAttributes.background(meta)])
+                    } else null
+                    differences += "${file.fileName}:${l + 1}:${c + 1} '${lines[l].substring(s, e)}' VS Code ${Triple(wantFg, wantStyle, wantBg)}, ours $got"
+                }
             }
         }
         val against = if (reference != null) "VS Code ${expected["milliseconds"]} ms" else "against VS Code's kept answer"
@@ -193,6 +212,9 @@ class VsCodeConformanceTest {
     }
 
     private companion object {
+        val bundledGrammarsLoaded: Grammars by lazy { Grammars.load(listOf(Grammars.bundled())) }
+        val registries = HashMap<Pair<String, Path>, Registry>()
+
         /** End and while patterns with back-references compile only once those are filled in. */
         val BACK_REFERENCE_IN = Regex("""\\\d""")
     }

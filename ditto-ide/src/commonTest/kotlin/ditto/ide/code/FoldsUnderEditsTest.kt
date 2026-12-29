@@ -78,31 +78,47 @@ class FoldsUnderEditsTest {
     }
 
     private fun sameRows(buffer: TextBuffer, kept: FoldRows, fresh: FoldRows, what: String) {
-        assertEquals(fresh.total, kept.total, "$what: rows")
+        if (fresh.total != kept.total) assertEquals(fresh.total, kept.total, "$what: rows")
         for (line in 0 until buffer.lineCount) {
-            assertEquals(fresh.hidden(line), kept.hidden(line), "$what: line $line hidden")
-            assertEquals(fresh.rowOf(line), kept.rowOf(line), "$what: line $line's row")
-            assertEquals(fresh.breaks(line).toList(), kept.breaks(line).toList(), "$what: line $line's breaks")
-            assertEquals(fresh.folded(line)?.breaks?.toList(), kept.folded(line)?.breaks?.toList(), "$what: line $line's folded breaks")
+            if (fresh.hidden(line) != kept.hidden(line)) assertEquals(fresh.hidden(line), kept.hidden(line), "$what: line $line hidden")
+            if (fresh.rowOf(line) != kept.rowOf(line)) assertEquals(fresh.rowOf(line), kept.rowOf(line), "$what: line $line's row")
+            val fb = fresh.breaks(line)
+            val kb = kept.breaks(line)
+            if (!fb.contentEquals(kb)) assertEquals(fb.toList(), kb.toList(), "$what: line $line's breaks")
+            val ffb = fresh.folded(line)?.breaks
+            val kfb = kept.folded(line)?.breaks
+            if ((ffb == null) != (kfb == null) || (ffb != null && kfb != null && !ffb.contentEquals(kfb))) {
+                assertEquals(ffb?.toList(), kfb?.toList(), "$what: line $line's folded breaks")
+            }
         }
-        for (row in 0 until fresh.total) assertEquals(fresh.lineAt(row), kept.lineAt(row), "$what: row $row's line")
+        for (row in 0 until fresh.total) {
+            if (fresh.lineAt(row) != kept.lineAt(row)) assertEquals(fresh.lineAt(row), kept.lineAt(row), "$what: row $row's line")
+        }
     }
 
     private fun check(buffer: TextBuffer, folds: Folds, model: List<Model>, what: String, kept: FoldRows) {
-        assertEquals(model.map { it.fold }, folds.all, "$what: the folds, in order")
+        val all = folds.all
+        if (model.size != all.size || model.indices.any { model[it].fold != all[it] }) {
+            assertEquals(model.map { it.fold }, all, "$what: the folds, in order")
+        }
         for (m in model) {
-            assertEquals(m.start, m.fold.start, "$what: ${m.fold}'s start")
-            assertEquals(m.end, m.fold.end, "$what: ${m.fold}'s end")
+            if (m.start != m.fold.start) assertEquals(m.start, m.fold.start, "$what: ${m.fold}'s start")
+            if (m.end != m.fold.end) assertEquals(m.end, m.fold.end, "$what: ${m.fold}'s end")
         }
         val from = buffer.lineCount / 3
         val to = from + 20
-        assertEquals(model.filter { it.start.line in from..to }.map { it.fold }, folds.startingOn(from, to), "$what: those starting on lines $from to $to")
-        assertEquals(model.filter { it.end.line in from..to }.map { it.fold }.toSet(), folds.endingOn(from, to).toSet(), "$what: those ending on lines $from to $to")
+        val startExpected = model.filter { it.start.line in from..to }.map { it.fold }
+        val startActual = folds.startingOn(from, to)
+        if (startExpected != startActual) assertEquals(startExpected, startActual, "$what: those starting on lines $from to $to")
+        val endExpected = model.filter { it.end.line in from..to }.mapTo(HashSet()) { it.fold }
+        val endActual = folds.endingOn(from, to).toSet()
+        if (endExpected != endActual) assertEquals(endExpected, endActual, "$what: those ending on lines $from to $to")
         // The collapsed ones no other holds, and the rows they leave, as a pass over every line has them.
         val shown = ArrayList<Fold>()
         var reach: Place? = null
         for (m in model) if (m.fold.collapsed && (reach == null || m.start >= reach)) { shown += m.fold; reach = m.end }
-        assertEquals(shown, folds.shown(), "$what: shown")
+        val actualShown = folds.shown()
+        if (shown != actualShown) assertEquals(shown, actualShown, "$what: shown")
         val rows = FoldRows(buffer, LineRows(buffer), folds)
         sameRows(buffer, kept, rows, what)
         val owner = IntArray(buffer.lineCount) { -1 }
@@ -117,13 +133,13 @@ class FoldsUnderEditsTest {
         var row = 0
         for (line in 0 until buffer.lineCount) {
             val hidden = owner[line] >= 0 && owner[line] != line
-            assertEquals(hidden, rows.hidden(line), "$what: line $line hidden")
+            if (hidden != rows.hidden(line)) assertEquals(hidden, rows.hidden(line), "$what: line $line hidden")
             if (!hidden) {
-                assertEquals(row, rows.rowOf(line), "$what: line $line's row")
-                assertEquals(line, rows.lineAt(row), "$what: row $row's line")
+                if (row != rows.rowOf(line)) assertEquals(row, rows.rowOf(line), "$what: line $line's row")
+                if (line != rows.lineAt(row)) assertEquals(line, rows.lineAt(row), "$what: row $row's line")
                 row++
             }
         }
-        assertEquals(row, rows.total, "$what: rows")
+        if (row != rows.total) assertEquals(row, rows.total, "$what: rows")
     }
 }

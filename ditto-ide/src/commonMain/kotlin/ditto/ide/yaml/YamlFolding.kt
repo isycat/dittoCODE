@@ -214,6 +214,34 @@ object YamlFolding : FoldingProvider {
          */
         private fun children(node: Int, out: MutableList<FoldRegion>) {
             val c = Children(node)
+            // When total composite descendants are below sideBySide, direct children cannot reach sideBySide: emit directly without boxing.
+            if (tree.pasts[node] - node - 1 < sideBySide) {
+                while (c.at()) {
+                    var count = 0
+                    var first = 0
+                    var last = 0
+                    while (c.at() && !c.composite && tokens.kind(c.token) == comment) {
+                        if (count++ == 0) first = tokens.start(c.token)
+                        last = tokens.end(c.token)
+                        c.next()
+                        var eol = 0
+                        while (c.at()) {
+                            val kind = c.type()
+                            if (kind in EOL_ELEMENTS) {
+                                if (eol > 0) break
+                                eol++
+                            }
+                            if (kind !in SPACE_ELEMENTS) break
+                            c.next()
+                        }
+                    }
+                    if (count > 2) out += FoldRegion(first + shift, last + shift, "# ...")
+                    if (!c.at()) break
+                    if (c.composite) collect(c.child, out)
+                    c.next()
+                }
+                return
+            }
             // Each composite child to collect, and the comments' regions before it, in order.
             val order = ArrayList<Any>()
             var composites = 0

@@ -66,10 +66,22 @@ import org.jetbrains.kotlin.fir.expressions.FirFunctionCall
 import org.jetbrains.kotlin.fir.expressions.FirImplicitInvokeCall
 import org.jetbrains.kotlin.fir.expressions.FirResolvedQualifier
 import org.jetbrains.kotlin.fir.expressions.FirSmartCastExpression
+import org.jetbrains.kotlin.config.AnalysisFlags
+import org.jetbrains.kotlin.diagnostics.impl.PendingDiagnosticsReporterImpl
 import org.jetbrains.kotlin.fir.analysis.checkers.MppCheckerKind
+import org.jetbrains.kotlin.fir.analysis.checkers.declaration.DeclarationCheckersDiagnosticComponent
+import org.jetbrains.kotlin.fir.analysis.checkers.expression.ExpressionCheckersDiagnosticComponent
+import org.jetbrains.kotlin.fir.analysis.checkers.type.TypeCheckersDiagnosticComponent
+import org.jetbrains.kotlin.fir.analysis.collectors.CliDiagnosticsCollector
+import org.jetbrains.kotlin.fir.analysis.collectors.DiagnosticCollectorComponents
+import org.jetbrains.kotlin.fir.analysis.collectors.components.AbstractDiagnosticCollectorComponent
+import org.jetbrains.kotlin.fir.analysis.collectors.components.ControlFlowAnalysisDiagnosticComponent
+import org.jetbrains.kotlin.fir.analysis.collectors.components.ErrorNodeDiagnosticCollectorComponent
+import org.jetbrains.kotlin.fir.analysis.collectors.components.LanguageVersionSettingsDiagnosticComponent
+import org.jetbrains.kotlin.fir.analysis.collectors.components.ReportCommitterDiagnosticComponent
 import org.jetbrains.kotlin.fir.builder.PsiRawFirBuilder
-import org.jetbrains.kotlin.fir.pipeline.SingleModuleFrontendOutput
-import org.jetbrains.kotlin.fir.pipeline.runCheckers
+import org.jetbrains.kotlin.fir.languageVersionSettings
+import org.jetbrains.kotlin.fir.withFileAnalysisExceptionWrapping
 import org.jetbrains.kotlin.fir.declarations.FirResolvePhase
 import org.jetbrains.kotlin.fir.resolve.ScopeSession
 import org.jetbrains.kotlin.fir.resolve.providers.firProvider
@@ -77,7 +89,6 @@ import org.jetbrains.kotlin.fir.resolve.providers.impl.FirProviderImpl
 import org.jetbrains.kotlin.fir.resolve.transformers.FirGlobalResolveProcessor
 import org.jetbrains.kotlin.fir.resolve.transformers.FirTransformerBasedResolveProcessor
 import org.jetbrains.kotlin.fir.resolve.transformers.createAllCompilerResolveProcessors
-import org.jetbrains.kotlin.fir.pipeline.runPlatformCheckers
 import org.jetbrains.kotlin.fir.references.FirResolvedNamedReference
 import org.jetbrains.kotlin.fir.symbols.FirBasedSymbol
 import org.jetbrains.kotlin.fir.types.ConeKotlinType
@@ -260,10 +271,13 @@ class KotlinAnalysis(
         val whole = parse(name, text)
         if (!name.endsWith(".kt")) return whole
         val blank = StringBuilder(text)
+        var blanked = false
         fun blank(body: KtBlockExpression?) {
             val range = body?.textRange ?: return
+            if (range.endOffset - range.startOffset <= 2) return
+            if (text[range.startOffset] != '{' || text[range.endOffset - 1] != '}') return
             if ("contract" in range.substring(text)) return
-            for (i in range.startOffset + 1 until range.endOffset - 1) if (blank[i] != '\n') blank[i] = ' '
+            for (i in range.startOffset + 1 until range.endOffset - 1) if (blank[i] != '\n') { blank[i] = ' '; blanked = true }
         }
         fun visit(declaration: KtDeclaration) {
             when (declaration) {
@@ -274,7 +288,7 @@ class KotlinAnalysis(
             }
         }
         whole.declarations.forEach(::visit)
-        return parse(name, blank.toString())
+        return if (blanked) parse(name, blank.toString()) else whole
     }
 
     /** What a tree was parsed from: [whole], or its declarations alone ([parseDeclarations]). */
@@ -327,6 +341,9 @@ class KotlinAnalysis(
             if (sources.any { it.module?.use == Module.Use.DEPENDENT }) dependents = sources.mapNotNullTo(HashSet()) { source -> source.module?.takeIf { it.use == Module.Use.DEPENDENT }?.name }
             else for ((key, tree) in parsedLast) if (key.module in dependents) now.putIfAbsent(key, tree)
             parsedLast = now
+        } else {
+            // Passing text is only target's (sources[0]); peer files' trees stay cached for subsequent completions.
+            for (i in 1 until keys.size) now[keys[i]]?.let { parsedLast.putIfAbsent(keys[i], it) }
         }
         return files
     }
@@ -671,7 +688,7 @@ class KotlinAnalysis(
         val reporter = DiagnosticsCollectorImpl()
         // Every file's declarations are resolved, so the target's references to them resolve, but only the target's
         // bodies; only the target is checked, as only its diagnostics show.
-        var own = ownModule(sources, all, sessions, keep = !passing, stop)
+        var own = ownModule(sources, all, sessions, keep = !passing, stop = stop)
         // Code of a dialect with a compiler of its own is checked by that compiler too, over the module's IR, as
         // compiling it would: every file's body is resolved with the target's (its code may use other files'
         // declarations, and abstract classes give theirs to the objects deriving them).
@@ -679,7 +696,7 @@ class KotlinAnalysis(
         // A file resolved in parts, to find what it uses, is not checked: its module is made again.
         if (checks && own.isInParts() && (own.resolution.isInParts(own.firOf(file)) || dialects().isNotEmpty())) {
             lastOwn = null
-            own = ownModule(sources, all, sessions, keep = !passing, stop)
+            own = ownModule(sources, all, sessions, keep = !passing, stop = stop)
         }
         val session = own.session
         val scopeSession = own.scope
@@ -695,9 +712,7 @@ class KotlinAnalysis(
         if (stop()) throw java.util.concurrent.CancellationException("the analysis was stopped")
         if (checks) {
             own.resolution.inherited(fir)
-            session.runCheckers(scopeSession, listOf(fir), reporter, MppCheckerKind.Common)
-            // The JVM's own checks, which the compiler runs after the common ones.
-            listOf(SingleModuleFrontendOutput(session, scopeSession, listOf(fir))).runPlatformCheckers(reporter)
+            runAllCheckers(session, scopeSession, fir, reporter)
         }
         val checkedAt = System.nanoTime()
         return Resolved(file, session, fir, all.drop(1), scopeSession, classpath).also { resolved ->
@@ -854,6 +869,33 @@ class KotlinAnalysis(
     }
 
     /**
+     * Runs the common and platform diagnostic checkers over [fir] in a single tree pass: same components as
+     * `runCheckers(Common)` followed by `runPlatformCheckers`, without walking [fir] and building contexts twice.
+     */
+    private fun runAllCheckers(session: FirSession, scopeSession: ScopeSession, fir: FirFile, reporter: DiagnosticsCollectorImpl) {
+        val header = session.languageVersionSettings.getFlag(AnalysisFlags.headerMode)
+        val collector = CliDiagnosticsCollector(session, scopeSession) { pending ->
+            val components = ArrayList<AbstractDiagnosticCollectorComponent>(if (header) 6 else 10)
+            components += DeclarationCheckersDiagnosticComponent(session, pending, MppCheckerKind.Common)
+            components += ExpressionCheckersDiagnosticComponent(session, pending, MppCheckerKind.Common)
+            components += TypeCheckersDiagnosticComponent(session, pending, MppCheckerKind.Common)
+            components += ControlFlowAnalysisDiagnosticComponent(session, pending, MppCheckerKind.Common)
+            components += ErrorNodeDiagnosticCollectorComponent(session, pending)
+            components += LanguageVersionSettingsDiagnosticComponent(session, pending)
+            if (!header) {
+                components += DeclarationCheckersDiagnosticComponent(session, pending, MppCheckerKind.Platform)
+                components += ExpressionCheckersDiagnosticComponent(session, pending, MppCheckerKind.Platform)
+                components += TypeCheckersDiagnosticComponent(session, pending, MppCheckerKind.Platform)
+                components += ControlFlowAnalysisDiagnosticComponent(session, pending, MppCheckerKind.Platform)
+            }
+            DiagnosticCollectorComponents(components.toTypedArray(), ReportCommitterDiagnosticComponent(session, pending))
+        }
+        val pending = PendingDiagnosticsReporterImpl(reporter)
+        withFileAnalysisExceptionWrapping(fir) { collector.collectDiagnostics(fir, pending) }
+        collector.collectDiagnosticsInSettings(pending)
+    }
+
+    /**
      * The analysed module, of those of [sources] (parsed as [parsed]) that are its own, over [sessions]: the one last
      * made where it is of the same files over the same modules, whichever of them is analysed; else made, and kept where
      * [keep]. The first file's declarations stand before others' of the same name and kind, as in a directory of loose
@@ -982,7 +1024,7 @@ class KotlinAnalysis(
         val whole = wholeModules(sources, bodies)
         val files = parsedAll(sources, whole)
         val sessions = moduleSessions(sources, files, whole, stop)
-        val own = ownModule(sources, files, sessions, keep = true, stop)
+        val own = ownModule(sources, files, sessions, keep = true, stop = stop)
         for (file in own.files) sessions.ofFile[file] = own
         return files.mapIndexed { i, file ->
             val made = sessions.ofFile.getValue(file)
@@ -1000,7 +1042,7 @@ class KotlinAnalysis(
     internal fun declare(sources: List<Source>, stop: () -> Boolean = { false }) {
         val whole = wholeModules(sources) { false }
         val files = parsedAll(sources, whole)
-        ownModule(sources, files, moduleSessions(sources, files, whole, stop), keep = true, stop)
+        ownModule(sources, files, moduleSessions(sources, files, whole, stop), keep = true, stop = stop)
     }
 
     /**
@@ -1016,7 +1058,7 @@ class KotlinAnalysis(
         val whole = wholeModules(sources, next)
         val files = parsedAll(sources, whole)
         val before = moduleSessions(sources, files, whole, stop)
-        val own = ownModule(sources, files, before, keep = true, stop)
+        val own = ownModule(sources, files, before, keep = true, stop = stop)
         for (file in own.files) before.ofFile[file] = own
         val using = mentions?.let { namesRead(files); if (stop()) throw java.util.concurrent.CancellationException("the analysis was stopped"); it.within(files, others = hasJava) }
         // Of the modules that can use this one, those whose code asked for may: no other gives a use, but as what those are over.
@@ -1092,8 +1134,7 @@ class KotlinAnalysis(
             val reporter = DiagnosticsCollectorImpl()
             try {
                 module.resolution.inherited(fir)
-                session.runCheckers(scopeSession, listOf(fir), reporter, MppCheckerKind.Common)
-                listOf(SingleModuleFrontendOutput(session, scopeSession, listOf(fir))).runPlatformCheckers(reporter)
+                runAllCheckers(session, scopeSession, fir, reporter)
             } catch (failure: Exception) {
                 if (failure is java.util.concurrent.CancellationException || leaveOutFailed(failure)) throw failure
                 byFile.getOrPut(psi) { ArrayList() } += Diagnostic(FAILED, org.jetbrains.kotlin.diagnostics.Severity.ERROR, emptyList(), "the compiler failed checking it: ${failureText(failure)}")
@@ -1191,11 +1232,13 @@ class KotlinAnalysis(
                 }
                 // What is read or called of a `this` the code leaves out, by its own PSI.
                 if (element is org.jetbrains.kotlin.fir.expressions.FirQualifiedAccessExpression && source != null) {
-                    for (receiver in listOf(element.dispatchReceiver, element.extensionReceiver)) {
-                        val implicit = (receiver as? FirSmartCastExpression)?.originalExpression ?: receiver
-                        if (implicit is org.jetbrains.kotlin.fir.expressions.FirThisReceiverExpression && implicit.isImplicit) {
-                            resolved.implicitReceivers.getOrPut(source.psi) { ArrayList(1) } += implicit
-                        }
+                    val d = element.dispatchReceiver.let { (it as? FirSmartCastExpression)?.originalExpression ?: it }
+                    if (d is org.jetbrains.kotlin.fir.expressions.FirThisReceiverExpression && d.isImplicit) {
+                        resolved.implicitReceivers.getOrPut(source.psi) { ArrayList(1) } += d
+                    }
+                    val e = element.extensionReceiver.let { (it as? FirSmartCastExpression)?.originalExpression ?: it }
+                    if (e is org.jetbrains.kotlin.fir.expressions.FirThisReceiverExpression && e.isImplicit) {
+                        resolved.implicitReceivers.getOrPut(source.psi) { ArrayList(1) } += e
                     }
                     // A value of a function type with a receiver called on a `this` left out (`block()`): that `this` is invoke's first argument.
                     if (element is FirImplicitInvokeCall) {
