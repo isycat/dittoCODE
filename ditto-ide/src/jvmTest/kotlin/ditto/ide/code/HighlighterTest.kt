@@ -537,4 +537,38 @@ class HighlighterTest {
             assertContentEquals(exact.tokens(line), jumped.tokens(line), "line $line")
         }
     }
+
+    @Test
+    fun editNearEndKeepsCachedGuessesAboveTheEditAndRelexesOnlyFromEditedLine() {
+        val lexed = ArrayList<String>()
+        val countingLexer = object : Lexer {
+            override val start: Any = 0
+            override fun line(line: String, state: Any, out: LineTokens): Any {
+                lexed += line
+                if (line.isNotEmpty()) out.add(0, line.length, spanA.id)
+                return state
+            }
+        }
+        val lines = (0 until 5_000).map { i -> if (i % 50 == 0) "root_$i:" else "  child_$i: $i" }
+        val buffer = TextBuffer(lines.joinToString("\n"))
+        val highlighter = Highlighter(buffer, countingLexer)
+
+        // Guess the visible viewport near the end without reading from line 0.
+        for (line in 4_960..4_999) {
+            assertTrue(highlighter.tokens(line, budgetNanos = 0, guess = true).isNotEmpty())
+        }
+        assertEquals(0, highlighter.cleanLine)
+        lexed.clear()
+
+        // Editing line 4,995 preserves cached guesses on 4,960..4,994 and only re-lexes 4,995..4,999.
+        buffer.replace(Place(4_995, 2), Place(4_995, 2), "edited_")
+        for (line in 4_960..4_999) {
+            assertTrue(highlighter.tokens(line, budgetNanos = 0, guess = true).isNotEmpty())
+        }
+        assertEquals(
+            listOf("  edited_child_4995: 4995", "  child_4996: 4996", "  child_4997: 4997", "  child_4998: 4998", "  child_4999: 4999"),
+            lexed,
+            "lines strictly above the edit must hit cached guesses without walking backward or re-lexing",
+        )
+    }
 }

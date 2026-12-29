@@ -306,8 +306,16 @@ fun CodeView(
         snapshotFlow { Triple(editor.revision, editor.styleRevision, editor.scrollY) }.collectLatest {
             while (isActive && !editor.highlighter.caughtUp) {
                 withFrameNanos { }
-                editor.highlighter.readOn(nanoTime() + READING_SLICE)
-                state.readings++
+                val highlighter = editor.highlighter
+                val before = highlighter.cleanLine
+                val wasLong = highlighter.readingLongLine
+                val done = highlighter.readOn(nanoTime() + READING_SLICE)
+                val after = highlighter.cleanLine
+                // Redraw only once lines in view (or a long line) were actually read: catching up across lines far
+                // above the viewport after Ctrl+End must not trigger continuous full-view redraws or bust bracket cache.
+                if (done || (wasLong && !highlighter.readingLongLine) || (after > before && after > state.shownFirstLine)) {
+                    state.readings++
+                }
             }
         }
     }
@@ -605,6 +613,10 @@ val DEFAULT_FONT = CodeFont(CodeFaces.FALLBACK.drop(2), 13f, 22f, lineHeightPixe
 internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
     /** Counts the slices of reading done since the last change, so each redraws what it coloured. */
     var readings by mutableIntStateOf(0)
+
+    /** The first document line drawn in the last frame, so off-screen catch-up does not force redundant redraws. */
+    var shownFirstLine = 0
+        private set
 
     /** Platform IME bridge connected by [CodeView], used to render active composition underlines. */
     var imeBridge: CodeImeBridge? = null
@@ -1999,6 +2011,7 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
         val buffer = editor.buffer
         val first = rows.lineAt(firstRow)
         val last = rows.lineAt(lastRow)
+        shownFirstLine = first
         editor.shown(first, lastShown)
         val gutter = gutterWidth
         val selections = editor.selections
