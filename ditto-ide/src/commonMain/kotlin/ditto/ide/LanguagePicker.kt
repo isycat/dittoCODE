@@ -117,7 +117,8 @@ fun LanguageStatus(label: String, current: Language, chosen: Boolean, file: File
  * Chooses the language [file] is read in: a search over [languageOptions], the file's language ticked and chosen as it
  * opens (auto detect where it was not [chosen] by hand). Below, "Every .conf file" chooses for every file with its
  * extension instead, as VS Code's file associations, ticked as it opens where that is what the file is read by. Up and
- * Down move the choice, Enter or a click picks it, Alt+E turns "every file" on and off, Escape closes.
+ * Down move the choice, Enter or a click picks it, Alt+E turns "every file" on and off, Escape empties the search, then
+ * closes.
  */
 @Composable
 fun LanguagePicker(current: Language, chosen: Boolean, file: FilePath, onPick: (Language?, Boolean) -> Unit, onDismiss: () -> Unit) {
@@ -156,7 +157,8 @@ fun LanguagePicker(current: Language, chosen: Boolean, file: FilePath, onPick: (
                                 event.key == Key.DirectionUp -> true.also { if (shown.isNotEmpty()) row.step((at - 1 + shown.size) % shown.size) }
                                 event.key == Key.Enter || event.key == Key.NumPadEnter -> true.also { shown.getOrNull(at)?.let { onPick(it.language, everyFile) } }
                                 event.key == Key.E && event.isAltPressed && extension != null -> true.also { everyFile = !everyFile }
-                                event.key == Key.Escape -> true.also { onDismiss() }
+                                // With something typed, Escape is the search field's, which empties.
+                                event.key == Key.Escape && query.isEmpty() -> true.also { onDismiss() }
                                 else -> false
                             }
                         },
