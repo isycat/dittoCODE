@@ -82,8 +82,8 @@ interface CodeClipboard {
  *
  * Lives on the interface's thread. What it holds that the view draws is Compose state, so a change redraws.
  */
-class CodeEditor(text: String, language: Language, val readOnly: Boolean = false) : AutoCloseable {
-    val buffer = TextBuffer(text)
+class CodeEditor(val buffer: TextBuffer, language: Language, val readOnly: Boolean = false) : AutoCloseable {
+    constructor(text: String, language: Language, readOnly: Boolean = false) : this(TextBuffer(text), language, readOnly)
 
     /** Its fold regions, as its language finds them, each collapsed or expanded. */
     val folds = Folds(buffer)

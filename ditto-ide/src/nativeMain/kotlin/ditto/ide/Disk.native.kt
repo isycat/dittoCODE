@@ -53,6 +53,9 @@ actual object Disk {
 
     actual fun bytes(file: FilePath): ByteArray? = runBlocking { runCatching { systemFiles.read(file) }.getOrNull() }
 
+    actual fun readChunks(file: FilePath, chunkSize: Int, onChunk: (ByteArray, Int) -> Boolean): Boolean =
+        isFile(file) && readFileChunks(file.text, chunkSize.coerceAtLeast(1), onChunk)
+
     actual fun isFile(path: FilePath): Boolean = runBlocking { systemFiles.kind(path) == FileKind.FILE }
 
     actual fun size(file: FilePath): Long = runBlocking { runCatching { systemFiles.size(file) }.getOrNull() ?: 0L }
@@ -145,3 +148,6 @@ actual object Disk {
  * administrator may write that too, unasked) and Windows' read-only attribute.
  */
 internal expect fun readOnly(path: String): Boolean
+
+/** Reads the regular file at [path] in chunks of up to [chunkSize] bytes; returns false if opening or reading fails. */
+internal expect fun readFileChunks(path: String, chunkSize: Int, onChunk: (ByteArray, Int) -> Boolean): Boolean

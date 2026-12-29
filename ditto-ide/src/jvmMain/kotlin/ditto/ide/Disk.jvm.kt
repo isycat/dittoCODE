@@ -50,6 +50,24 @@ actual object Disk {
 
     actual fun bytes(file: FilePath): ByteArray? = runCatching { Files.readAllBytes(file.path) }.getOrNull()
 
+    actual fun readChunks(file: FilePath, chunkSize: Int, onChunk: (ByteArray, Int) -> Boolean): Boolean {
+        val path = file.path
+        if (!path.isRegularFile()) return false
+        return try {
+            Files.newInputStream(path).use { input ->
+                val buffer = ByteArray(chunkSize.coerceAtLeast(1))
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    if (count > 0 && !onChunk(buffer, count)) break
+                }
+                true
+            }
+        } catch (_: java.io.IOException) {
+            false
+        }
+    }
+
     actual fun isFile(path: FilePath): Boolean = path.path.isRegularFile()
 
     actual fun size(file: FilePath): Long = runCatching { Files.size(file.path) }.getOrDefault(0L)

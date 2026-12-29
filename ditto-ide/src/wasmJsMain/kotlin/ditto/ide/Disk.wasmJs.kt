@@ -24,6 +24,25 @@ actual object Disk {
     actual val mac: Boolean = navigatorPlatform().startsWith("Mac")
     actual val windows: Boolean = false
     actual fun bytes(file: FilePath): ByteArray? = PageFiles.bytesNow(file)
+
+    actual fun readChunks(file: FilePath, chunkSize: Int, onChunk: (ByteArray, Int) -> Boolean): Boolean {
+        val data = PageFiles.bytesNow(file) ?: return false
+        if (data.isEmpty()) return true
+        val step = chunkSize.coerceAtLeast(1)
+        if (data.size <= step) {
+            onChunk(data, data.size)
+            return true
+        }
+        val buffer = ByteArray(step)
+        var offset = 0
+        while (offset < data.size) {
+            val count = minOf(step, data.size - offset)
+            data.copyInto(buffer, 0, offset, offset + count)
+            if (!onChunk(buffer, count)) break
+            offset += count
+        }
+        return true
+    }
     actual fun isFile(path: FilePath): Boolean = PageFiles.kindNow(path) == FileKind.FILE
     actual fun size(file: FilePath): Long = PageFiles.bytesNow(file)?.size?.toLong() ?: 0L
 

@@ -51,6 +51,12 @@ expect object Disk {
     /** [file]'s bytes; null where it is no file that reads. */
     fun bytes(file: FilePath): ByteArray?
 
+    /**
+     * Reads [file] in chunks of up to [chunkSize] bytes, handing the reused buffer and byte count to [onChunk] until
+     * end-of-file or [onChunk] returns false. Returns true if the file was opened and read without error, false otherwise.
+     */
+    fun readChunks(file: FilePath, chunkSize: Int = 1 shl 16, onChunk: (ByteArray, Int) -> Boolean): Boolean
+
     /** Whether [path] is a file (a link to one included). */
     fun isFile(path: FilePath): Boolean
 

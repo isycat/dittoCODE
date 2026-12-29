@@ -5,8 +5,10 @@ import toolkit.files.FilePath
 import kotlin.random.Random
 import kotlin.test.AfterTest
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /** A file written whole on each system, on the JVM and natively alike: a read-only one is left as it is, any other keeps its permissions. */
@@ -53,5 +55,37 @@ class DiskWriteTest {
         run("chmod", "751", file.text)
         Disk.writeWhole(file) { it("two\n".encodeToByteArray()) }
         assertEquals("-rwxr-x--x", permissions())
+    }
+
+    @Test
+    fun readChunksStreamsFilesAndStopsEarly() {
+        val payload = ("héllo € 😀\r\n").repeat(300).encodeToByteArray()
+        Disk.writeWhole(file) { it(payload) }
+        val collected = ArrayList<Byte>(payload.size)
+        var chunks = 0
+        assertTrue(Disk.readChunks(file, chunkSize = 17) { buf, n ->
+            chunks++
+            for (i in 0 until n) collected += buf[i]
+            true
+        })
+        assertTrue(chunks > 10, "expected multiple chunks, got $chunks")
+        assertContentEquals(payload, collected.toByteArray())
+
+        // Returning false stops reading immediately after the first chunk.
+        var stoppedChunks = 0
+        assertTrue(Disk.readChunks(file, chunkSize = 17) { _, _ ->
+            stoppedChunks++
+            false
+        })
+        assertEquals(1, stoppedChunks)
+
+        // Empty file succeeds with 0 chunks; missing file and directory return false.
+        val empty = directory.resolve("empty.txt")
+        Disk.createFile(empty)
+        var emptyChunks = 0
+        assertTrue(Disk.readChunks(empty, chunkSize = 16) { _, _ -> emptyChunks++; true })
+        assertEquals(0, emptyChunks)
+        assertFalse(Disk.readChunks(directory.resolve("missing.txt")) { _, _ -> true })
+        assertFalse(Disk.readChunks(directory) { _, _ -> true })
     }
 }

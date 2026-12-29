@@ -62,11 +62,11 @@ import kotlinx.coroutines.isActive
  * A text file open in the code editor, in its language: saved straight to its file, or, where it has a [store], through
  * that, as a host program may keep a document's unsaved text apart from its file.
  */
-class CodeDocument internal constructor(
+class CodeDocument private constructor(
     private val documents: CodeDocuments,
     path: String,
-    text: String,
-    saved: String,
+    initialBuffer: ditto.ide.code.TextBuffer,
+    savedOverride: String?,
     file: FilePath,
     encoding: TextEncoding,
     /** Where its text is kept other than its file alone; null for a plain file. */
@@ -74,6 +74,26 @@ class CodeDocument internal constructor(
     /** Whether it is read and not edited, as a library's source is. */
     val readOnly: Boolean = false,
 ) {
+    internal constructor(
+        documents: CodeDocuments,
+        path: String,
+        text: String,
+        saved: String,
+        file: FilePath,
+        encoding: TextEncoding,
+        store: TextStore? = null,
+        readOnly: Boolean = false,
+    ) : this(documents, path, ditto.ide.code.TextBuffer(text), if (text === saved) null else saved, file, encoding, store, readOnly)
+
+    internal constructor(
+        documents: CodeDocuments,
+        path: String,
+        buffer: ditto.ide.code.TextBuffer,
+        file: FilePath,
+        encoding: TextEncoding,
+        store: TextStore? = null,
+        readOnly: Boolean = false,
+    ) : this(documents, path, buffer, null, file, encoding, store, readOnly)
     /** What its menu and keys can do that its views know (go to definition, rename), set by the panel showing it. */
     var commands: CodeCommands = CodeCommands()
 
@@ -131,7 +151,7 @@ class CodeDocument internal constructor(
     /** Whether Save asks where, as its host's Save as does: it was never saved, or its file is gone ([missing]). */
     val asksWhere: Boolean get() = untitled || missing && !readOnly
 
-    val editor = CodeEditor(text, FileLanguages.shared.also { it.refresh() }.languageOf(this.file), readOnly)
+    val editor = CodeEditor(initialBuffer, FileLanguages.shared.also { it.refresh() }.languageOf(this.file), readOnly)
 
     init {
         editor.file = { this.file.takeUnless { untitled } }
@@ -254,7 +274,7 @@ class CodeDocument internal constructor(
     }
 
     /** What its file holds, as lines: those of its text as it was read or written, shared with its text where they are still the same. */
-    internal var savedText: SavedText by mutableStateOf(if (text === saved) SavedText(editor.buffer.snapshot(), editor.buffer.length) else SavedText.of(saved))
+    internal var savedText: SavedText by mutableStateOf(if (savedOverride == null) SavedText(editor.buffer.snapshot(), editor.buffer.length) else SavedText.of(savedOverride))
 
     /** What its file holds, joined: made each time it is asked for. */
     var saved: String
@@ -300,12 +320,12 @@ class CodeDocument internal constructor(
             return dirtyNow
         }
     // Its text as read is what its file holds: known without comparing them, which for a large file is a frame's time.
-    private var dirtyRevision = if (text === saved) editor.revision else -1L
-    private var dirtySaved: SavedText? = if (text === saved) savedText else null
+    private var dirtyRevision = if (savedOverride == null) editor.revision else -1L
+    private var dirtySaved: SavedText? = if (savedOverride == null) savedText else null
     private var dirtyNow = false
 
     // The lines changed since the text was last found to be what is saved ([sameAtLines]), in the text's lines as they stand.
-    private var sameAtLines = text === saved
+    private var sameAtLines = savedOverride == null
     private var changedFrom = Int.MAX_VALUE
     private var changedTo = -1
 
@@ -666,13 +686,13 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
                 return null
             }
             val stamp = Stamp.of(wanted)
-            val read = decode(bytesOf(wanted) ?: return null) ?: return null
-            OpenTrail.step("read and decoded (${read.text.length} characters)", wanted.name)
+            val read = decodeStream(wanted) ?: return null
+            OpenTrail.step("read and decoded (${read.buffer.length} characters)", wanted.name)
             val root = host.root
             val given = GivenSources.isPlace(wanted)
             val path = if (given) GivenSources.shownName(wanted) else if (wanted.startsWith(root)) wanted.relativeTo(root) else displayPath(wanted)
             // Its text as read is what is saved: the lines of one are those of the other, `\r\n` or not.
-            CodeDocument(this, path, read.text, read.text, wanted, read.encoding, readOnly = readOnly || given).also {
+            CodeDocument(this, path, read.buffer, wanted, read.encoding, readOnly = readOnly || given).also {
                 it.prepare()
                 documents += it
                 watched[it] = stamp
@@ -1086,7 +1106,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
                     gone += Triple(document, file, stamp)
                     continue
                 }
-                if (now.size > MAX_BYTES) {
+                if (now.size > POLL_MAX_BYTES) {
                     watched.replace(document, stamp, now)
                     if (stamp == Stamp.GONE) work.launch { found(document) }
                     continue
@@ -1162,10 +1182,13 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
     companion object {
         /**
          * The largest file the code editor opens, coloured, folded and edited whole (JetBrains IDEs stop at 20 MB; VS Code
-         * warns at 50 and shows plain text past 20): measured on 100 MB JSON, YAML, TOML and Markdown with no full
-         * collection in the packaged 2 GB heap (docs/ide-performance.md).
+         * warns at 50 and shows plain text past 20): streamed directly into packed [ditto.ide.code.TextBuffer] blocks so
+         * files up to 1 GB open without allocating a full-file byte array or flat string (docs/ide-performance-targets.md).
          */
-        const val MAX_BYTES = 100L shl 20
+        const val MAX_BYTES = 1L shl 30
+
+        /** Largest file size automatically re-read on disk-change polling without allocating a huge reload diff. */
+        private const val POLL_MAX_BYTES = 100L shl 20
 
         /** How often files open that are no assets are looked at for a change on disk. */
         const val POLL_MILLIS = 1000L
@@ -1214,15 +1237,224 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
             else DecodedText(TextCharset.ISO_8859_1.decode(bytes), TextEncoding(TextCharset.ISO_8859_1, bom = false))
         }
 
+        /** A text file streamed directly into packed [ditto.ide.code.TextBuffer] blocks, and how it was written. */
+        class DecodedBuffer(val buffer: ditto.ide.code.TextBuffer, val encoding: TextEncoding)
+
         /**
-         * Whether [bytes] from [start] are well-formed UTF-8, as a decoder that reports errors reads it (RFC 3629): no
+         * Streams [file] directly into a [ditto.ide.code.TextBuffer] without holding the whole file in a [ByteArray] or
+         * flat [String]: detects UTF-16 BOM, binary NUL in the first 8 KiB, UTF-8 (with or without BOM), and falls back
+         * to ISO-8859-1 on invalid UTF-8 bytes, matching [decode] identically.
+         */
+        fun decodeStream(file: FilePath, chunkSize: Int = 1 shl 16): DecodedBuffer? {
+            GivenSources.text(file)?.let { return DecodedBuffer(ditto.ide.code.TextBuffer(it), TextEncoding.UTF_8) }
+            return decodeStream { onChunk -> Disk.readChunks(file, chunkSize, onChunk) }
+        }
+
+        internal fun decodeStream(readChunks: ((ByteArray, Int) -> Boolean) -> Boolean): DecodedBuffer? {
+            val head = ByteArray(8192)
+            var headLen = 0
+            var binary = false
+            var invalidUtf8 = false
+            var encoding: TextEncoding? = null
+            var builder: ditto.ide.code.TextBuffer.Builder? = null
+            val carry = ByteArray(4)
+            var carryLen = 0
+
+            fun feedUtf8(bytes: ByteArray, from: Int, length: Int): Boolean {
+                var off = from
+                var len = length
+                if (len == 0) return true
+                if (carryLen > 0) {
+                    val expected = utf8SeqLength(carry[0].toInt() and 0xFF)
+                    val take = minOf(expected - carryLen, len)
+                    bytes.copyInto(carry, carryLen, off, off + take)
+                    carryLen += take
+                    off += take
+                    len -= take
+                    if (carryLen < expected) return true
+                    if (!validUtf8(carry, 0, expected)) {
+                        invalidUtf8 = true
+                        return false
+                    }
+                    builder!!.append(TextCharset.UTF_8.decode(carry, 0, expected))
+                    carryLen = 0
+                    if (len == 0) return true
+                }
+                val end = off + len
+                val tail = incompleteUtf8Tail(bytes, off, end)
+                val completeEnd = end - tail
+                if (completeEnd > off) {
+                    if (!validUtf8(bytes, off, completeEnd)) {
+                        invalidUtf8 = true
+                        return false
+                    }
+                    builder!!.append(TextCharset.UTF_8.decode(bytes, off, completeEnd - off))
+                }
+                if (tail > 0) {
+                    bytes.copyInto(carry, 0, completeEnd, end)
+                    carryLen = tail
+                }
+                return true
+            }
+
+            fun feedUtf16(bytes: ByteArray, from: Int, length: Int, charset: TextCharset): Boolean {
+                val bigEndian = charset == TextCharset.UTF_16BE
+                var off = from
+                var len = length
+                if (len == 0) return true
+                if (carryLen > 0) {
+                    if (carryLen == 1) {
+                        carry[1] = bytes[off]
+                        carryLen = 2
+                        off++
+                        len--
+                    }
+                    if (carryLen >= 2) {
+                        val firstUnit = utf16Unit(carry, 0, bigEndian)
+                        if (firstUnit.isHighSurrogate()) {
+                            val take = minOf(4 - carryLen, len)
+                            bytes.copyInto(carry, carryLen, off, off + take)
+                            carryLen += take
+                            off += take
+                            len -= take
+                            if (carryLen < 4) return true
+                            builder!!.append(charset.decode(carry, 0, 4))
+                            carryLen = 0
+                        } else {
+                            builder!!.append(charset.decode(carry, 0, 2))
+                            carryLen = 0
+                        }
+                    }
+                    if (len == 0) return true
+                }
+                val end = off + len
+                var evenLen = len and 1.inv()
+                if (evenLen >= 2 && utf16Unit(bytes, off + evenLen - 2, bigEndian).isHighSurrogate()) {
+                    evenLen -= 2
+                }
+                if (evenLen > 0) {
+                    builder!!.append(charset.decode(bytes, off, evenLen))
+                }
+                val rem = len - evenLen
+                if (rem > 0) {
+                    bytes.copyInto(carry, 0, off + evenLen, end)
+                    carryLen = rem
+                }
+                return true
+            }
+
+            fun startFromHeader(): Boolean {
+                val first = if (headLen > 0) head[0].toInt() and 0xFF else -1
+                val second = if (headLen > 1) head[1].toInt() and 0xFF else -1
+                if (first == 0xFF && second == 0xFE) {
+                    encoding = TextEncoding(TextCharset.UTF_16LE, bom = true)
+                    builder = ditto.ide.code.TextBuffer.Builder()
+                    return feedUtf16(head, 2, headLen - 2, TextCharset.UTF_16LE)
+                }
+                if (first == 0xFE && second == 0xFF) {
+                    encoding = TextEncoding(TextCharset.UTF_16BE, bom = true)
+                    builder = ditto.ide.code.TextBuffer.Builder()
+                    return feedUtf16(head, 2, headLen - 2, TextCharset.UTF_16BE)
+                }
+                for (i in 0 until headLen) {
+                    if (head[i] == 0.toByte()) {
+                        binary = true
+                        return false
+                    }
+                }
+                val bom = headLen >= 3 && first == 0xEF && second == 0xBB && (head[2].toInt() and 0xFF) == 0xBF
+                encoding = TextEncoding(TextCharset.UTF_8, bom)
+                builder = ditto.ide.code.TextBuffer.Builder()
+                val start = if (bom) 3 else 0
+                return feedUtf8(head, start, headLen - start)
+            }
+
+            val ok = readChunks { chunk, count ->
+                if (encoding == null) {
+                    val take = minOf(head.size - headLen, count)
+                    chunk.copyInto(head, headLen, 0, take)
+                    headLen += take
+                    if (headLen < head.size) return@readChunks true
+                    if (!startFromHeader()) return@readChunks false
+                    val rest = count - take
+                    if (rest > 0) {
+                        val enc = encoding!!
+                        return@readChunks when (enc.charset) {
+                            TextCharset.UTF_8 -> feedUtf8(chunk, take, rest)
+                            TextCharset.UTF_16LE, TextCharset.UTF_16BE -> feedUtf16(chunk, take, rest, enc.charset)
+                            TextCharset.ISO_8859_1 -> { builder!!.append(TextCharset.ISO_8859_1.decode(chunk, take, rest)); true }
+                        }
+                    }
+                    true
+                } else {
+                    val enc = encoding!!
+                    when (enc.charset) {
+                        TextCharset.UTF_8 -> feedUtf8(chunk, 0, count)
+                        TextCharset.UTF_16LE, TextCharset.UTF_16BE -> feedUtf16(chunk, 0, count, enc.charset)
+                        TextCharset.ISO_8859_1 -> { builder!!.append(TextCharset.ISO_8859_1.decode(chunk, 0, count)); true }
+                    }
+                }
+            }
+            if (!ok) return null
+            if (binary) return null
+            if (encoding == null && !startFromHeader()) {
+                if (binary) return null
+            }
+            if (!invalidUtf8) {
+                val enc = encoding!!
+                if (carryLen > 0) {
+                    when (enc.charset) {
+                        TextCharset.UTF_8 -> invalidUtf8 = true
+                        TextCharset.UTF_16LE, TextCharset.UTF_16BE -> builder!!.append(enc.charset.decode(carry, 0, carryLen))
+                        TextCharset.ISO_8859_1 -> {}
+                    }
+                }
+            }
+            if (!invalidUtf8) return DecodedBuffer(builder!!.build(), encoding!!)
+
+            // Invalid UTF-8 encountered: re-stream as ISO-8859-1 from byte 0 (matching decode()).
+            val latin = ditto.ide.code.TextBuffer.Builder()
+            val latinOk = readChunks { chunk, count ->
+                latin.append(TextCharset.ISO_8859_1.decode(chunk, 0, count))
+                true
+            }
+            if (!latinOk) return null
+            return DecodedBuffer(latin.build(), TextEncoding(TextCharset.ISO_8859_1, bom = false))
+        }
+
+        private fun utf8SeqLength(lead: Int): Int = when {
+            lead in 0xC2..0xDF -> 2
+            lead in 0xE0..0xEF -> 3
+            lead in 0xF0..0xF4 -> 4
+            else -> 1
+        }
+
+        private fun incompleteUtf8Tail(bytes: ByteArray, off: Int, end: Int): Int {
+            val maxBack = minOf(3, end - off)
+            for (back in 1..maxBack) {
+                val b = bytes[end - back].toInt() and 0xFF
+                if ((b and 0xC0) != 0x80) {
+                    val expected = utf8SeqLength(b)
+                    return if (back < expected) back else 0
+                }
+            }
+            return 0
+        }
+
+        private fun utf16Unit(bytes: ByteArray, at: Int, bigEndian: Boolean): Char {
+            val first = bytes[at].toInt() and 0xFF
+            val second = bytes[at + 1].toInt() and 0xFF
+            return (if (bigEndian) (first shl 8) or second else (second shl 8) or first).toChar()
+        }
+
+        /**
+         * Whether [bytes] from [start] to [end] are well-formed UTF-8, as a decoder that reports errors reads it (RFC 3629): no
          * overlong forms, no surrogates, nothing past U+10FFFF, no sequence cut short.
          */
-        fun validUtf8(bytes: ByteArray, start: Int = 0): Boolean {
+        fun validUtf8(bytes: ByteArray, start: Int = 0, end: Int = bytes.size): Boolean {
             var i = start
-            val n = bytes.size
-            fun cont(at: Int) = at < n && (bytes[at].toInt() and 0xC0) == 0x80
-            while (i < n) {
+            fun cont(at: Int) = at < end && (bytes[at].toInt() and 0xC0) == 0x80
+            while (i < end) {
                 val b = bytes[i].toInt()
                 if (b >= 0) {
                     i++
