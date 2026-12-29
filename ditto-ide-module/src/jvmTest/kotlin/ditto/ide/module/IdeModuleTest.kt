@@ -19,6 +19,10 @@ class IdeModuleTest {
             assertEquals(id, language.id)
             assertEquals(id, ditto.ide.LanguageModule.of(language)?.id)
         }
+        kotlin.test.assertNull(
+            ditto.ide.LanguageModule.runnerFor(ditto.ide.code.languages.KotlinLanguage, "kotl"),
+            "ditto-ide-module does not pull in the optional kotl interpreter",
+        )
     }
 
     @Test

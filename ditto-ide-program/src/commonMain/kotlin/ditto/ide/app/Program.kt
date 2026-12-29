@@ -13,8 +13,11 @@ import com.isycat.editormodule.frame.HostStart
 import com.isycat.editormodule.host.EditorProgram
 import com.isycat.editormodule.host.HostDocuments
 import com.isycat.editormodule.host.ProgramAbout
+import ditto.ide.LanguageModule
 import ditto.ide.code.CodeThemes
 import ditto.ide.displayPath
+import ditto.ide.kotl.KotlModule
+import ditto.ide.module.DittoLanguages
 import ditto.ide.module.IdeCode
 import toolkit.appshell.PreferencesPage
 import toolkit.text.loc
@@ -22,6 +25,9 @@ import toolkit.ui.Icons
 import toolkit.ui.MenuItem
 import toolkit.ui.Theme
 import toolkit.ui.keyCaps
+
+/** Gives the editor every language module dittoCODE ships with, including its optional in-process kotl support. */
+fun installDittoCodeLanguages() = LanguageModule.install(DittoLanguages.modules + KotlModule)
 
 /**
  * The standalone IDE as a program on the editor-module host, the same on the JVM and natively: [name], working in a

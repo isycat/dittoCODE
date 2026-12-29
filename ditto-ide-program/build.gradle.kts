@@ -70,6 +70,8 @@ kotlin {
             api(project(":ditto-ide-module"))
             // Its image viewer, which a host embedding the code editors does not get.
             api(project(":ditto-ide-images"))
+            // Optional in-process kotl interpreter for notebooks and fallback checks; hosts embedding ditto-ide-module alone can leave it out.
+            api(project(":ditto-ide-kotl"))
             api(libs.editor.module.host)
             api(libs.toolkit.app.shell)
             // The start page every program on the host has.

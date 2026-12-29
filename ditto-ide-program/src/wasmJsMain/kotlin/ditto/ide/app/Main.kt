@@ -68,7 +68,7 @@ private fun whenBack(work: () -> Unit): Unit = js("window.addEventListener('focu
  */
 fun main() {
     Product.start(DittoCodeBrand.ID, DittoCodeBrand.COMPANY)
-    ditto.ide.module.DittoLanguages.install()
+    installDittoCodeLanguages()
     CoroutineScope(Dispatchers.Main).launch {
         try {
             start()

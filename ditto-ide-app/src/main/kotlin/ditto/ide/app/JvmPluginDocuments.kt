@@ -41,7 +41,7 @@ class JvmPluginDocuments : JvmDocumentService() {
         try {
             thread.contextClassLoader = javaClass.classLoader
             toolkit.files.Product.start(product.id, product.company)
-            ditto.ide.module.DittoLanguages.install()
+            installDittoCodeLanguages()
             InterfaceSetup.prepare()
             IdeParts.of(program)
         } finally {

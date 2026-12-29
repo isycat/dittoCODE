@@ -33,7 +33,7 @@ import kotlin.time.TimeSource
 fun main(args: Array<String>) {
     Product.start(DittoCodeBrand.ID, DittoCodeBrand.COMPANY)
     EditorPlugins.configure()
-    ditto.ide.module.DittoLanguages.install()
+    installDittoCodeLanguages()
     if (args.firstOrNull() == "--smoke") {
         require(args.size >= 3) { "--smoke needs the directory to open and the PNG file to write" }
         smokeNative(FilePath.of(args[1]), FilePath.of(args[2]))

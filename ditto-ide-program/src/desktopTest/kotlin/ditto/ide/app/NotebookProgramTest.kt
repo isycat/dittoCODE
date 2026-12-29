@@ -41,6 +41,7 @@ import kotlin.time.TimeSource
 class NotebookProgramTest {
     init {
         Product.start(DittoCodeBrand.ID, DittoCodeBrand.COMPANY)
+        installDittoCodeLanguages()
     }
 
     private val dir = runBlocking { systemFiles.temporaryDirectory("ditto-notebook-program") }

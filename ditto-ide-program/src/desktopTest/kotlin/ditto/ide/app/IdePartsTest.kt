@@ -4,7 +4,6 @@ import com.isycat.editormodule.host.EditorSession
 import com.isycat.editormodule.host.HostDialogs
 import com.isycat.editormodule.host.SessionHome
 import ditto.ide.FileMark
-import ditto.ide.module.DittoLanguages
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import toolkit.bugs.BugFiling
@@ -18,6 +17,7 @@ class IdePartsTest {
     init {
         // As the program's main does, before anything reads the person's settings: every test here shares them.
         Product.start(DittoCodeBrand.ID, DittoCodeBrand.COMPANY)
+        installDittoCodeLanguages()
     }
 
     @Test
@@ -43,7 +43,7 @@ class IdePartsTest {
     /** The file dialogs offer the directory worked in as the open project, as it stands when they open, and show a file with its language's icon. */
     @Test
     fun fileDialogsShowTheOpenDirectoryAndTheLanguagesIcons() {
-        DittoLanguages.install()
+        installDittoCodeLanguages()
         var worked: FilePath? = null
         val files = ideFiles { worked }
         assertEquals(emptyList(), files.places())

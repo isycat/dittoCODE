@@ -1,8 +1,10 @@
 package ditto.ide.code.kotlin
 
 import ditto.ide.BlockValue
+import ditto.ide.LanguageModule
 import ditto.ide.RunStop
 import ditto.ide.code.languages.KotlinLanguage
+import ditto.ide.kotl.KotlModule
 import ditto.ide.modules.KotlinModule
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -17,8 +19,15 @@ class KotlRunnerTest {
 
     @Test
     fun kotlRunsWhereAFenceNamesItAndKotlinDoesNot() {
-        assertSame(KotlRunner, KotlinModule.runner(KotlinLanguage, "kotl"))
-        assertNull(KotlinModule.runner(KotlinLanguage, "kotlin"))
+        LanguageModule.install(listOf(KotlinModule, KotlModule))
+        assertNull(KotlinModule.runner(KotlinLanguage, "kotl"))
+        assertSame(KotlRunner, KotlModule.runner(KotlinLanguage, "kotl"))
+        assertSame(KotlRunner, LanguageModule.runnerFor(KotlinLanguage, "kotl"))
+        assertNull(KotlModule.runner(KotlinLanguage, "kotlin"))
+        assertNull(LanguageModule.runnerFor(KotlinLanguage, "kotlin"))
+        assertTrue(KotlModule.serves(KotlinLanguage))
+        assertTrue(KotlModule.languages.isEmpty(), "KotlModule augments KotlinLanguage without duplicating it")
+        assertTrue(KotlModule.allSettings.isEmpty(), "KotlModule adds no spurious Preferences page")
         assertTrue(KotlRunner.contained)
     }
 
@@ -62,7 +71,7 @@ class KotlRunnerTest {
         assertEquals("2", (runs[1].value as? BlockValue.Text)?.text)
         assertTrue(KotlRunner.intelligence(null)!!.diagnose("markdown(\"a\")\n").isEmpty())
         assertTrue(KotlRunner.intelligence(null)!!.complete("mark", 0, 4).any { it.text == "markdown" })
-        assertEquals(1, KotlinModule.kotlIntelligence.diagnose("markdown(\"a\")\n").size, "kotl itself has none")
+        assertEquals(1, KotlModule.intelligence.diagnose("markdown(\"a\")\n").size, "kotl itself has none")
     }
 
     @Test

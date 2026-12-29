@@ -88,6 +88,7 @@ class ViewPicturesTest {
     init {
         // As the program's main does, before anything reads the person's directory.
         Product.start(DittoCodeBrand.ID, DittoCodeBrand.COMPANY)
+        installDittoCodeLanguages()
     }
 
     private val dir = runBlocking { systemFiles.temporaryDirectory("ditto-view-pictures") }

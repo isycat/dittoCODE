@@ -126,6 +126,8 @@ abstract class LanguageModule(vararg languages: Language) {
                 check(all.containsAll(modules)) { "language modules are installed before any language is read" }
                 return
             }
+            // A superset already installed (e.g. a program adding optional modules beside the defaults): keep it.
+            if (given != null && given!!.containsAll(modules)) return
             given = modules
         }
 
@@ -135,7 +137,8 @@ abstract class LanguageModule(vararg languages: Language) {
          */
         val all: List<LanguageModule> by lazy {
             read = true
-            val modules = given ?: foundModules()
+            val base = given ?: foundModules()
+            val modules = if (given != null) base + foundModules().filter { it !in base } else base
             modules + ditto.ide.plugins.Plugins.modules(ditto.ide.plugins.Plugins.all, modules.flatMap { it.languages })
         }
 
@@ -159,6 +162,10 @@ abstract class LanguageModule(vararg languages: Language) {
         /** [document]'s analysis: its language's own module's, else the first another module adds; null where none has one. */
         fun analysisOf(document: CodeDocument, documents: CodeDocuments, scope: CoroutineScope, marks: DocumentMarks): DocumentAnalysis? =
             serving(document.editor.language).firstNotNullOfOrNull { it.analysis(document, documents, scope, marks) }
+
+        /** What runs [language]'s code where a block names it [name]: its own module's, else the first another module adds; null where none does. */
+        fun runnerFor(language: Language, name: String): CodeRunner? =
+            serving(language).firstNotNullOfOrNull { it.runner(language, name) }
     }
 }
 

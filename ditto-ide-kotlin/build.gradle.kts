@@ -16,9 +16,6 @@ kotlin {
         commonMain.dependencies {
             api(project(":ditto-ide"))
             implementation(libs.kotlinx.coroutines.core)
-            implementation(libs.kotl.interpreter)
-            implementation(libs.kotl.stdlib)
-            implementation(libs.atomicfu)
         }
         commonTest.dependencies {
             implementation(kotlin("test"))

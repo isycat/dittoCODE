@@ -311,7 +311,7 @@ class Notebook(internal val editor: CodeEditor) : AutoCloseable {
         fun runnerOf(word: String): CodeRunner? {
             if (word.isEmpty()) return null
             val language = languageOf(word) ?: return null
-            return LanguageModule.of(language)?.runner(language, word)
+            return LanguageModule.runnerFor(language, word)
         }
 
         /** How long a run goes on before it shows as one. */

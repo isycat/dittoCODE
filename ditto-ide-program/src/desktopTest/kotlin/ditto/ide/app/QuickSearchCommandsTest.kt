@@ -25,6 +25,7 @@ import kotlin.time.TimeSource
 class QuickSearchCommandsTest {
     init {
         Product.start(DittoCodeBrand.ID, DittoCodeBrand.COMPANY)
+        installDittoCodeLanguages()
     }
 
     private val dir = runBlocking { systemFiles.temporaryDirectory("ditto-quick-search") }
