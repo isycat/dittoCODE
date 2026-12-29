@@ -101,13 +101,100 @@ internal object CssText {
         text: AnnotatedString, start: Int, end: Int, style: TextStyle, families: Map<FontFamily, String>,
         placeholders: List<AnnotatedString.Range<*>>, scale: Float,
     ): Int {
+        return glyphBaseline(text, start, end, style, families, placeholders, scale, prefilteredSpans = null, baseAbove = Float.NaN)
+    }
+
+    /**
+     * Batch version of [glyphBaseline] across ordered [lines], pre-filtering relevant spans and computing base font
+     * metrics once for the whole paragraph instead of scanning all spans and placeholders on every line.
+     * When [maxHeights] is provided, writes an upper bound (in device pixels) on each uncached line's Skia single-line height.
+     */
+    fun glyphBaselines(
+        text: AnnotatedString,
+        lines: List<Pair<Int, Int>>,
+        known: Array<LaidLines.Drawn?>,
+        style: TextStyle,
+        families: Map<FontFamily, String>,
+        placeholders: List<AnnotatedString.Range<*>>,
+        scale: Float,
+        maxHeights: IntArray? = null,
+    ): IntArray {
+        val out = IntArray(lines.size)
+        val baseName = style.fontFamily?.let(families::get) ?: generic(SANS_SERIF)
+        val baseSize = style.fontSize.value
+        val baseShift = style.baselineShift?.multiplier ?: 0f
+        val px = baseSize * scale
+        val baseMetrics = metrics(baseName, px)
+        val baseAbove = baseMetrics.ascent + baseMetrics.leading / 2f + baseShift * px
+        val baseHeight = kotlin.math.ceil((baseMetrics.ascent + baseMetrics.descent + baseMetrics.leading).toDouble()).toInt() + 2
+        val relevant = if (text.spanStyles.isEmpty()) emptyList() else text.spanStyles.filter {
+            it.item.fontFamily != null || it.item.fontSize.isSpecified || it.item.baselineShift != null
+        }
+        val raw = text.text
+        var own: Typeface? = null
+        var ownLoaded = false
+        var pStart = 0
+        for (i in lines.indices) {
+            val cached = known[i]
+            if (cached != null) {
+                out[i] = cached.first
+                maxHeights?.set(i, cached.layout?.size?.height ?: Int.MAX_VALUE)
+                continue
+            }
+            val (start, end) = lines[i]
+            if (relevant.isEmpty() && placeholders.isEmpty()) {
+                var above = baseAbove
+                var maxH = baseHeight
+                var idx = start
+                while (idx < end) {
+                    val ch = raw[idx]
+                    if (ch.code < 0x80) {
+                        idx++
+                        continue
+                    }
+                    val c = codePointAt(raw, idx)
+                    idx += if (c > 0xFFFF) 2 else 1
+                    if ((Unicode.isSpaceOrControl(c) && c !in 0x80..0x9F) || Unicode.isFormat(c)) continue
+                    if (!ownLoaded) {
+                        own = face(baseName)
+                        ownLoaded = true
+                    }
+                    if (own != null && own.getUTF32Glyph(c) != 0.toShort()) continue
+                    val fallback = fallback(baseName, c) ?: continue
+                    val fm = metrics(fallback, px)
+                    above = maxOf(above, fm.ascent + fm.leading / 2f + baseShift * px)
+                    maxH = maxOf(maxH, kotlin.math.ceil((fm.ascent + fm.descent + fm.leading).toDouble()).toInt() + 2)
+                }
+                out[i] = above.roundToInt()
+                maxHeights?.set(i, maxH)
+                continue
+            }
+            while (pStart < placeholders.size && placeholders[pStart].end <= start) pStart++
+            var pEnd = pStart
+            while (pEnd < placeholders.size && placeholders[pEnd].start < end) pEnd++
+            val linePlaceholders = if (pStart == pEnd) emptyList() else placeholders.subList(pStart, pEnd)
+            val hBox = if (maxHeights != null) IntArray(1) { baseHeight } else null
+            out[i] = glyphBaseline(text, start, end, style, families, linePlaceholders, scale, prefilteredSpans = relevant, baseAbove = baseAbove, maxHeightOut = hBox)
+            if (maxHeights != null && hBox != null) maxHeights[i] = hBox[0]
+        }
+        return out
+    }
+
+    private fun glyphBaseline(
+        text: AnnotatedString, start: Int, end: Int, style: TextStyle, families: Map<FontFamily, String>,
+        placeholders: List<AnnotatedString.Range<*>>, scale: Float,
+        prefilteredSpans: List<AnnotatedString.Range<androidx.compose.ui.text.SpanStyle>>?,
+        baseAbove: Float,
+        maxHeightOut: IntArray? = null,
+    ): Int {
         val baseName = style.fontFamily?.let(families::get) ?: generic(SANS_SERIF)
         val baseSize = style.fontSize.value
         val baseShift = style.baselineShift?.multiplier ?: 0f
 
+        val spanSource = prefilteredSpans ?: text.spanStyles
         var hasRelevantSpan = false
-        for (span in text.spanStyles) {
-            if (span.start < end && span.end > start && (span.item.fontFamily != null || span.item.fontSize.isSpecified || span.item.baselineShift != null)) {
+        for (span in spanSource) {
+            if (span.start < end && span.end > start && (prefilteredSpans != null || span.item.fontFamily != null || span.item.fontSize.isSpecified || span.item.baselineShift != null)) {
                 hasRelevantSpan = true
                 break
             }
@@ -122,7 +209,7 @@ internal object CssText {
         // Fast path: plain line with no font/size/baseline spans and no inline objects.
         if (!hasRelevantSpan && !hasPlaceholder) {
             val px = baseSize * scale
-            var above = metrics(baseName, px).let { it.ascent + it.leading / 2f } + baseShift * px
+            var above = if (baseAbove.isNaN()) metrics(baseName, px).let { it.ascent + it.leading / 2f } + baseShift * px else baseAbove
             val raw = text.text
             var own: Typeface? = null
             var ownLoaded = false
@@ -142,15 +229,29 @@ internal object CssText {
                 }
                 if (own != null && own.getUTF32Glyph(c) != 0.toShort()) continue
                 val fallback = fallback(baseName, c) ?: continue
-                above = maxOf(above, metrics(fallback, px).let { it.ascent + it.leading / 2f } + baseShift * px)
+                val fm = metrics(fallback, px)
+                above = maxOf(above, fm.ascent + fm.leading / 2f + baseShift * px)
+                if (maxHeightOut != null) maxHeightOut[0] = maxOf(maxHeightOut[0], kotlin.math.ceil((fm.ascent + fm.descent + fm.leading).toDouble()).toInt() + 2)
             }
             return above.roundToInt()
         }
 
-        val spans = if (!hasRelevantSpan) emptyList() else text.spanStyles.filter { it.start < end && it.end > start && (it.item.fontFamily != null || it.item.fontSize.isSpecified || it.item.baselineShift != null) }
+        val spans = if (!hasRelevantSpan) emptyList() else spanSource.filter { it.start < end && it.end > start && (prefilteredSpans != null || it.item.fontFamily != null || it.item.fontSize.isSpecified || it.item.baselineShift != null) }
+        val linePlaceholders = if (!hasPlaceholder) emptyList() else placeholders.filter { it.start < end && it.end > start }
         val cuts = if (spans.isEmpty()) listOf(start, end) else (listOf(start, end) + spans.flatMap { listOf(it.start.coerceIn(start, end), it.end.coerceIn(start, end)) }).distinct().sorted()
         var above = Float.NEGATIVE_INFINITY
+        var maxAscent = 0f
+        var maxDescent = 0f
+        var maxLeading = 0f
+        fun recordHeight(m: Metrics, shiftPx: Float) {
+            if (maxHeightOut == null) return
+            val shiftAbs = kotlin.math.abs(shiftPx)
+            maxAscent = maxOf(maxAscent, m.ascent + shiftAbs)
+            maxDescent = maxOf(maxDescent, m.descent + shiftAbs)
+            maxLeading = maxOf(maxLeading, m.leading)
+        }
         var from = start
+        var pIndex = 0
         for (to in cuts) {
             if (to <= from) continue
             var name = baseName
@@ -163,32 +264,59 @@ internal object CssText {
                 span.item.baselineShift?.let { shift = it.multiplier }
             }
             val px = size * scale
-            val own = face(name)
+            var own: Typeface? = null
+            var ownLoaded = false
             var held = false
             var i = from
+            val raw = text.text
             while (i < to) {
-                val c = codePointAt(text, i)
                 val at = i
-                i += if (c > 0xFFFF) 2 else 1
+                val ch = raw[i]
+                val c = if (ch.code < 0x80) {
+                    i++
+                    ch.code
+                } else {
+                    val cp = codePointAt(raw, i)
+                    i += if (cp > 0xFFFF) 2 else 1
+                    cp
+                }
                 // An inline object is a placeholder, no glyph of the run's; one aligned to the text (inline code's
                 // padding, in the line's own font where code's is another) still has the run's font's room, as Skia sets it.
-                val placeholder = if (!hasPlaceholder) null else placeholders.firstOrNull { at >= it.start && at < it.end }
+                while (pIndex < linePlaceholders.size && linePlaceholders[pIndex].end <= at) pIndex++
+                val placeholder = if (pIndex < linePlaceholders.size && at >= linePlaceholders[pIndex].start && at < linePlaceholders[pIndex].end) linePlaceholders[pIndex] else null
                 if (placeholder != null) {
-                    val align = (placeholder.item as? androidx.compose.ui.text.Placeholder)?.placeholderVerticalAlign
+                    val ph = placeholder.item as? androidx.compose.ui.text.Placeholder
+                    val align = ph?.placeholderVerticalAlign
                     if (align == androidx.compose.ui.text.PlaceholderVerticalAlign.TextCenter || align == androidx.compose.ui.text.PlaceholderVerticalAlign.TextTop) held = true
+                    if (maxHeightOut != null && ph != null && ph.height.isSp) {
+                        maxHeightOut[0] = maxOf(maxHeightOut[0], kotlin.math.ceil((ph.height.value * scale).toDouble()).toInt() + 2)
+                    }
                     continue
                 }
                 held = true
                 // ASCII is in every font; only characters beyond a run's font can raise the line.
                 if (c < 0x80 || (Unicode.isSpaceOrControl(c) && c !in 0x80..0x9F) || Unicode.isFormat(c)) continue
+                if (!ownLoaded) {
+                    own = face(name)
+                    ownLoaded = true
+                }
                 if (own != null && own.getUTF32Glyph(c) != 0.toShort()) continue
                 val fallback = fallback(name, c) ?: continue
-                above = maxOf(above, metrics(fallback, px).let { it.ascent + it.leading / 2f } + shift * px)
+                val fm = metrics(fallback, px)
+                above = maxOf(above, fm.ascent + fm.leading / 2f + shift * px)
+                recordHeight(fm, shift * px)
             }
-            if (held) above = maxOf(above, metrics(name, px).let { it.ascent + it.leading / 2f } + shift * px)
+            if (held) {
+                val m = metrics(name, px)
+                above = maxOf(above, if (name == baseName && size == baseSize && shift == baseShift && !baseAbove.isNaN()) baseAbove else m.ascent + m.leading / 2f + shift * px)
+                recordHeight(m, shift * px)
+            }
             from = to
         }
-        if (above == Float.NEGATIVE_INFINITY) above = metrics(baseName, baseSize * scale).let { it.ascent + it.leading / 2f }
+        if (maxHeightOut != null && (maxAscent > 0f || maxDescent > 0f)) {
+            maxHeightOut[0] = maxOf(maxHeightOut[0], kotlin.math.ceil((maxAscent + maxDescent + maxLeading).toDouble()).toInt() + 2)
+        }
+        if (above == Float.NEGATIVE_INFINITY) above = if (baseAbove.isNaN()) metrics(baseName, baseSize * scale).let { it.ascent + it.leading / 2f } else baseAbove
         return above.roundToInt()
     }
 

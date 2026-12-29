@@ -1287,6 +1287,27 @@ class MarkdownLiveTest {
         assertTrue(ditto.ide.code.CodeActions.paste(selEditor))
         assertTrue(selEditor.text.startsWith("![diagram](data:image/png;base64,"), selEditor.text)
     }
+
+    @Test
+    fun tallCodeBlockDefersOffscreenLinesAndSupportsCaretQueries() {
+        val body = (1..120).joinToString("\n") { "val line$it = $it * 2" }
+        val text = "```kotlin\n$body\n```\n"
+        val (editor, scene) = live(text, 0, width = 800, height = 400)
+        scene.use {
+            val view = editor.rows as LiveState
+            // Move caret to a line far below the initial viewport (> 64 lines -> deferred per-line layout).
+            val deepPlace = Place(105, 6)
+            editor.selectOne(deepPlace)
+            scene.frames(3)
+            val rect = view.caretRect(deepPlace)
+            assertTrue(rect.width > 0f && rect.height > 0f, "caret rect on deferred line: $rect")
+            val x = view.xOf(editor.buffer, deepPlace)
+            assertTrue(x > 0, "xOf on deferred line should measure lazily: $x")
+            // Step up and down from the deferred line.
+            val up = view.step(editor.buffer, deepPlace, -1, x)
+            assertEquals(104, up.line)
+        }
+    }
 }
 
 /** The colour the test picture is cleared to, which no text or background here draws. */

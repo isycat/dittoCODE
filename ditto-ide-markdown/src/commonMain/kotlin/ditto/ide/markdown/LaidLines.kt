@@ -86,6 +86,21 @@ internal class LaidLines {
     fun lines(kept: ((Int) -> Boolean)?, breaks: (Int) -> Boolean, layOut: LayOut): List<Pair<Int, Int>> {
         val pass = now!!
         val text = pass.text
+        // Unwrapped text (code blocks, source blocks) breaks only at explicit newlines: no full-block Skia shaping pass needed.
+        if (!pass.setting.wraps && text.text.none { it == '\r' || it == '\u2028' || it == '\u2029' }) {
+            val raw = text.text
+            val lines = ArrayList<Pair<Int, Int>>()
+            var start = 0
+            while (true) {
+                val nl = raw.indexOf('\n', start)
+                if (nl < 0) {
+                    lines += start to raw.length
+                    return lines
+                }
+                lines += start to nl
+                start = nl + 1
+            }
+        }
         val lines = ArrayList<Pair<Int, Int>>()
         var start = 0
         // Where the layout the line at [start] is part of starts, or could.

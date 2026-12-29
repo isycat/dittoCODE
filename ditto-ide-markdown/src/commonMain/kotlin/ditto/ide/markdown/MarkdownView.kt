@@ -1364,8 +1364,10 @@ private fun Table(table: TableBlock, context: RenderContext, exact: Exact) {
             cell to bodyStyle(look).copy(textAlign = align, fontWeight = if (section is TableHead) FontWeight.SemiBold else null, fontFeatureSettings = "tnum")
         }
     }
-    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
-    val builts = remember(table, look, if (shown == null) null else rows) { cells.map { (cell, _) -> InlineBuilder(context).build(cell) } }
+    val measurer = LocalMarkdownTextMeasurer.current ?: androidx.compose.ui.text.rememberTextMeasurer()
+    val builts = remember(table, look, if (shown == null) null else rows) {
+        cells.map { (cell, _) -> InlineBuilder(if (cell.sourceSpans.isEmpty()) context.withoutLive() else context).build(cell) }
+    }
     val pictures = pictureWidths(builts)
     // The head's one row first: the body's rows count from 1, the second, fourth... striped.
     val headRows = rows.count { (section, _) -> section is TableHead }
@@ -1386,24 +1388,32 @@ private fun TableCells(
 ) {
     val look = context.look
     val tables = context.live?.state?.tables
+    val unwrapped = remember(builts) { arrayOfNulls<TextLayoutResult>(cells.size) }
     TableGrid(
         columns, exact, look, context.page.theme.palette, over = { lines -> if (tables != null) drawArrows(table, shown, tables, lines, look, measurer) }, striped = { row -> row >= headRows && (row - headRows + 1) % 2 == 0 },
         widths = { pad ->
             val most = IntArray(cells.size)
             val least = IntArray(cells.size)
             for (index in cells.indices) {
-                val (width, word) = inlineWidths(builts[index], cells[index].second, measurer, this, pictures[index])
+                val (width, word, layout) = inlineWidthsWithLayout(builts[index], cells[index].second, measurer, this, pictures[index])
+                unwrapped[index] = if (pictures[index].isEmpty()) layout else null
                 most[index] = width + pad
                 least[index] = word + pad
             }
             most to least
         },
     ) {
-        for ((cell, style) in cells) {
+        for ((index, entry) in cells.withIndex()) {
+            val (cell, style) = entry
             val cellExact = remember(cell) { Exact() }
             // Synthetic cells padded by CommonMark for short rows have no source span: render without a live leaf.
             val cellContext = if (cell.sourceSpans.isEmpty()) context.withoutLive() else context
-            Box(Modifier.then(ExactData(cellExact)).padding(horizontal = CELL_X.dp, vertical = CELL_Y.dp)) { Inline(cell, cellContext, style, cellExact, extra = 2 * CELL_Y, inset = CELL_Y) }
+            Box(Modifier.then(ExactData(cellExact)).padding(horizontal = CELL_X.dp, vertical = CELL_Y.dp)) {
+                Inline(
+                    cell, cellContext, style, cellExact, extra = 2 * CELL_Y, inset = CELL_Y,
+                    preBuilt = builts[index], unwrappedLayout = { unwrapped[index] },
+                )
+            }
         }
     }
 }
@@ -1417,7 +1427,7 @@ private fun HtmlTableView(table: HtmlTable, context: RenderContext, exact: Exact
     val look = context.look
     val columns = table.rows.maxOfOrNull { it.cells.size } ?: 0
     val cells = table.rows.flatMap { row -> List(columns) { row.cells.getOrNull(it) } }
-    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+    val measurer = LocalMarkdownTextMeasurer.current ?: androidx.compose.ui.text.rememberTextMeasurer()
     val head = remember(look) { bodyStyle(look).copy(textAlign = TextAlign.Center, fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum") }
     val body = remember(look) { bodyStyle(look).copy(fontFeatureSettings = "tnum") }
     // The HTML's own text is no source the live view edits: only the Markdown in the cells is.
@@ -1537,14 +1547,20 @@ private fun pictureWidths(builts: List<BuiltInline>): List<IntArray> = builts.ma
  * sizes a picture of `max-width: 100%` in a table.
  */
 private fun inlineWidths(built: BuiltInline, style: TextStyle, measurer: androidx.compose.ui.text.TextMeasurer, density: Density, pictures: IntArray = IntArray(0)): Pair<Int, Int> {
+    val (width, word, _) = inlineWidthsWithLayout(built, style, measurer, density, pictures)
+    return width to word
+}
+
+private fun inlineWidthsWithLayout(built: BuiltInline, style: TextStyle, measurer: androidx.compose.ui.text.TextMeasurer, density: Density, pictures: IntArray = IntArray(0)): Triple<Int, Int, TextLayoutResult> {
     val text = built.text
     // The padding round inline code and keys takes its own room, not a space's, as it is drawn.
-    val paddings = text.getStringAnnotations(INLINE_CONTENT_TAG, 0, text.length).mapNotNull { range ->
+    val paddings = if (!built.hasInline) emptyList() else text.getStringAnnotations(INLINE_CONTENT_TAG, 0, text.length).mapNotNull { range ->
         paddingPlaceholder(range.item, density)?.let { AnnotatedString.Range(it, range.start, range.end) }
     }
-    val layout = measurer.measure(text, style.copy(lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified), placeholders = paddings, softWrap = false, density = density)
+    val lineStyle = style.copy(lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified, textAlign = TextAlign.Unspecified)
+    val layout = measurer.measure(text, lineStyle, placeholders = paddings, softWrap = false, density = density)
     val width = layout.size.width + with(density) { pictures.sum().dp.roundToPx() }
-    val padding = built.boxes.flatMapTo(HashSet()) { (from, to) -> listOf(from, to - 1) }
+    val padding = if (built.boxes.isEmpty()) emptySet() else built.boxes.flatMapTo(HashSet()) { (from, to) -> listOf(from, to - 1) }
     var word = 0
     var from = 0
     for (at in 0..text.length) {
@@ -1552,7 +1568,7 @@ private fun inlineWidths(built: BuiltInline, style: TextStyle, measurer: android
         if (at > from) word = max(word, ceil(layout.getHorizontalPosition(at, usePrimaryDirection = true) - layout.getHorizontalPosition(from, usePrimaryDirection = true)).toInt())
         from = at + 1
     }
-    return width to word
+    return Triple(width, word, layout)
 }
 
 /**
@@ -1712,12 +1728,21 @@ private const val FOOTNOTE_INDENT = 16f
  * selections are drawn.
  */
 @Composable
-private fun Inline(node: Node, context: RenderContext, style: TextStyle, exact: Exact, lineHeight: Float = context.look.lineHeight, extra: Float = 0f, inset: Float = 0f, firstLine: Float = 0f, marker: Pair<Int, Int>? = null) {
+private fun Inline(
+    node: Node, context: RenderContext, style: TextStyle, exact: Exact,
+    lineHeight: Float = context.look.lineHeight, extra: Float = 0f, inset: Float = 0f, firstLine: Float = 0f,
+    marker: Pair<Int, Int>? = null,
+    preBuilt: BuiltInline? = null,
+    unwrappedLayout: (() -> TextLayoutResult?)? = null,
+) {
     val look = context.look
     val live = context.live
     val revealed by if (live == null) remember { mutableStateOf(emptySet<Node>()) } else remember(node, live.entry) { derivedStateOf { live.state.revealedIn(node, live.entry.shift) } }
     val pendingBreak by if (live == null) remember { mutableStateOf(false) } else remember(node, live.entry) { derivedStateOf { live.state.pendingHardBreak(node, live.entry.shift) } }
-    val built = remember(node, look, revealed, pendingBreak, marker, style.fontSize) { InlineBuilder(context, revealed, style.fontSize.value, marker, pendingBreak).build(node) }
+    val built = remember(node, look, revealed, pendingBreak, marker, style.fontSize, preBuilt) {
+        if (preBuilt != null && revealed.isEmpty() && !pendingBreak && marker == null) preBuilt
+        else InlineBuilder(context, revealed, style.fontSize.value, marker, pendingBreak).build(node)
+    }
     val leaf = live?.let { remember(node) { Leaf(it, node) } }
     if (leaf != null) {
         leaf.map = built.map
@@ -1729,24 +1754,32 @@ private fun Inline(node: Node, context: RenderContext, style: TextStyle, exact: 
     // Inline code is set on a line of its own, in its font and at its size on the text's line height (GitHub's 1.5,
     // a heading's 1.25), which can reach lower than the text's: a line holding it is that much taller.
     val codeBoxes = remember(built, size, lineHeight) {
-        val codeSize = CodeSet.of(node).scale * size
-        val codeLine = CssText.unit(lineHeight / size * codeSize)
-        val codeAbove = CssText.metrics(look.codeFamilyName, codeSize).baseline(codeLine)
-        built.boxes.filter { it.third == BoxKind.CODE }.map { (from, to) -> InlineBox(from, to, codeAbove, codeLine - codeAbove) }
+        if (built.boxes.isEmpty()) emptyList()
+        else {
+            val codeSize = CodeSet.of(node).scale * size
+            val codeLine = CssText.unit(lineHeight / size * codeSize)
+            val codeAbove = CssText.metrics(look.codeFamilyName, codeSize).baseline(codeLine)
+            built.boxes.filter { it.third == BoxKind.CODE }.map { (from, to) -> InlineBox(from, to, codeAbove, codeLine - codeAbove) }
+        }
     }
     // Where Chromium would not end a line that Compose would: after a `/` that a word follows, and between inline
     // code or a key and its padding, or the padding and the text it touches.
     val kept = remember(built) {
         val text = built.text.text
-        val held = HashSet<Int>()
-        for ((from, to) in built.boxes) {
-            held += from + 1
-            held += to - 1
-            if (from > 0 && !text[from - 1].isWhitespace()) held += from
-            if (to < text.length && !text[to].isWhitespace()) held += to
+        if (built.boxes.isEmpty()) {
+            val plainKept: (Int) -> Boolean = { at -> at > 0 && at < text.length && text[at - 1] == '/' && !text[at].isWhitespace() }
+            plainKept
+        } else {
+            val held = HashSet<Int>(built.boxes.size * 4)
+            for ((from, to) in built.boxes) {
+                held += from + 1
+                held += to - 1
+                if (from > 0 && !text[from - 1].isWhitespace()) held += from
+                if (to < text.length && !text[to].isWhitespace()) held += to
+            }
+            val boxedKept: (Int) -> Boolean = { at -> at in held || (at > 0 && at < text.length && text[at - 1] == '/' && !text[at].isWhitespace()) }
+            boxedKept
         }
-        val kept: (Int) -> Boolean = { at -> at in held || (at > 0 && at < text.length && text[at - 1] == '/' && !text[at].isWhitespace()) }
-        kept
     }
     val decorate: DrawScope.(TextLayoutResult, Int, Float) -> Unit =
         if (built.boxes.isEmpty() && built.underlines.isEmpty()) NO_DECORATE
@@ -1760,6 +1793,7 @@ private fun Inline(node: Node, context: RenderContext, style: TextStyle, exact: 
         inlineContent = inlineContent(built, look), blank = BLANK_INLINE,
         decorate = decorate,
         leaf = leaf,
+        unwrappedLayout = unwrappedLayout,
     )
 }
 
@@ -1826,6 +1860,7 @@ private fun paddingPlaceholder(item: String, density: Density): Placeholder? = w
 /** The placeholders a block's text holds: the padding of code and keys, and its images. */
 @Composable
 private fun inlineContent(built: BuiltInline, look: MarkdownLook): Map<String, InlineTextContent> {
+    if (!built.hasInline) return emptyMap()
     val density = LocalDensity.current
     val padding = remember(density) {
         BLANK_INLINE.associateWith { InlineTextContent(paddingPlaceholder(it, density)!!) {} }
@@ -2130,6 +2165,8 @@ private class BuiltInline(
     val links: List<LinkSpan>,
     /** The runs of text underlined as links, pictures left out (CSS draws no line under a replaced element). */
     val underlines: List<IntRange> = emptyList(),
+    /** Whether [text] contains any inline content placeholder (code/key padding or image). */
+    val hasInline: Boolean = false,
 )
 
 /** An image in the text: a file beside the document, or a web address, with its alternative text. */
@@ -2230,6 +2267,7 @@ private class InlineBuilder(
     private val map = SourceMap()
     private val links = ArrayList<LinkSpan>()
     private val linkLines = ArrayList<IntRange>()
+    private var hasInline = false
 
     // Where the link being built began its underline; -1 outside a link.
     private var underlineFrom = -1
@@ -2295,7 +2333,7 @@ private class InlineBuilder(
                 stands(start, 1 + BACK_LINK.length, to, to)
             }
         }
-        return BuiltInline(text, boxes, images, map, links, linkLines)
+        return BuiltInline(text, boxes, images, map, links, linkLines, hasInline)
     }
 
     /**
@@ -2459,10 +2497,12 @@ private class InlineBuilder(
                         markup(from, to)
                     }
                     val start = length
+                    hasInline = true
                     appendInlineContent(id, OBJECT)
                     stands(start, OBJECT.length, to, to)
                 } else {
                     val start = length
+                    hasInline = true
                     appendInlineContent(id, OBJECT)
                     stands(start, OBJECT.length, from, to)
                 }
@@ -2512,6 +2552,7 @@ private class InlineBuilder(
             name == "br" -> append('\n')
             name == "kbd" && !tag.startsWith("</") -> {
                 keyStart = length
+                hasInline = true
                 appendInlineContent(KEY_PAD, " ")
                 pushStyle(SpanStyle(fontFamily = look.key, color = look.keyForeground, fontSize = look.keyFontSize.sp, baselineShift = keyShift))
             }
@@ -2525,6 +2566,7 @@ private class InlineBuilder(
             }
             name == "kbd" && keyStart >= 0 -> {
                 pop()
+                hasInline = true
                 appendInlineContent(KEY_PAD, " ")
                 boxes += Triple(keyStart, length, BoxKind.KEY)
                 keyStart = -1
@@ -2536,10 +2578,12 @@ private class InlineBuilder(
     /** Boxed text (code): padding each side, mapped to zero-length source at [from] and [to]. */
     private fun AnnotatedString.Builder.boxed(kind: BoxKind, style: SpanStyle, from: Int?, to: Int?, content: AnnotatedString.Builder.() -> Unit) {
         val start = length
+        hasInline = true
         appendInlineContent(codeSet.pad, " ")
         stands(start, 1, from, from)
         withStyle(style) { content() }
         val end = length
+        hasInline = true
         appendInlineContent(codeSet.pad, " ")
         stands(end, 1, to, to)
         boxes += Triple(start, length, kind)

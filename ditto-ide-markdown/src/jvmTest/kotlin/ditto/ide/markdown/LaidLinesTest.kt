@@ -197,6 +197,19 @@ class LaidLinesTest {
         assertEquals(0, lay(), "nothing changed")
     }
 
+    @Test
+    fun unwrappedTextSplitsOnNewlinesWithoutShaping() {
+        val lines = LaidLines()
+        for (raw in listOf("", "single line", "one\ntwo\nthree", "trailing\n", "\n\n")) {
+            val text = AnnotatedString(raw)
+            val before = lines.parts
+            lines.begin(setting(800, 0, wraps = false), text, emptyList())
+            val found = lines.lines(null, { false }, layOut())
+            assertEquals(before, lines.parts, "unwrapped text should not invoke Skia shaping for '$raw'")
+            assertEquals(whole(Input(text, emptyList()), 800, 0, wraps = false), found, "splits for '$raw'")
+        }
+    }
+
     private companion object {
         /**
          * What words are made of. Letters the font lacks stand among them but on a Mac, where the same letters beside one

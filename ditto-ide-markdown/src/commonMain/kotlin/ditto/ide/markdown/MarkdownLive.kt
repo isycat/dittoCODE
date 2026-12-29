@@ -1611,19 +1611,42 @@ internal class LiveState(
         var current = all.firstOrNull { it.leaf === leaf && it.line == leaf.hits.lineOf(display) } ?: return LineRows(buffer).step(buffer, place, rows, 0)
         val down = rows > 0
         repeat(abs(rows)) {
-            val band = if (down) all.filter { it.top >= current.bottom - 0.5f } else all.filter { it.bottom <= current.top + 0.5f }
+            val threshold = if (down) current.bottom - 0.5f else current.top + 0.5f
+            var hasSameLeaf = false
+            var edge = if (down) Float.POSITIVE_INFINITY else Float.NEGATIVE_INFINITY
+            var foundAny = false
+            for (r in all) {
+                val matches = if (down) r.top >= threshold else r.bottom <= threshold
+                if (!matches) continue
+                foundAny = true
+                if (r.leaf === current.leaf) hasSameLeaf = true
+                if (down) {
+                    if (r.top < edge) edge = r.top
+                } else {
+                    if (r.bottom > edge) edge = r.bottom
+                }
+            }
             // From the last row a page of a table shows, or its first, to the next page or the one before.
             val over = tables.holding(current.leaf.node)?.overThePage(current.leaf.node, down)
-            if (over != null && band.none { it.leaf === current.leaf }) return buffer.placeOf(over)
-            if (band.isEmpty()) {
+            if (over != null && !hasSameLeaf) return buffer.placeOf(over)
+            if (!foundAny) {
                 // No rendered row further: go to the text's end or start, or step one source line if blocks beyond
                 // are not composed.
                 val past = if (down) buffer.lineCount - 1 > buffer.placeOf(current.leaf.end).line else buffer.placeOf(current.leaf.start).line > 0
                 return if (!past) (if (down) buffer.end else Place.START) else LineRows(buffer).step(buffer, buffer.placeOf(if (down) current.leaf.end else current.leaf.start), if (down) 1 else -1, 0)
             }
-            val edge = if (down) band.minOf { it.top } else band.maxOf { it.bottom }
-            val nearest = band.filter { if (down) it.top <= edge + 1f else it.bottom >= edge - 1f }
-            current = nearest.minBy { row -> if (x < row.left) row.left - x else if (x > row.right) x - row.right else 0f }
+            var best: Row? = null
+            var bestDist = Float.POSITIVE_INFINITY
+            for (r in all) {
+                val matches = if (down) r.top >= threshold && r.top <= edge + 1f else r.bottom <= threshold && r.bottom >= edge - 1f
+                if (!matches) continue
+                val dist = if (x < r.left) r.left - x else if (x > r.right) x - r.right else 0f
+                if (dist < bestDist) {
+                    bestDist = dist
+                    best = r
+                }
+            }
+            current = best!!
         }
         val target = current.leaf
         val local = (target.coordinates?.takeIf { it.isAttached }?.let { root?.let { r -> it.localPositionOf(r, Offset(x.toFloat(), 0f)).x } } ?: 0f)
