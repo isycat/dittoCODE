@@ -19,6 +19,7 @@ import org.jetbrains.kotlin.psi.KtNamedFunction
 import org.jetbrains.kotlin.psi.KtParameter
 import org.jetbrains.kotlin.psi.KtParenthesizedExpression
 import org.jetbrains.kotlin.psi.KtProperty
+import org.jetbrains.kotlin.psi.KtPsiFactory
 import org.jetbrains.kotlin.psi.KtQualifiedExpression
 import org.jetbrains.kotlin.psi.KtReturnExpression
 import org.jetbrains.kotlin.psi.KtSimpleNameStringTemplateEntry
@@ -48,8 +49,9 @@ object InterfaceInline {
         val call = InterfaceEdits.callAt(file, start, length) ?: return no("no call is written there")
         val callee = call.calleeExpression as? KtNameReferenceExpression ?: return no("no call of a function is written there")
         val name = callee.getReferencedName()
-        val function = ((resolved.references[callee] as? FirNamedFunctionSymbol)?.source as? KtPsiSourceElement)?.psi as? KtNamedFunction
+        val rawFunction = ((resolved.references[callee] as? FirNamedFunctionSymbol)?.source as? KtPsiSourceElement)?.psi as? KtNamedFunction
             ?: return no("$name is not written in the project's code")
+        val function = fullFunction(rawFunction)
         if (call.parent !is KtBlockExpression) return no("the call is not on a line of its own inside braces")
         val body = function.bodyExpression ?: return no("$name does nothing")
         val statements = if (body is KtBlockExpression) body.statements else listOf(body)
@@ -163,6 +165,17 @@ object InterfaceInline {
         val at = call.textRange.startOffset + importing.filter { it.end <= call.textRange.startOffset }.sumOf { it.text.length - (it.end - it.start) }
         val change = KotlinChange(importing + KotlinEdit(call.textRange.startOffset, call.textRange.endOffset, written), at + written.length)
         return Inlined(InterfaceEdits.Written(change, at, written.length), null)
+    }
+
+    private fun fullFunction(function: KtNamedFunction): KtNamedFunction {
+        val fullText = function.containingKtFile.getUserData(KotlinAnalysis.FULL_SOURCE_TEXT) ?: return function
+        val reparsed = KtPsiFactory(function.project, markGenerated = false).createFile(function.containingKtFile.name, fullText)
+        val start = function.textRange.startOffset
+        val leaf = reparsed.findElementAt(start) ?: return function
+        return generateSequence<PsiElement>(leaf) { it.parent }
+            .filterIsInstance<KtNamedFunction>()
+            .firstOrNull { it.textRange.startOffset == start }
+            ?: function
     }
 
     /** Whether [value] reads the same however often and wherever it is written: a name, a literal, a chain of names. */
