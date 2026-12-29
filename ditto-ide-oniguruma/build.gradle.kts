@@ -4,6 +4,7 @@
 import org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget
 import org.jetbrains.kotlin.konan.target.HostManager
 import org.jetbrains.kotlin.konan.target.PlatformManager
+import java.util.concurrent.Executors
 import javax.inject.Inject
 
 plugins {
@@ -90,6 +91,7 @@ fun oniguruma(target: KotlinNativeTarget) {
     val compile = tasks.register<CompileOniguruma>("compileOniguruma${target.name.replaceFirstChar(Char::uppercase)}") {
         description = "Compiles Oniguruma for $konanTarget."
         this.konanTarget.set(konanTarget)
+        kotlinVersion.set(libs.versions.kotlin)
         konanHome.set(konanDistribution)
         // Only where the host builds the target at all (no Apple target off macOS), as the plugin's own tasks.
         val buildable = HostManager().isEnabled(target.konanTarget)
@@ -104,7 +106,10 @@ fun oniguruma(target: KotlinNativeTarget) {
         definitionFile.set(project.file("src/nativeInterop/cinterop/oniguruma.def"))
         includeDirs(onigurumaDir)
         extraOpts("-libraryPath", out.get().asFile.path)
-        tasks.named(interopProcessingTaskName) { dependsOn(compile) }
+        tasks.named(interopProcessingTaskName) {
+            dependsOn(compile)
+            inputs.files(compile).withPropertyName("onigurumaStaticLibrary").withPathSensitivity(PathSensitivity.NAME_ONLY)
+        }
     }
     // The interop is each target's own (a target's cinterop runs only on a system that can build it, so no shared
     // nativeMain one): the native side that calls it is compiled into each target, not into nativeMain.
@@ -112,9 +117,11 @@ fun oniguruma(target: KotlinNativeTarget) {
 }
 
 /** Compiles Oniguruma's [sources] for [konanTarget] with Kotlin/Native's clang, into [outputDir]'s libonig.a. */
+@CacheableTask
 abstract class CompileOniguruma @Inject constructor(private val exec: ExecOperations) : DefaultTask() {
     @get:Input abstract val konanTarget: Property<String>
-    @get:Input abstract val konanHome: Property<String>
+    @get:Input abstract val kotlinVersion: Property<String>
+    @get:Internal abstract val konanHome: Property<String>
     @get:InputDirectory @get:PathSensitive(PathSensitivity.RELATIVE) abstract val sourceDir: DirectoryProperty
     @get:Input abstract val sources: ListProperty<String>
     @get:OutputDirectory abstract val outputDir: DirectoryProperty
@@ -127,13 +134,37 @@ abstract class CompileOniguruma @Inject constructor(private val exec: ExecOperat
         val platform = PlatformManager(konanHome.get()).let { it.platform(it.targetByName(konanTarget.get())) }
         platform.downloadDependencies()
         val tool = konanHome.get() + "/bin/run_konan" + if (HostManager.hostIsMingw) ".bat" else ""
-        exec.exec {
-            workingDir = dir
-            commandLine(listOf(tool, "clang", "clang", konanTarget.get(), "-O2", "-fPIC", "-I", sourceDir.get().asFile.path, "-c") + names.map { sourceDir.get().file("$it.c").asFile.path })
+        val srcDir = sourceDir.get()
+        val workers = minOf(names.size, Runtime.getRuntime().availableProcessors().coerceIn(1, 8))
+        val buckets = List(workers) { ArrayList<String>() }
+        val weights = LongArray(workers)
+        for (name in names.sortedByDescending { srcDir.file("$it.c").asFile.length() }) {
+            val slot = weights.indices.minBy { weights[it] }
+            buckets[slot] += name
+            weights[slot] += srcDir.file("$name.c").asFile.length()
+        }
+        val active = buckets.filter { it.isNotEmpty() }
+        val pool = Executors.newFixedThreadPool(active.size)
+        try {
+            val runs = active.map { bucket ->
+                pool.submit<String?> {
+                    val command = listOf(tool, "clang", "clang", konanTarget.get(), "-O2", "-fPIC", "-I", srcDir.asFile.path, "-c") +
+                        bucket.map { srcDir.file("$it.c").asFile.path }
+                    val process = ProcessBuilder(command).directory(dir).redirectErrorStream(true).start()
+                    val output = process.inputStream.bufferedReader().readText()
+                    val code = process.waitFor()
+                    if (code != 0) "clang failed ($code) for ${bucket.joinToString()}:\n$output" else null
+                }
+            }
+            val failures = runs.mapNotNull { it.get() }
+            if (failures.isNotEmpty()) error(failures.joinToString("\n"))
+        } finally {
+            pool.shutdownNow()
         }
         exec.exec {
             workingDir = dir
-            commandLine(listOf(tool, "llvm", "llvm-ar", "rcs", "libonig.a") + names.map { "$it.o" })
+            commandLine(listOf(tool, "llvm", "llvm-ar", "rcsD", "libonig.a") + names.map { "$it.o" })
         }
+        for (name in names) dir.resolve("$name.o").delete()
     }
 }
