@@ -1024,9 +1024,9 @@ private fun TaskBox(checked: Boolean, look: MarkdownLook, indent: Float, onToggl
     val metrics = CssText.metrics(look.bodyFamilyName, look.fontSize)
     val top = metrics.baseline(look.lineHeight) - metrics.xHeight / 2f - (TASK_BOX + 0.25f * look.fontSize) / 2f
     val left = indent - 1.4f * look.fontSize
-    // Pressed by the mouse alone: the keys stay the text's.
-    Box(Modifier.offset(left.dp, top.dp).width(TASK_BOX.dp).height(TASK_BOX.dp).focusProperties { canFocus = false }) {
-        DittoParts { Checkbox(checked, { onToggle?.invoke() }, "Task box".loc, Modifier.pointerHoverIcon(PointerIcon.Default)) }
+    // Pressed by the mouse alone: the keys stay the text's (inside DittoParts, whose theme adds its own focusTarget).
+    Box(Modifier.offset(left.dp, top.dp).width(TASK_BOX.dp).height(TASK_BOX.dp)) {
+        DittoParts { Checkbox(checked, { onToggle?.invoke() }, "Task box".loc, Modifier.focusProperties { canFocus = false }.pointerHoverIcon(PointerIcon.Default)) }
         // Read, not edited: nothing to press, and nothing dimmed.
         if (onToggle == null) Box(Modifier.matchParentSize().pointerInput(Unit) { })
     }

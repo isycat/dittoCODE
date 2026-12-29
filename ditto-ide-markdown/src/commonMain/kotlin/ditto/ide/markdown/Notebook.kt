@@ -350,10 +350,12 @@ class Notebook(internal val editor: CodeEditor) : AutoCloseable {
 /** What runs the block at [offset], beside its copy button. While a run is under way it stops it. Pressed by the mouse alone: the keys stay the text's, which has its own to run. */
 @Composable
 internal fun RunButton(notebook: Notebook, offset: () -> Int, modifier: Modifier) {
-    Box(modifier.focusProperties { canFocus = false }.pointerHoverIcon(PointerIcon.Default)) {
+    Box(modifier.pointerHoverIcon(PointerIcon.Default)) {
         DittoParts {
-            if (notebook.running) IconButton(DittoIcons.Stop, "Stop".loc, notebook::stop, size = IconSize.Small)
-            else IconButton(DittoIcons.PlayArrow, "Run".loc, { notebook.run(offset()) }, size = IconSize.Small, tint = Ditto.colors.success)
+            // Inside DittoParts (whose theme adds its own focusTarget) so the button itself never takes focus from the text.
+            val noKeys = Modifier.focusProperties { canFocus = false }
+            if (notebook.running) IconButton(DittoIcons.Stop, "Stop".loc, notebook::stop, noKeys, size = IconSize.Small)
+            else IconButton(DittoIcons.PlayArrow, "Run".loc, { notebook.run(offset()) }, noKeys, size = IconSize.Small, tint = Ditto.colors.success)
         }
     }
 }
