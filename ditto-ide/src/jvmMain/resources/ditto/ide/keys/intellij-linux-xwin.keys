@@ -10,8 +10,8 @@ quick-search = Double Shift, Ctrl+Shift+A
 back = 
 forward = 
 next-tab = Alt+Right
-close-tab = Ctrl+F4
 previous-tab = Alt+Left
+close-tab = Ctrl+F4
 preferences = Ctrl+Alt+S
 larger-interface = Ctrl+Shift+Alt+=
 smaller-interface = Ctrl+Shift+Alt+-

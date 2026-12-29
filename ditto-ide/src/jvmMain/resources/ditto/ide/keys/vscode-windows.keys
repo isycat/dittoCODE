@@ -11,8 +11,8 @@ save = Ctrl+S
 save-as = Ctrl+Shift+S
 quick-search = Ctrl+P, Ctrl+E, Ctrl+Shift+P, F1
 next-tab = Ctrl+Page Down
-close-tab = Ctrl+F4, Ctrl+W
 previous-tab = Ctrl+Page Up
+close-tab = Ctrl+F4, Ctrl+W
 preferences = Ctrl+,
 shortcuts = Ctrl+K Ctrl+S
 larger-interface = Ctrl+=, Ctrl+Shift+=, Ctrl+Num +
