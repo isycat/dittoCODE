@@ -19,7 +19,7 @@ jobs:
             matrix:
                 include:
                     # The JVM's unit and integration tests and every module's checks.
-                    - { os: macos-latest, system: macos, part: jvm, tasks: 'build integrationTest -Pditto.part=jvm' }
+                    - { os: macos-latest, system: macos, part: jvm, tasks: 'check integrationTest -Pditto.part=jvm' }
                     # The native target's tests; its program is linked where it is packaged.
                     - { os: macos-latest, system: macos, part: native, tasks: 'check -Pditto.part=native -Pkotlin.native.disableCompilerDaemon=true --max-workers=2' }
         uses: ./.github/workflows/check.yml

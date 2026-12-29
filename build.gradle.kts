@@ -79,12 +79,23 @@ allprojects {
             "compileIntegrationTestKotlin", "compileIntegrationTestJava", "integrationTestClasses",
         )
         val nativeKeepJvmTestBuild = setOf(":ditto-ide", ":ditto-ide-program")
+        // Windows and macOS `jvm` jobs only test the JVM: their own native target is built and tested by the `native`
+        // job on the same system, and cross-target / Wasm / common-metadata compiles run in `linux jvm` and `linux browser`.
+        val jvmOnly = part == "jvm" && system != "linux"
         tasks.configureEach {
             // A target's tasks are named for it either way: `mingwX64Test`, `linkDebugTestMingwX64`.
             fun of(target: String) = name.startsWith(target) || name.endsWith(target.replaceFirstChar(Char::uppercase))
             val testOrLink = name.contains("Test") || name.startsWith("link")
             val ofOther = others.any(::of) && (system != "linux" || testOrLink)
-            val apart = (part == "jvm" && of(own) && testOrLink) ||
+            val ofNativeSupport = name == "commonizeNativeDistribution" ||
+                name == "commonizeCInterop" ||
+                name.startsWith("compileNativeMain") ||
+                name.contains("SwiftPM") ||
+                name.endsWith("Macosx") ||
+                name == "fingerprintSyntheticPackage" ||
+                name == "computeLocalPackageDependencyInputFiles" ||
+                (name == "downloadKotlinNativeDistribution" && project.path != ":ditto-ide-native")
+            val apart = (part == "jvm" && ((of(own) && (jvmOnly || testOrLink)) || (jvmOnly && ofNativeSupport))) ||
                 (part == "native" && (
                     project.path in nativeSkipProjects ||
                         name == "rustAnalyzer" ||
@@ -94,10 +105,11 @@ allprojects {
             // The browser's tests, and the bundles only they run, have a job of their own (wasmJsBrowserTest): a compiler,
             // Chrome and the JVM's tests at once are more than a machine's 16 GB, as is the page's program linked and
             // optimised beside them (:ditto-ide-program:webApp) and its wasm32 Rust library (:ditto-ide-native:pageLibrary).
+            val skipBrowser = part == "native" || jvmOnly
             val ofBrowser = part != null && (
                 name == "pageLibrary" ||
-                    (name.contains("wasmJs", ignoreCase = true) && (name.contains("Test") || name.contains("Executable") || part == "native")) ||
-                    (part == "native" && (name.startsWith("kotlinWasm") || name == "wasmRootPackageJson"))
+                    (name.contains("wasmJs", ignoreCase = true) && (name.contains("Test") || name.contains("Executable") || skipBrowser)) ||
+                    (skipBrowser && (name.startsWith("kotlinWasm") || name == "wasmRootPackageJson"))
                 )
             if (ofOther || apart || ofBrowser) onlyIf("another job checks this") { false }
         }
