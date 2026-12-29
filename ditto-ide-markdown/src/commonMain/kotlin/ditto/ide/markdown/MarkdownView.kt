@@ -1483,23 +1483,34 @@ private fun HtmlTableView(table: HtmlTable, context: RenderContext, exact: Exact
         cells.map { cell -> cell?.blocks.orEmpty().map { block -> if (block in table.own) InlineBuilder(htmlContext).build(block) else null } }
     }
     val grid = remember { Exact() }
+    val cachedWidths = remember(table, built, head, body) { CachedTableWidths() }
     val gridBlock: @Composable () -> Unit = {
         TableGrid(
             columns, grid, look, context.page.theme.palette, striped = { row -> table.rows.getOrNull(row)?.position?.rem(2) == 0 },
             widths = { pad ->
-                val most = IntArray(cells.size)
-                val least = IntArray(cells.size)
-                for ((index, cell) in cells.withIndex()) {
-                    val style = if (cell?.head == true) head else body
-                    for ((at, block) in cell?.blocks.orEmpty().withIndex()) {
-                        val (width, word) = blockWidths(block, built[index][at], style, context, measurer, this)
-                        most[index] = max(most[index], width)
-                        least[index] = max(least[index], word)
+                val kept = cachedWidths.result
+                if (kept != null && cachedWidths.density == density && cachedWidths.fontScale == fontScale && cachedWidths.pad == pad) {
+                    kept
+                } else {
+                    val most = IntArray(cells.size)
+                    val least = IntArray(cells.size)
+                    for ((index, cell) in cells.withIndex()) {
+                        val style = if (cell?.head == true) head else body
+                        for ((at, block) in cell?.blocks.orEmpty().withIndex()) {
+                            val (width, word) = blockWidths(block, built[index][at], style, context, measurer, this)
+                            most[index] = max(most[index], width)
+                            least[index] = max(least[index], word)
+                        }
+                        most[index] += pad
+                        least[index] += pad
                     }
-                    most[index] += pad
-                    least[index] += pad
+                    (most to least).also {
+                        cachedWidths.density = density
+                        cachedWidths.fontScale = fontScale
+                        cachedWidths.pad = pad
+                        cachedWidths.result = it
+                    }
                 }
-                most to least
             },
         ) {
             for ((index, cell) in cells.withIndex()) {
@@ -1531,7 +1542,12 @@ private fun HtmlTableView(table: HtmlTable, context: RenderContext, exact: Exact
         TableGridHolder(exact, grid) { gridBlock() }
         return
     }
-    val gaps = FloatArray(table.before.size + 1) { index -> if (index == 0) 0f else collapse(context.margins((table.before + table).getOrNull(index - 1) ?: table, Nest()).bottom, 0f) }
+    val gaps = remember(table, context) {
+        val before = table.before
+        FloatArray(before.size + 1) { index ->
+            if (index == 0) 0f else collapse(context.margins(before[index - 1], Nest()).bottom, 0f)
+        }
+    }
     Column(gaps, exact, Modifier.fillMaxWidth()) {
         for (node in table.before) {
             val nodeExact = remember(node) { Exact() }
