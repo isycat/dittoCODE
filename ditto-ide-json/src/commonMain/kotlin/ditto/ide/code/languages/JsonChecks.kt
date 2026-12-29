@@ -43,7 +43,7 @@ object JsonChecks {
     )
 
     /** [text]'s problems, in the order they are read; [comments] where it is JSON with comments. */
-    fun problems(text: String, comments: Boolean = false): List<Problem> {
+    fun problems(text: CharSequence, comments: Boolean = false): List<Problem> {
         val parser = Parser(text)
         try {
             parser.parse()
@@ -69,7 +69,10 @@ object JsonChecks {
         val message get() = problem.message
     }
 
-    private class Parser(private val text: String) {
+    private val ARRAY_UNTIL = setOf(JsonToken.CLOSE_BRACKET, JsonToken.COMMA)
+    private val OBJECT_UNTIL = setOf(JsonToken.CLOSE_BRACE, JsonToken.COMMA)
+
+    private class Parser(private val text: CharSequence) {
         private val scanner = JsonScanner(text)
         private var token = JsonToken.EOF
         val problems = ArrayList<Found>()
@@ -150,7 +153,7 @@ object JsonChecks {
                 } else if (needsComma) {
                     error("Expected comma")
                 }
-                if (!parseValue()) error("Value expected", until = setOf(JsonToken.CLOSE_BRACKET, JsonToken.COMMA))
+                if (!parseValue()) error("Value expected", until = ARRAY_UNTIL)
                 needsComma = true
             }
             if (token != JsonToken.CLOSE_BRACKET) {
@@ -172,7 +175,7 @@ object JsonChecks {
                 scanNext()
             } else if (token == JsonToken.UNKNOWN) {
                 error("Property keys must be doublequoted")
-                key = text.substring(scanner.tokenOffset, scanner.tokenOffset + scanner.tokenLength)
+                key = text.subSequence(scanner.tokenOffset, scanner.tokenOffset + scanner.tokenLength).toString()
                 keyEnd = scanner.tokenOffset + scanner.tokenLength
                 scanNext()
             } else return false
@@ -193,7 +196,7 @@ object JsonChecks {
                 // A string on a later line is the next property's key, not this one's value.
                 if (token == JsonToken.STRING && lineBreakBetween(keyEnd, scanner.tokenOffset)) return true
             }
-            if (!parseValue()) error("Value expected", until = setOf(JsonToken.CLOSE_BRACE, JsonToken.COMMA))
+            if (!parseValue()) error("Value expected", until = OBJECT_UNTIL)
             return true
         }
 
@@ -214,7 +217,7 @@ object JsonChecks {
                 } else if (needsComma) {
                     error("Expected comma")
                 }
-                if (!parseProperty(seen)) error("Property expected", until = setOf(JsonToken.CLOSE_BRACE, JsonToken.COMMA))
+                if (!parseProperty(seen)) error("Property expected", until = OBJECT_UNTIL)
                 needsComma = true
             }
             if (token != JsonToken.CLOSE_BRACE) {
@@ -250,9 +253,20 @@ object JsonChecks {
         /** The string token at [offset] of [length] read as its value: its escapes undone, as jsonc-parser's getTokenValue gives it. */
         private fun value(offset: Int, length: Int): String {
             val end = (offset + length).coerceAtMost(text.length)
+            val start = offset + 1
             val inner = if (end - offset >= 2 && text[end - 1] == '"') end - 1 else end
-            val out = StringBuilder()
-            var i = offset + 1
+            if (start >= inner) return ""
+            var escape = -1
+            for (i in start until inner) {
+                if (text[i] == '\\') {
+                    escape = i
+                    break
+                }
+            }
+            if (escape < 0) return text.subSequence(start, inner).toString()
+            val out = StringBuilder(inner - start)
+            out.append(text, start, escape)
+            var i = escape
             while (i < inner) {
                 val c = text[i]
                 if (c == '\\' && i + 1 < inner) {
@@ -262,7 +276,13 @@ object JsonChecks {
                         'n' -> out.append('\n')
                         'r' -> out.append('\r')
                         't' -> out.append('\t')
-                        'u' -> if (i + 6 <= inner) text.substring(i + 2, i + 6).toIntOrNull(16)?.let { out.append(it.toChar()); i += 4 }
+                        'u' -> if (i + 6 <= inner) {
+                            val code = hex4(i + 2)
+                            if (code >= 0) {
+                                out.append(code.toChar())
+                                i += 4
+                            }
+                        }
                         else -> out.append(e)
                     }
                     i += 2
@@ -272,6 +292,21 @@ object JsonChecks {
                 }
             }
             return out.toString()
+        }
+
+        private fun hex4(from: Int): Int {
+            var value = 0
+            for (i in 0 until 4) {
+                val c = text[from + i]
+                val digit = when (c) {
+                    in '0'..'9' -> c - '0'
+                    in 'a'..'f' -> c - 'a' + 10
+                    in 'A'..'F' -> c - 'A' + 10
+                    else -> return -1
+                }
+                value = (value shl 4) or digit
+            }
+            return value
         }
     }
 }

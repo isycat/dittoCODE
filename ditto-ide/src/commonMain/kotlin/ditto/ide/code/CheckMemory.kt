@@ -12,8 +12,8 @@ object CheckMemory {
     /** TOML's syntax tree and tables (25 measured). */
     const val TOML = 30
 
-    /** JSON's checks (3 measured). */
-    const val JSON = 4
+    /** JSON's checks: streamed in place over LinesText without copying the text. */
+    const val JSON = 1
 
     fun fits(chars: Int, bytesPerChar: Int, heap: Long = maxHeapBytes()): Boolean =
         chars.toLong() * bytesPerChar <= heap / 4

@@ -11,7 +11,7 @@ internal enum class JsonScanError { NONE, UNEXPECTED_END_OF_COMMENT, UNEXPECTED_
  * jsonc-parser's scanner, trivia included: each token's kind, where it starts and how long it is, and what went wrong
  * reading it ([scanError]), for JSON's formatter ([JsonFormat]) and its checks ([JsonChecks]).
  */
-internal class JsonScanner(val text: String) {
+internal class JsonScanner(val text: CharSequence) {
     private val length = text.length
     private var pos = 0
     var tokenOffset = 0
@@ -102,10 +102,10 @@ internal class JsonScanner(val text: String) {
                     code = at(pos)
                 }
                 if (tokenOffset != pos) {
-                    return when (text.substring(tokenOffset, pos)) {
-                        "true" -> JsonToken.TRUE
-                        "false" -> JsonToken.FALSE
-                        "null" -> JsonToken.NULL
+                    return when {
+                        matches(tokenOffset, pos, "true") -> JsonToken.TRUE
+                        matches(tokenOffset, pos, "false") -> JsonToken.FALSE
+                        matches(tokenOffset, pos, "null") -> JsonToken.NULL
                         else -> JsonToken.UNKNOWN
                     }
                 }
@@ -189,6 +189,12 @@ internal class JsonScanner(val text: String) {
             } else break
         }
         return digits >= count
+    }
+
+    private fun matches(from: Int, to: Int, word: String): Boolean {
+        if (to - from != word.length) return false
+        for (i in 0 until word.length) if (text[from + i] != word[i]) return false
+        return true
     }
 
     private fun isUnknownContentCharacter(code: Int): Boolean {
