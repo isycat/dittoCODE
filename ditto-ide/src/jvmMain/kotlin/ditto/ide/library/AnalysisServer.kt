@@ -108,6 +108,7 @@ private object LibraryRest {
                 Thread.sleep(1_000)
                 if (rested || System.nanoTime() - last < QUIET_MILLIS * 1_000_000 || GradleBuilds.analysing()) continue
                 rested = true
+                ditto.ide.code.kotlin.KotlinMentions.clearCache()
                 System.gc()
             }
         }

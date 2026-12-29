@@ -81,8 +81,9 @@ internal class KotlinMentions private constructor(private val groups: List<Group
 
     /** What the names in [file] can stand for: its package and its imports. */
     private class FileNames(val file: KtFile) {
-        val words = Words(file.text)
-        val seesAnyway = "INVISIBLE_" in file.text
+        private val fullText = file.getUserData(KotlinAnalysis.FULL_SOURCE_TEXT) ?: file.text
+        val words = Words.of(fullText)
+        val seesAnyway = "INVISIBLE_" in fullText
         private val pack = file.packageFqName.asString()
         // What is not Kotlin's own file (a script, a dialect's file) may be given imports it does not write.
         private val all = !file.name.endsWith(".kt")
@@ -347,6 +348,9 @@ internal class KotlinMentions private constructor(private val groups: List<Group
         /** Reads what is looked for in [file] once, whichever declarations are looked for: files can be read side by side. */
         fun read(file: KtFile) { namesOf(file).run { declared; functions } }
 
+        /** Releases cached word tables so idle memory returns to the system. */
+        fun clearCache() = Words.clearCache()
+
         /** The functions of `Any`: an override of one gives what that does. */
         private val ANYS = setOf("equals", "hashCode", "toString")
 
@@ -372,7 +376,23 @@ internal class KotlinMentions private constructor(private val groups: List<Group
     private class Words(private val text: String) {
         private val words: ArrayList<String>
         private val starts: IntArray
-        private val signs = HashMap<String, IntArray>()
+        private val signs = java.util.concurrent.ConcurrentHashMap<String, IntArray>()
+
+        companion object {
+            private const val MAX_CACHED = 512
+            private val cache = object : LinkedHashMap<String, Words>(256, 0.75f, true) {
+                override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Words>): Boolean = size > MAX_CACHED
+            }
+
+            /** Reuses scanned words for identical source text across platforms and `mayMention`/`analyseMentions` passes. */
+            fun of(text: String): Words {
+                synchronized(cache) { cache[text] }?.let { return it }
+                val built = Words(text)
+                return synchronized(cache) { cache.putIfAbsent(text, built) ?: built }
+            }
+
+            fun clearCache() = synchronized(cache) { cache.clear() }
+        }
 
         init {
             val cap = (text.length ushr 4).coerceAtLeast(32)

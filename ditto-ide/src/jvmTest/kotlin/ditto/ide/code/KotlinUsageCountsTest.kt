@@ -576,4 +576,35 @@ class KotlinUsageCountsTest {
             analysis.close()
         }
     }
+
+    /** `analyseMentions` with `within` restricted to dependent modules keeps own peers declarations-only and still counts accurately. */
+    @Test
+    fun analyseMentionsForDependentsKeepsOwnPeersDeclarationsOnly() {
+        val dep = KotlinAnalysis.Module("dep", KotlinAnalysis.Module.Use.DEPENDENT, dependencies = listOf(KotlinAnalysis.Module.OWN))
+        val targetText = "package demo\nfun greet(): String = \"hi\"\n"
+        val peerText = "package demo\nfun helper(): String {\n    val x = greet()\n    return x\n}\n"
+        val depText = "package demo\nfun caller(): String = greet() + helper()\n"
+        ditto.ide.code.kotlin.SharedTestAnalysis.use(
+            KotlinColouring.classpath().map { it.toAbsolutePath().normalize().toFile() },
+        ) { analysis ->
+            val parsedTarget = analysis.parse("Target.kt", targetText)
+            val mentions = KotlinUsages.countedMentions(parsedTarget)!!
+            val sources = listOf(
+                KotlinAnalysis.Source("Target.kt", targetText),
+                KotlinAnalysis.Source("Peer.kt", peerText),
+                KotlinAnalysis.Source("Caller.kt", depText, dep),
+            )
+            // Only dependent module asked for: own peer (index 1) stays declarations-only.
+            val module = analysis.analyseMentions(sources, mentions, within = { it == 2 })
+            val counts = KotlinUsages.counts(module, 0) { it == 2 }
+            assertEquals(1, counts.single().count)
+            val peerTree = module[0]!!.others.first { it.name == "Peer.kt" }
+            assertEquals(peerText, peerTree.getUserData(KotlinAnalysis.FULL_SOURCE_TEXT), "own peer stayed declarations-only")
+            // `declaredText` matches whether derived from declarations-only or whole parse.
+            assertEquals(
+                KotlinUsages.declaredText(analysis.parse("Peer.kt", peerText)),
+                analysis.declaredText(sources[1]),
+            )
+        }
+    }
 }

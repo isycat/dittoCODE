@@ -294,8 +294,11 @@ class KotlinAnalysis(
 
     /** [source]'s own text without its functions' bodies ([KotlinUsages.declaredText]), from its tree as last parsed. */
     @Synchronized
-    internal fun declaredText(source: Source): String =
-        KotlinUsages.declaredText(parsedLast[Parsed(source.module?.name, source.name, source.text, whole = true)] ?: parse(source.name, source.text))
+    internal fun declaredText(source: Source): String = KotlinUsages.declaredText(
+        parsedLast[Parsed(source.module?.name, source.name, source.text, whole = false)]
+            ?: parsedLast[Parsed(source.module?.name, source.name, source.text, whole = true)]
+            ?: parseDeclarations(source.name, source.text),
+    )
 
     /** The names of the last [Module.Use.DEPENDENT] modules read. */
     private var dependents: Set<String> = emptySet()
@@ -1068,9 +1071,10 @@ class KotlinAnalysis(
         sources: List<Source>, mentions: KotlinMentions?, at: Int? = null, within: (Int) -> Boolean, next: (Int) -> Boolean = within, stop: () -> Boolean = { false },
     ): List<Resolved?> = releasedOnFailure {
         val whole = wholeModules(sources, next)
-        val files = parsedAll(sources, whole)
+        val ownWhole = sources.indices.any { it > 0 && sources[it].module == null && (within(it) || next(it)) } || reusesWholeOwn(sources)
+        val files = parsedAll(sources, whole, ownWhole = ownWhole)
         val before = moduleSessions(sources, files, whole, stop)
-        val own = ownModule(sources, files, before, keep = true, stop = stop)
+        val own = ownModule(sources, files, before, ownWhole = ownWhole, keep = true, stop = stop)
         for (file in own.files) before.ofFile[file] = own
         val using = mentions?.let { namesRead(files); if (stop()) throw java.util.concurrent.CancellationException("the analysis was stopped"); it.within(files, others = hasJava) }
         // Of the modules that can use this one, those whose code asked for may: no other gives a use, but as what those are over.
