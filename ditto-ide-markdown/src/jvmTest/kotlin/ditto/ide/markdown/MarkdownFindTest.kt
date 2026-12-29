@@ -79,6 +79,9 @@ class MarkdownFindTest {
         scene.key(VK_ENTER, SHIFT_DOWN_MASK)
         scene.frames(12)
         assertEquals(source(4), scene.selected(document))
+        // The first Escape empties the search field, the next closes Find.
+        scene.key(VK_ESCAPE)
+        scene.frames(5)
         scene.key(VK_ESCAPE)
         scene.frames(5)
         assertNull(document.editor.found)
