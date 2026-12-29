@@ -1,10 +1,16 @@
 import java.io.ByteArrayOutputStream
 import ditto.gradle.fileServices
 import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.nio.file.attribute.FileTime
 import java.net.URI
 import java.security.MessageDigest
+import java.util.zip.CRC32
 import java.util.zip.GZIPInputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
 import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
 import ditto.gradle.linuxFront
 import ditto.gradle.packagingToolJars
 import ditto.gradle.singleFileTask
@@ -228,11 +234,82 @@ everySystemNotices.configure {
 // What a package is made of is made by every check too: a break there otherwise shows only as the next package is built.
 tasks.named("check") { dependsOn(everySystemNotices, "packageJars", "dittoCodeIcons", "ideSplash") }
 
+/**
+ * Rewrites unsigned jars with every entry stored uncompressed (`STORED`), letting the single-file launcher's zstd
+ * compressor shrink class files and resources directly instead of carrying incompressible deflated zip streams (IDE-169).
+ * Lives in a standalone object so Gradle's configuration cache captures no script reference.
+ */
+object StoredJars {
+    fun store(directory: File) {
+        val epoch = FileTime.fromMillis(0)
+        directory.listFiles { file -> file.isFile && file.name.endsWith(".jar") }.orEmpty().sorted().forEach { jar ->
+            rewrite(jar, epoch)?.let { stored ->
+                Files.move(stored.toPath(), jar.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            }
+        }
+    }
+
+    private fun rewrite(jar: File, epoch: FileTime): File? {
+        ZipFile(jar).use { zip ->
+            val entries = zip.entries().asSequence().toList()
+            val signed = entries.any { entry ->
+                entry.name.startsWith("META-INF/", ignoreCase = true) &&
+                    listOf(".sf", ".rsa", ".dsa", ".ec").any { entry.name.endsWith(it, ignoreCase = true) }
+            }
+            if (signed || entries.none { it.method != ZipEntry.STORED }) return null
+            val ordered = entries.sortedWith(
+                compareBy<ZipEntry> {
+                    when (it.name) {
+                        "META-INF/" -> 0
+                        "META-INF/MANIFEST.MF" -> 1
+                        else -> 2
+                    }
+                }.thenBy { it.name },
+            )
+            val out = jar.resolveSibling("${jar.name}.store.tmp")
+            val seen = HashSet<String>(ordered.size)
+            val crc = CRC32()
+            try {
+                ZipOutputStream(out.outputStream().buffered()).use { target ->
+                    for (entry in ordered) {
+                        if (!seen.add(entry.name)) continue
+                        val bytes = if (entry.isDirectory) ByteArray(0) else zip.getInputStream(entry).use { it.readAllBytes() }
+                        crc.reset()
+                        crc.update(bytes)
+                        val copy = ZipEntry(entry.name).apply {
+                            method = ZipEntry.STORED
+                            size = bytes.size.toLong()
+                            compressedSize = bytes.size.toLong()
+                            this.crc = crc.value
+                            lastModifiedTime = epoch
+                        }
+                        target.putNextEntry(copy)
+                        if (bytes.isNotEmpty()) target.write(bytes)
+                        target.closeEntry()
+                    }
+                }
+            } catch (failure: Throwable) {
+                out.delete()
+                throw failure
+            }
+            return out
+        }
+    }
+}
+
 // The JDK's parameter names the IDE shows, which its runtime image has no sources for (ditto-ide's build).
+// Windows and Linux ship as zstd-compressed single-file launchers, where storing unsigned jars cuts >50 MB (IDE-169);
+// macOS ships an unpacked .app bundle, so it keeps jars deflated.
+val storePackageJars = !ditto.gradle.Packaging.TARGET_OS.startsWith("Mac")
 tasks.named<Sync>("packageJars") {
+    inputs.property("storePackageJars", storePackageJars)
     from(project(":ditto-ide").tasks.named("jdkParameterNamesJar"))
     from(project(":ditto-ide").tasks.named("rustAnalyzer"))
     from(slangd)
+    if (storePackageJars) {
+        val jarsDir = destinationDir
+        doLast { StoredJars.store(jarsDir) }
+    }
 }
 
 /** dittoCODE's mark as its launcher wears it (ditto.ide.app.DittoCodeIcons), into build/icons. */
