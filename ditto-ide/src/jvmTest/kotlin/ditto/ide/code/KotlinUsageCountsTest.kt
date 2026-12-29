@@ -607,4 +607,44 @@ class KotlinUsageCountsTest {
             )
         }
     }
+
+    /** Unmatched DEPENDENT files stay declarations-only in `analyseMentions`, while cross-file typealias matches upgrade cleanly. */
+    @Test
+    fun analyseMentionsBlanksUnmatchedDependentFilesAndUpgradesTypealiasMatches() {
+        val dep = KotlinAnalysis.Module("depBlank", KotlinAnalysis.Module.Use.DEPENDENT, dependencies = listOf(KotlinAnalysis.Module.OWN))
+        val targetText = "package demo\nclass Target { fun ping(): Int = 1 }\n"
+        val aliasText = "package demo\ntypealias TargetAlias = Target\n"
+        val unrelatedText = "package demo\nfun unrelated(): Int {\n    val a = 1\n    return a + 2\n}\n"
+        val useAliasText = "package demo\nprivate fun makeAlias(): TargetAlias = TargetAlias()\nfun run(): Int {\n    val t = makeAlias()\n    return t.ping()\n}\n"
+        ditto.ide.code.kotlin.SharedTestAnalysis.use(
+            KotlinColouring.classpath().map { it.toAbsolutePath().normalize().toFile() },
+        ) { analysis ->
+            val parsedTarget = analysis.parse("Target.kt", targetText)
+            val decls = KotlinUsages.counted(parsedTarget)
+            val targetIdx = decls.indexOfFirst { it.name == "Target" }
+            val pingIdx = decls.indexOfFirst { it.name == "ping" }
+            val mentions = KotlinUsages.countedMentions(parsedTarget) { it == targetIdx || it == pingIdx }!!
+            val sources = listOf(
+                KotlinAnalysis.Source("Target.kt", targetText),
+                KotlinAnalysis.Source("Alias.kt", aliasText),
+                KotlinAnalysis.Source("Unrelated.kt", unrelatedText, dep),
+                KotlinAnalysis.Source("UseAlias.kt", useAliasText, dep),
+            )
+            val module = analysis.analyseMentions(sources, mentions, within = { it >= 2 })
+            assertEquals(null, module[2], "unrelated dependent file skipped")
+            val counts = KotlinUsages.counts(module, 0) { it >= 2 }
+            assertEquals(1, counts[targetIdx].count, "cross-file typealias constructor call counted in upgraded dependent file")
+            assertEquals(1, counts[pingIdx].count, "member call via private helper returning cross-file typealias counted")
+            // Check Unrelated.kt stayed blanked in lastMade while UseAlias.kt was upgraded to whole.
+            val lastMadeField = KotlinAnalysis::class.java.getDeclaredField("lastMade").apply { isAccessible = true }
+            val made = (lastMadeField.get(analysis) as Map<*, *>)["depBlank"]!!
+            val filesField = made.javaClass.getDeclaredField("files").apply { isAccessible = true }
+            @Suppress("UNCHECKED_CAST")
+            val depFiles = filesField.get(made) as List<org.jetbrains.kotlin.psi.KtFile>
+            val unrelatedTree = depFiles.first { it.name == "Unrelated.kt" }
+            val useAliasTree = depFiles.first { it.name == "UseAlias.kt" }
+            assertEquals(unrelatedText, unrelatedTree.getUserData(KotlinAnalysis.FULL_SOURCE_TEXT), "unrelated dependent file stayed declarations-only")
+            assertEquals(null, useAliasTree.getUserData(KotlinAnalysis.FULL_SOURCE_TEXT), "typealias-matched dependent file upgraded to whole")
+        }
+    }
 }

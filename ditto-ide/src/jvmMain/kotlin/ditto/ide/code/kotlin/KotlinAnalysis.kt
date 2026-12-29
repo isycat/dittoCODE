@@ -252,13 +252,14 @@ class KotlinAnalysis(
             KotlinDialects.isScript(name) -> name.substringBeforeLast('.') + ".kts"
             // A script (`build.gradle.kts`) is configured by its path, which only a file with a virtual file has.
             name.endsWith(".kts") -> name
-            else -> return factory.createFile(name, text)
+            else -> return factory.createFile(name, text).also { it.putUserData(SOURCE_TEXT, text) }
         }
         val source = object : LightVirtualFile(unit, KotlinFileType.INSTANCE, text) {
             override fun getPath(): String = name
         }
         // Physical, so the file is given its virtual file, whose path the IR, and so the shader compiler, names it by.
-        return (PsiFileFactory.getInstance(environment.project) as PsiFileFactoryImpl).trySetupPsiForFile(source, KotlinLanguage.INSTANCE, true, false) as KtFile
+        return ((PsiFileFactory.getInstance(environment.project) as PsiFileFactoryImpl).trySetupPsiForFile(source, KotlinLanguage.INSTANCE, true, false) as KtFile)
+            .also { it.putUserData(SOURCE_TEXT, text) }
     }
 
     /**
@@ -270,7 +271,10 @@ class KotlinAnalysis(
     private fun parseDeclarations(name: String, text: String): KtFile {
         if (!name.endsWith(".kt")) return parse(name, text)
         val blanked = KotlinBodyBlanker.blank(text) ?: return parse(name, text)
-        return parse(name, blanked).also { it.putUserData(FULL_SOURCE_TEXT, text) }
+        return parse(name, blanked).also {
+            it.putUserData(FULL_SOURCE_TEXT, text)
+            it.putUserData(SOURCE_TEXT, text)
+        }
     }
 
     /** What a tree was parsed from: [whole], or its declarations alone ([parseDeclarations]). */
@@ -308,10 +312,13 @@ class KotlinAnalysis(
      * declarations: [parseDeclarations], side by side), each tree of a module, name and text the last analysis had given
      * again; kept for the next where [keep].
      */
-    private fun parsedAll(sources: List<Source>, whole: Set<Module>, ownWhole: Boolean = true, keep: Boolean = true): ArrayList<KtFile> {
+    private fun parsedAll(sources: List<Source>, whole: Set<Module>, ownWhole: Boolean = true, keep: Boolean = true): ArrayList<KtFile> =
+        parsedAll(sources, BooleanArray(sources.size) { i -> sources[i].module.let { if (it == null) (i == 0 || ownWhole) else it in whole } }, keep)
+
+    private fun parsedAll(sources: List<Source>, wholeFiles: BooleanArray, keep: Boolean = true): ArrayList<KtFile> {
         val now = HashMap<Parsed, KtFile>(sources.size * 2)
         // By module too: a module depended on keeps its own trees ([lastMade]), never one of the analysed module.
-        val keys = sources.mapIndexed { i, it -> Parsed(it.module?.name, it.name, it.text, if (it.module == null) (i == 0 || ownWhole) else it.module in whole) }
+        val keys = sources.mapIndexed { i, it -> Parsed(it.module?.name, it.name, it.text, wholeFiles[i]) }
         fun parseKey(key: Parsed) = if (key.whole) parse(key.name, key.text) else parseDeclarations(key.name, key.text)
         val missing = keys.filterTo(LinkedHashSet()) { it !in parsedLast }
         val parsed = if (missing.size > 1) missing.associateWith { key ->
@@ -328,8 +335,8 @@ class KotlinAnalysis(
             // The trees of the modules that use the analysed one stay for the next count of its uses.
             if (sources.any { it.module?.use == Module.Use.DEPENDENT }) dependents = sources.mapNotNullTo(HashSet()) { source -> source.module?.takeIf { it.use == Module.Use.DEPENDENT }?.name }
             else for ((key, tree) in parsedLast) if (key.module in dependents) now.putIfAbsent(key, tree)
-            // Unchanged peer declarations stay cached across whole-module passes (usage counts) so the next edit does not re-blank them.
-            for ((key, tree) in parsedLast) if (key.module == null && !key.whole && Parsed(null, key.name, key.text, true) in now) now.putIfAbsent(key, tree)
+            // Unchanged declarations-only trees stay cached across whole-module passes so the next edit or pass does not re-blank them.
+            for ((key, tree) in parsedLast) if (!key.whole && Parsed(key.module, key.name, key.text, true) in now) now.putIfAbsent(key, tree)
             parsedLast = now
         } else {
             // Passing text is only target's (sources[0]); peer files' trees stay cached for subsequent completions,
@@ -820,7 +827,10 @@ class KotlinAnalysis(
      * module ([Module.Use.DEPENDENT]) are left out, and made after it: given [over], the sessions made before and
      * the analysed module's, those [asked] for, with what they are compiled against.
      */
-    private fun moduleSessions(sources: List<Source>, parsed: MutableList<KtFile>, whole: Set<Module>, stop: () -> Boolean = { false }, over: Pair<Sessions, FirSession>? = null, asked: (Module) -> Boolean = { true }): Sessions {
+    private fun moduleSessions(sources: List<Source>, parsed: MutableList<KtFile>, whole: Set<Module>, stop: () -> Boolean = { false }, over: Pair<Sessions, FirSession>? = null, asked: (Module) -> Boolean = { true }): Sessions =
+        moduleSessions(sources, parsed, BooleanArray(sources.size) { i -> sources[i].module?.let { it in whole } == true }, stop, over, asked)
+
+    private fun moduleSessions(sources: List<Source>, parsed: MutableList<KtFile>, wholeFiles: BooleanArray, stop: () -> Boolean = { false }, over: Pair<Sessions, FirSession>? = null, asked: (Module) -> Boolean = { true }): Sessions {
         val byModule = java.util.IdentityHashMap<Module, MutableList<Int>>()
         for (i in sources.indices) sources[i].module?.let { byModule.getOrPut(it) { ArrayList() } += i }
         val made = java.util.IdentityHashMap<Module, FirSession>()
@@ -852,13 +862,14 @@ class KotlinAnalysis(
             val texts = own.map { sources[it].name to sources[it].text }
             val over = dependencies + friends + dependsOn
             val built = lastMade[module.name]?.takeIf { kept ->
-                kept.use == module.use && kept.plugins == module.compilerPlugins && (kept.whole || module !in whole) && kept.texts == texts && kept.over.size == over.size &&
-                    kept.over.indices.all { kept.over[it] === over[it] }
+                kept.use == module.use && kept.plugins == module.compilerPlugins && kept.texts == texts && kept.over.size == over.size &&
+                    kept.over.indices.all { kept.over[it] === over[it] } &&
+                    own.indices.all { j -> !wholeFiles[own[j]] || kept.files[j].getUserData(FULL_SOURCE_TEXT) == null }
             } ?: run {
                 lastMade.remove(module.name)
                 val session = sourceSession(dependencies, Name.special("<${module.name} of $MODULE>"), friends, dependsOn, extensionRegistrars = registrarsOf(module))
                 val files = own.map(parsed::get)
-                made(module.use, module in whole, texts, over, files, session, stop, module.compilerPlugins).also { lastMade[module.name] = it }
+                made(module.use, own.all { wholeFiles[it] }, texts, over, files, session, stop, module.compilerPlugins).also { lastMade[module.name] = it }
             }
             for ((j, i) in own.withIndex()) {
                 parsed[i] = built.files[j]
@@ -1073,20 +1084,59 @@ class KotlinAnalysis(
     ): List<Resolved?> = releasedOnFailure {
         val whole = wholeModules(sources, next)
         val ownWhole = sources.indices.any { it > 0 && sources[it].module == null && (within(it) || next(it)) } || reusesWholeOwn(sources)
-        val files = parsedAll(sources, whole, ownWhole = ownWhole)
-        val before = moduleSessions(sources, files, whole, stop)
+        val wholeFiles = BooleanArray(sources.size) { i ->
+            val module = sources[i].module
+            when {
+                module == null -> i == 0 || ownWhole
+                module.use == Module.Use.DEPENDENT ->
+                    mentions == null || ((within(i) || next(i)) && mentions.mayBeIn(sources[i].name, sources[i].text, seesInternals(module)))
+                else -> module in whole
+            }
+        }
+        val files = parsedAll(sources, wholeFiles)
+        val before = moduleSessions(sources, files, wholeFiles, stop)
         val own = ownModule(sources, files, before, ownWhole = ownWhole, keep = true, stop = stop)
         for (file in own.files) before.ofFile[file] = own
         val using = mentions?.let { namesRead(files); if (stop()) throw java.util.concurrent.CancellationException("the analysis was stopped"); it.within(files, others = hasJava) }
+        val mentionFiles = files.toList()
         // Of the modules that can use this one, those whose code asked for may: no other gives a use, but as what those are over.
         val may = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Module, Boolean>())
-        if (using != null) for (i in sources.indices) sources[i].module?.takeIf { it.use == Module.Use.DEPENDENT && within(i) && it !in may }?.let { module ->
+        val matched = BooleanArray(sources.size)
+        val upgrade = ArrayList<Int>()
+        if (using != null) for (i in 1 until sources.size) {
+            if (!within(i)) continue
             if (stop()) throw java.util.concurrent.CancellationException("the analysis was stopped")
-            if (using.inFile(files[i], seesInternals(module))) may += module
+            val module = sources[i].module
+            val inFile = using.inFile(mentionFiles[i], seesInternals(module))
+            matched[i] = inFile
+            if (inFile && module != null && module.use == Module.Use.DEPENDENT) {
+                may += module
+                if (!wholeFiles[i]) {
+                    wholeFiles[i] = true
+                    upgrade += i
+                }
+            }
         }
-        val sessions = if (may.isEmpty()) before else moduleSessions(sources, files, whole, stop, before to own.session, may::contains)
+        // Rare case: a DEPENDENT file matched only through a cross-file typealias or alias; parse its bodies before building FIR.
+        if (upgrade.isNotEmpty()) {
+            val upgraded = if (upgrade.size > 1) upgrade.associateWith { idx ->
+                val src = sources[idx]
+                val key = Parsed(src.module?.name, src.name, src.text, whole = true)
+                parsedLast[key]?.let { java.util.concurrent.CompletableFuture.completedFuture(it) }
+                    ?: java.util.concurrent.CompletableFuture.supplyAsync({ parse(src.name, src.text) }, treeBuilders)
+            } else emptyMap()
+            for (each in upgraded.values) runCatching { each.join() }
+            for (idx in upgrade) {
+                val src = sources[idx]
+                val key = Parsed(src.module?.name, src.name, src.text, whole = true)
+                val tree = upgraded[idx]?.join() ?: parsedLast[key] ?: parse(src.name, src.text)
+                parsedLast[key] = tree
+                files[idx] = tree
+            }
+        }
+        val sessions = if (may.isEmpty()) before else moduleSessions(sources, files, wholeFiles, stop, before to own.session, may::contains)
         files.mapIndexed { i, file ->
-            if (i != 0 && (using == null || !within(i))) return@mapIndexed null
+            if (i != 0 && (using == null || !matched[i])) return@mapIndexed null
             if (stop()) throw java.util.concurrent.CancellationException("the analysis was stopped")
             val made = sessions.ofFile[file] ?: return@mapIndexed null
             val fir = made.firOf(file)
@@ -1094,11 +1144,12 @@ class KotlinAnalysis(
                 if (within(0)) made.resolution.resolveBodies(fir)
             } else {
                 val internals = seesInternals(sources[i].module)
+                val mentionFile = mentionFiles[i]
                 val any = made.resolution.resolveBodiesOf(fir, stop) { member ->
                     val range = member.source?.let { org.jetbrains.kotlin.com.intellij.openapi.util.TextRange(it.startOffset, it.endOffset) }
-                    range != null && (i == 0 && at!! in range.startOffset..range.endOffset || using?.inMember(file, range, internals) == true)
+                    range != null && (i == 0 && at!! in range.startOffset..range.endOffset || using?.inMember(mentionFile, range, internals) == true)
                 }
-                if (!any && i != 0 && !using!!.betweenMembers(file, internals)) return@mapIndexed null
+                if (!any && i != 0 && !using!!.betweenMembers(mentionFile, internals)) return@mapIndexed null
             }
             Resolved(file, made.session, fir, if (i == 0) files - file else emptyList(), made.scope, classpath).also { index(it, made.resolution) }
         }
@@ -1364,6 +1415,9 @@ class KotlinAnalysis(
     companion object {
         /** Original unblanked source text attached to declarations-only [KtFile]s ([parseDeclarations]), for on-demand body inspection ([InterfaceInline]). */
         internal val FULL_SOURCE_TEXT = org.jetbrains.kotlin.com.intellij.openapi.util.Key.create<String>("ditto.ide.fullSourceText")
+
+        /** Source text attached to every parsed [KtFile] so [KotlinMentions] never reconstructs `file.text` from the PSI tree. */
+        internal val SOURCE_TEXT = org.jetbrains.kotlin.com.intellij.openapi.util.Key.create<String>("ditto.ide.sourceText")
 
         /** The name of the diagnostic a file the compiler failed on is given. */
         const val FAILED = "ANALYSIS_FAILED"
