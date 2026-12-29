@@ -26,6 +26,7 @@ internal object AnalysisServer {
     fun start(properties: ByteArray) {
         for ((name, value) in AnalysisMessages.properties(properties)) System.setProperty(name, value)
         GradleBuilds.runs = AskedGradle
+        KotlinColouring.onReleased = LibraryRest::used
         LibraryRest.start()
     }
 

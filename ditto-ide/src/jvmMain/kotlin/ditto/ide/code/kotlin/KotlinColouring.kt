@@ -193,6 +193,10 @@ object KotlinColouring {
         }
     }
 
+    /** Called whenever compiler environments are released, so [ditto.ide.library.AnalysisServer] can reclaim the freed heap once quiet. */
+    @Volatile
+    internal var onReleased: () -> Unit = {}
+
     /** Frees all that is held, for a program that asks no more here. */
     internal fun release() {
         executor.execute(::releaseAll)
@@ -200,6 +204,7 @@ object KotlinColouring {
 
     /** Frees the compiler's environments and what was kept of their analyses. On the analysis thread. */
     private fun releaseAll() {
+        val had = analyses.isNotEmpty() || kept.isNotEmpty() || latest.isNotEmpty() || beyond.isNotEmpty()
         kept.clear()
         KotlinOccurrences.forget()
         analyses.values.forEach(KotlinAnalysis::close)
@@ -207,6 +212,7 @@ object KotlinColouring {
         latest.clear()
         beyond.clear()
         read.clear()
+        if (had) onReleased()
     }
 
     /** The analysis over what [file] is analysed against, made the first time one is needed. */
@@ -226,10 +232,23 @@ object KotlinColouring {
      * megabytes beside them, as does the code that can use a file. A file analysed against one of them has it made again.
      */
     private fun freeOthers(used: KotlinAnalysis? = null) {
-        val usage = memory?.usage ?: return
-        if (usage.max <= 0 || usage.used < usage.max * SHORT_OF_MEMORY) return
+        if (!shortOfMemory()) return
         val freed = analyses.values.filter { one -> one !== used && kept.values.none { it.analysis === one } }
         free(freed)
+    }
+
+    /**
+     * Whether heap occupancy has passed [SHORT_OF_MEMORY]: reads the long-lived memory pool where the runtime exposes
+     * one (HotSpot), else falls back to [Runtime] (GraalVM native image, where no pool supports usage thresholds).
+     */
+    internal fun shortOfMemory(): Boolean {
+        val usage = memory?.usage
+        if (usage != null && usage.max > 0) return usage.used >= usage.max * SHORT_OF_MEMORY
+        val runtime = Runtime.getRuntime()
+        val max = runtime.maxMemory()
+        if (max <= 0 || max == Long.MAX_VALUE) return false
+        val used = runtime.totalMemory() - runtime.freeMemory()
+        return used >= max * SHORT_OF_MEMORY
     }
 
     /**
@@ -245,6 +264,7 @@ object KotlinColouring {
         latest.values.removeAll(all)
         KotlinOccurrences.forget()
         freed.forEach(KotlinAnalysis::close)
+        onReleased()
     }
 
     // What each file was last analysed against ([freeLeft]). On the analysis thread.
@@ -284,7 +304,8 @@ object KotlinColouring {
             kept.values.removeIf { it.analysis === freed }
             latest.values.removeIf { it === freed }
             KotlinOccurrences.forget()
-                freed.close()
+            freed.close()
+            onReleased()
             return true
         }
     }

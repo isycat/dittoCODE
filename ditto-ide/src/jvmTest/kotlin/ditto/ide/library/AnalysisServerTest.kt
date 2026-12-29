@@ -82,4 +82,23 @@ class AnalysisServerTest {
         }.await()
         assertEquals("there is no Java", withTimeout(10_000) { read.await() }.message)
     }
+
+    /** Releasing compiler environments notifies the release hook so idle native heap collection wakes up. */
+    @Test
+    fun releasingEnvironmentsNotifiesReleaseHook() = runBlocking {
+        val before = ditto.ide.code.kotlin.KotlinColouring.onReleased
+        val notified = kotlinx.coroutines.CompletableDeferred<Unit>()
+        try {
+            ditto.ide.code.kotlin.KotlinColouring.onReleased = { notified.complete(Unit) }
+            val file = Path.of("ReleaseHookTest.kt")
+            val doc = ditto.ide.code.kotlin.KotlinFollow.newDocument()
+            ditto.ide.code.kotlin.KotlinColouring.colour(doc, file, "fun releaseHookTest() = 1\n", null, emptyMap())
+            ditto.ide.code.kotlin.KotlinColouring.forget(doc)
+            ditto.ide.code.kotlin.KotlinColouring.release()
+            withTimeout(10_000) { notified.await() }
+            assertEquals(0, ditto.ide.code.kotlin.KotlinColouring.environments())
+        } finally {
+            ditto.ide.code.kotlin.KotlinColouring.onReleased = before
+        }
+    }
 }
