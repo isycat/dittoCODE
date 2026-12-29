@@ -1036,9 +1036,10 @@ class KotlinAnalysis(
     @Synchronized
     fun analyseModule(sources: List<Source>, bodies: (Int) -> Boolean = { true }, stop: () -> Boolean = { false }): List<Resolved> {
         val whole = wholeModules(sources, bodies)
-        val files = parsedAll(sources, whole)
+        val ownWhole = sources.indices.any { it > 0 && sources[it].module == null && bodies(it) } || reusesWholeOwn(sources)
+        val files = parsedAll(sources, whole, ownWhole = ownWhole)
         val before = moduleSessions(sources, files, whole, stop)
-        val own = ownModule(sources, files, before, keep = true, stop = stop)
+        val own = ownModule(sources, files, before, ownWhole = ownWhole, keep = true, stop = stop)
         for (file in own.files) before.ofFile[file] = own
         val sessions = if (sources.none { it.module?.use == Module.Use.DEPENDENT }) before else moduleSessions(sources, files, whole, stop, before to own.session)
         return files.mapIndexed { i, file ->
@@ -1048,7 +1049,7 @@ class KotlinAnalysis(
                 if (stop()) throw java.util.concurrent.CancellationException("the analysis was stopped")
                 made.resolution.resolveBodies(fir)
             }
-            Resolved(file, made.session, fir, files - file, made.scope, classpath).also { index(it, made.resolution) }
+            Resolved(file, made.session, fir, if (i == 0) files - file else emptyList(), made.scope, classpath).also { index(it, made.resolution) }
         }
     }
 
