@@ -354,8 +354,6 @@ internal class KotlinMentions private constructor(private val groups: List<Group
 
         private val ASCII_START = BooleanArray(128) { Character.isJavaIdentifierStart(it) }
         private val ASCII_PART = BooleanArray(128) { Character.isJavaIdentifierPart(it) }
-        private fun isIdentStart(c: Char): Boolean = if (c.code < 128) ASCII_START[c.code] else Character.isJavaIdentifierStart(c)
-        private fun isIdentPart(c: Char): Boolean = if (c.code < 128) ASCII_PART[c.code] else Character.isJavaIdentifierPart(c)
 
         // What the code that calls an operator by its convention is written with, one character of it at least.
         // Not `equals`: the compiler resolves `==` to no function, so it is no use of one ([KotlinAnalysis.Resolved.operatorUses]).
@@ -378,33 +376,45 @@ internal class KotlinMentions private constructor(private val groups: List<Group
 
         init {
             val cap = (text.length ushr 4).coerceAtLeast(32)
-            words = ArrayList(cap)
+            val list = ArrayList<String>(cap)
             val once = HashMap<String, String>(cap)
             var at = IntArray(cap)
-            fun add(from: Int, start: Int, end: Int) {
-                if (words.size == at.size) at = at.copyOf(at.size * 2)
-                at[words.size] = from
-                val word = text.substring(start, end)
-                words += once.putIfAbsent(word, word) ?: word
-            }
+            val asciiStart = ASCII_START
+            val asciiPart = ASCII_PART
             var i = 0
             val length = text.length
             while (i < length) {
                 val c = text[i]
-                if (!isIdentStart(c)) {
+                val isStart = if (c.code < 128) asciiStart[c.code] else Character.isJavaIdentifierStart(c)
+                if (!isStart) {
                     // A name written in backticks may hold any other character.
                     if (c == '`') {
                         val end = text.indexOf('`', i + 1)
-                        if (end > i + 1) add(i, i + 1, end)
+                        if (end > i + 1) {
+                            val size = list.size
+                            if (size == at.size) at = at.copyOf(at.size * 2)
+                            at[size] = i
+                            val word = text.substring(i + 1, end)
+                            list += once.putIfAbsent(word, word) ?: word
+                        }
                     }
                     i++
                     continue
                 }
                 val start = i++
-                while (i < length && isIdentPart(text[i])) i++
-                add(start, start, i)
+                while (i < length) {
+                    val p = text[i]
+                    if (if (p.code < 128) !asciiPart[p.code] else !Character.isJavaIdentifierPart(p)) break
+                    i++
+                }
+                val size = list.size
+                if (size == at.size) at = at.copyOf(at.size * 2)
+                at[size] = start
+                val word = text.substring(start, i)
+                list += once.putIfAbsent(word, word) ?: word
             }
-            starts = at.copyOf(words.size)
+            words = list
+            starts = at.copyOf(list.size)
         }
 
         /** Whether a word that starts in [range] is one [wanted]. */

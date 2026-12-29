@@ -268,28 +268,9 @@ class KotlinAnalysis(
      * expression body, an initializer) and code that may say a contract.
      */
     private fun parseDeclarations(name: String, text: String): KtFile {
-        val whole = parse(name, text)
-        if (!name.endsWith(".kt")) return whole
-        val blank = StringBuilder(text)
-        var blanked = false
-        fun blank(body: KtBlockExpression?) {
-            val range = body?.textRange ?: return
-            if (range.endOffset - range.startOffset <= 2) return
-            if (text[range.startOffset] != '{' || text[range.endOffset - 1] != '}') return
-            val hit = text.indexOf("contract", range.startOffset)
-            if (hit in range.startOffset until range.endOffset) return
-            for (i in range.startOffset + 1 until range.endOffset - 1) if (blank[i] != '\n') { blank[i] = ' '; blanked = true }
-        }
-        fun visit(declaration: KtDeclaration) {
-            when (declaration) {
-                is KtClassOrObject -> declaration.declarations.forEach(::visit)
-                is KtProperty -> declaration.accessors.forEach { blank(it.bodyBlockExpression) }
-                is KtDeclarationWithBody -> blank(declaration.bodyBlockExpression)
-                is KtAnonymousInitializer -> blank(declaration.body as? KtBlockExpression)
-            }
-        }
-        whole.declarations.forEach(::visit)
-        return if (blanked) parse(name, blank.toString()).also { it.putUserData(FULL_SOURCE_TEXT, text) } else whole
+        if (!name.endsWith(".kt")) return parse(name, text)
+        val blanked = KotlinBodyBlanker.blank(text) ?: return parse(name, text)
+        return parse(name, blanked).also { it.putUserData(FULL_SOURCE_TEXT, text) }
     }
 
     /** What a tree was parsed from: [whole], or its declarations alone ([parseDeclarations]). */
