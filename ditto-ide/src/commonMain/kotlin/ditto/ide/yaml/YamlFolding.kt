@@ -185,6 +185,9 @@ object YamlFolding : FoldingProvider {
         var added = 0
         val tokens = tree.tokens
         val comment = YamlKinds.of(COMMENT)
+        val colon = YamlKinds.of(YamlTokenTypes.COLON)
+        val keyValueKind = YamlKinds.of(YamlElements.KEY_VALUE_PAIR).toByte()
+        val sequenceItemKind = YamlKinds.of(YamlElements.SEQUENCE_ITEM).toByte()
 
         /** The regions under [node], each moved on by [shift]. */
         fun regions(node: Int): MutableList<FoldRegion> = ArrayList<FoldRegion>().also { collect(node, it) }
@@ -197,15 +200,88 @@ object YamlFolding : FoldingProvider {
             val end = tree.offset(tree.endTokens[node])
             if (end - start < 2) return
             val type = type(node)
-            if (type === YamlElements.DOCUMENT) {
-                if (documents > 1) out += FoldRegion(start + shift, end + shift, "---")
-            } else if (type in SCALARS && multiline(node, type, start, end) ||
-                type === YamlElements.KEY_VALUE_PAIR && valueOf(node).let { it >= 0 && type(it) in COMPOUND } ||
-                type === YamlElements.SEQUENCE_ITEM && itemValueOf(node).let { it >= 0 && type(it) in COMPOUND }
-            ) {
-                out += FoldRegion(start + shift, end + shift, placeholder(nodeOf(node), text) { if (it is YamlNode.Composite && it.id == collection) added else 0 })
+            when {
+                type === YamlElements.DOCUMENT -> {
+                    if (documents > 1) out += FoldRegion(start + shift, end + shift, "---")
+                }
+                type in SCALARS -> {
+                    if (multiline(node, type, start, end)) {
+                        out += FoldRegion(start + shift, end + shift, normalise(textValue(nodeOf(node), text)))
+                    }
+                }
+                type === YamlElements.KEY_VALUE_PAIR -> {
+                    val c = Children(node)
+                    var sawColon = false
+                    var keyComposite = false
+                    var keyId = -1
+                    var value = -1
+                    while (c.at()) {
+                        if (c.composite) {
+                            val childType = type(c.child)
+                            if (!sawColon && childType !in YamlElements.BLANK_ELEMENTS) {
+                                keyComposite = true
+                                keyId = c.child
+                            }
+                            if (childType in YamlElements.VALUES) value = c.child
+                        } else if (tokens.kind(c.token) == colon) {
+                            sawColon = true
+                            value = -1
+                        } else if (!sawColon && tokens.type(c.token) !in YamlElements.BLANK_ELEMENTS) {
+                            keyComposite = false
+                            keyId = c.token
+                        }
+                        c.next()
+                    }
+                    if (value >= 0 && type(value) in COMPOUND) {
+                        val key = if (!sawColon || keyId < 0) "" else keyTextOf(keyComposite, keyId)
+                        out += FoldRegion(start + shift, end + shift, normalise(key) + ": " + compoundPlaceholder(value))
+                    }
+                }
+                type === YamlElements.SEQUENCE_ITEM -> {
+                    val value = itemValueOf(node)
+                    if (value >= 0 && type(value) in COMPOUND) {
+                        out += FoldRegion(start + shift, end + shift, "- " + compoundPlaceholder(value))
+                    }
+                }
             }
             children(node, out)
+        }
+
+        private fun countDirect(parent: Int, kindByte: Byte): Int {
+            var count = 0
+            var child = tree.firstChild(parent)
+            while (child >= 0) {
+                if (tree.kinds[child] == kindByte) count++
+                child = tree.nextChild(parent, child)
+            }
+            return count
+        }
+
+        private fun compoundPlaceholder(node: Int): String {
+            val extra = if (node == collection) added else 0
+            return when (type(node)) {
+                YamlElements.ARRAY -> {
+                    val size = countDirect(node, sequenceItemKind) + extra
+                    "[$size ${if (size == 1) "item" else "items"}]"
+                }
+                YamlElements.SEQUENCE -> {
+                    val size = countDirect(node, sequenceItemKind) + extra
+                    "<$size ${if (size == 1) "item" else "items"}>"
+                }
+                YamlElements.MAPPING, YamlElements.HASH -> {
+                    val size = countDirect(node, keyValueKind) + extra
+                    "{$size ${if (size == 1) "key" else "keys"}}"
+                }
+                else -> "..."
+            }
+        }
+
+        private fun keyTextOf(composite: Boolean, id: Int): String {
+            if (!composite) return unquote(text.subSequence(tokens.start(id), tokens.end(id)).toString())
+            val kType = type(id)
+            if (kType in SCALARS) return textValue(nodeOf(id), text)
+            if (kType in COMPOUND) return compoundTextValue(nodeOf(id), text)
+            return unquote(text.subSequence(tree.offset(tree.firstTokens[id]), tree.offset(tree.endTokens[id])).toString())
         }
 
         /**
@@ -338,21 +414,6 @@ object YamlFolding : FoldingProvider {
             else -> true
         }
 
-        /** A key-value's value (keyValueValue): its last child that is a value, where no colon comes after it. */
-        private fun valueOf(node: Int): Int {
-            val c = Children(node)
-            var value = -1
-            while (c.at()) {
-                if (c.composite) {
-                    if (type(c.child) in YamlElements.VALUES) value = c.child
-                } else if (tokens.type(c.token) === YamlTokenTypes.COLON) {
-                    value = -1
-                }
-                c.next()
-            }
-            return value
-        }
-
         /** A sequence item's value (itemValue): the first composite under it, in the order they start, that is a value. */
         private fun itemValueOf(node: Int): Int {
             for (id in node + 1 until tree.pasts[node]) if (type(id) in YamlElements.VALUES) return id
@@ -379,57 +440,11 @@ object YamlFolding : FoldingProvider {
     private val PARTS = availableProcessors().let { if (it < 2) 0 else 2 * it }
     private const val MIN_PART = 1 shl 20
 
-    private fun isValue(node: YamlNode) = node.type in YamlElements.VALUES
-
-    /** A key-value's value: its last child that is a value, after its colon (YAMLKeyValueImpl.getValue). */
-    private fun keyValueValue(node: YamlNode): YamlNode? {
-        for (child in node.children.asReversed()) {
-            if (child.type === YamlTokenTypes.COLON) return null
-            if (isValue(child)) return child
-        }
-        return null
-    }
-
-    /** A sequence item's value: the first value under it (PsiTreeUtil.findChildOfType, which looks at every depth). */
-    private fun itemValue(node: YamlNode): YamlNode? = node.descendants().drop(1).firstOrNull(::isValue)
-
-    private fun placeholder(node: YamlNode?, text: CharSequence, added: (YamlNode) -> Int = { 0 }): String = when {
-        node == null -> "..."
-        node.type === YamlElements.DOCUMENT -> "---"
-        node.type === COMMENT -> "# ..."
-        node.type in SCALARS -> normalise(textValue(node, text))
-        node.type === YamlElements.ARRAY -> "[${items(node, added(node))}]"
-        node.type === YamlElements.SEQUENCE -> "<${items(node, added(node))}>"
-        node.type === YamlElements.MAPPING || node.type === YamlElements.HASH -> {
-            val size = node.children.count { it.type === YamlElements.KEY_VALUE_PAIR } + added(node)
-            "{$size ${if (size == 1) "key" else "keys"}}"
-        }
-        node.type === YamlElements.KEY_VALUE_PAIR -> normalise(keyText(node, text)) + ": " + placeholder(keyValueValue(node), text, added)
-        node.type === YamlElements.SEQUENCE_ITEM -> "- " + placeholder(itemValue(node), text, added)
-        else -> "..."
-    }
-
-    private fun items(node: YamlNode, added: Int): String {
-        val size = node.children.count { it.type === YamlElements.SEQUENCE_ITEM } + added
-        return "$size ${if (size == 1) "item" else "items"}"
-    }
-
     /** YAMLFoldingBuilder.normalizePlaceHolderText at the settings' defaults: past 20 characters, its middle left out. */
     private fun normalise(text: String): String {
         if (text.length <= 20) return text
         // StringUtil.trimMiddle(text, 20): shortenTextWithEllipsis(text, 20, 10, "…").
         return text.substring(0, 20 - 10 - 1) + "…" + text.substring(text.length - 10)
-    }
-
-    /** A key-value's key, as its text says it (YAMLKeyValueImpl.getKeyText). */
-    private fun keyText(node: YamlNode, text: CharSequence): String {
-        val colon = node.children.firstOrNull { it.type === YamlTokenTypes.COLON } ?: return ""
-        var key = colon.prev
-        while (key != null && key.type in YamlElements.BLANK_ELEMENTS) key = key.prev
-        key ?: return ""
-        if (key.type in SCALARS) return textValue(key, text)
-        if (key.type in COMPOUND) return compoundTextValue(key, text)
-        return unquote(key.text(text))
     }
 
     /** IntelliJ's StringUtil.unquoteString: a pair of quotes alike taken off. */
