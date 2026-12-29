@@ -36,6 +36,22 @@ class KotlinModuleLibrariesTest {
         }
     }
 
+    @Test
+    fun singleModuleDefersFullClasspathLibrarySessionUntilOtherModulesNeedIt() {
+        KotlinAnalysis(listOf(stdlib, coroutines, annotations), moduleClasspath = listOf(stdlib)).use { analysis ->
+            val target = KotlinAnalysis.Source("App.kt", "package app\n\nfun greet(name: String) = name.length\n")
+            val peer = KotlinAnalysis.Source("Peer.kt", "package app\n\nval answer = greet(\"hi\")\n")
+            val resolved = analysis.analyse(target, listOf(peer))!!
+            assertEquals(emptyList(), resolved.diagnostics.filter { it.severity == org.jetbrains.kotlin.diagnostics.Severity.ERROR })
+            // Only the analysed module's own classpath session was needed; the wider dependent/dependency session stays unbuilt.
+            assertEquals(1, analysis.librarySessions)
+            val dependent = KotlinAnalysis.Module("dep", KotlinAnalysis.Module.Use.DEPENDENT, dependencies = listOf(KotlinAnalysis.Module.OWN), classpath = listOf(stdlib, coroutines))
+            val sources = listOf(target, peer, KotlinAnalysis.Source("Use.kt", "package dep\n\nval n = app.greet(\"x\")\n", dependent))
+            assertEquals(3, analysis.analyseModule(sources).size)
+            assertEquals(2, analysis.librarySessions)
+        }
+    }
+
     private fun errors(vararg sources: KotlinAnalysis.Source, analyse: KotlinAnalysis.(List<KotlinAnalysis.Source>) -> List<KotlinAnalysis.Diagnostic>) =
         KotlinAnalysis(listOf(stdlib)).use { it.analyse(sources.toList()) }
             .filter { it.severity == org.jetbrains.kotlin.diagnostics.Severity.ERROR }.map { "${it.name}: ${it.message}" }

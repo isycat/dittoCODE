@@ -276,7 +276,8 @@ class KotlinAnalysis(
             val range = body?.textRange ?: return
             if (range.endOffset - range.startOffset <= 2) return
             if (text[range.startOffset] != '{' || text[range.endOffset - 1] != '}') return
-            if ("contract" in range.substring(text)) return
+            val hit = text.indexOf("contract", range.startOffset)
+            if (hit in range.startOffset until range.endOffset) return
             for (i in range.startOffset + 1 until range.endOffset - 1) if (blank[i] != '\n') { blank[i] = ' '; blanked = true }
         }
         fun visit(declaration: KtDeclaration) {
@@ -327,15 +328,17 @@ class KotlinAnalysis(
         val now = HashMap<Parsed, KtFile>(sources.size * 2)
         // By module too: a module depended on keeps its own trees ([lastMade]), never one of the analysed module.
         val keys = sources.mapIndexed { i, it -> Parsed(it.module?.name, it.name, it.text, if (it.module == null) (i == 0 || ownWhole) else it.module in whole) }
-        val declarations = keys.filterTo(LinkedHashSet()) { !it.whole && it !in parsedLast }.associateWith { key ->
-            java.util.concurrent.CompletableFuture.supplyAsync({ parseDeclarations(key.name, key.text) }, treeBuilders)
-        }
+        fun parseKey(key: Parsed) = if (key.whole) parse(key.name, key.text) else parseDeclarations(key.name, key.text)
+        val missing = keys.filterTo(LinkedHashSet()) { it !in parsedLast }
+        val parsed = if (missing.size > 1) missing.associateWith { key ->
+            java.util.concurrent.CompletableFuture.supplyAsync({ parseKey(key) }, treeBuilders)
+        } else emptyMap()
         // None is left parsing where one fails: the environment may be freed once this returns.
-        for (each in declarations.values) runCatching { each.join() }
+        for (each in parsed.values) runCatching { each.join() }
         val files = keys.mapTo(ArrayList(sources.size)) { key ->
             // Two sources of one name and text are two files: each its own tree.
-            if (key in now) { if (key.whole) parse(key.name, key.text) else parseDeclarations(key.name, key.text) }
-            else (parsedLast[key] ?: declarations[key]?.join() ?: parse(key.name, key.text)).also { now[key] = it }
+            if (key in now) parseKey(key)
+            else (parsedLast[key] ?: parsed[key]?.join() ?: parseKey(key)).also { now[key] = it }
         }
         if (keep) {
             // The trees of the modules that use the analysed one stay for the next count of its uses.
@@ -445,8 +448,9 @@ class KotlinAnalysis(
         return Libraries(list, null, factory.createLibrarySession(klibs, sharedLibrarySession, list.moduleDataProvider, extensionRegistrars, configuration))
     }
 
-    private val libraries = klibFactory?.let { klibLibraries(classpath, it) } ?: jvmLibraries(configuration, JvmClasspath.ProjectLibraries())
-    private val librarySession: FirSession = libraries.session
+    private val libraries: Libraries by lazy {
+        klibFactory?.let { klibLibraries(classpath, it) } ?: jvmLibraries(configuration, JvmClasspath.ProjectLibraries())
+    }
 
     /**
      * The analysed module's libraries: [moduleClasspath] alone, where the analysis' classpath also holds its modules'
@@ -491,7 +495,7 @@ class KotlinAnalysis(
         // A context of its own, so each session has its own Java components, as before 2.3.20 it was given them.
         return FirJvmSessionFactory.createSourceSession(
             moduleData, { null }, extensionRegistrars, configuration, jvmContext(configuration, libraries.roots!!), kind,
-        ) { registerComponent(FirBuiltinSyntheticFunctionInterfaceProvider::class, librarySession.syntheticFunctionInterfacesSymbolProvider) }
+        ) { registerComponent(FirBuiltinSyntheticFunctionInterfaceProvider::class, libraries.session.syntheticFunctionInterfacesSymbolProvider) }
     }
 
     /**
