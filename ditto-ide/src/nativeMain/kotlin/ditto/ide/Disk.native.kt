@@ -53,25 +53,59 @@ actual object Disk {
 
     actual fun bytes(file: FilePath): ByteArray? = runBlocking { runCatching { systemFiles.read(file) }.getOrNull() }
 
-    actual fun readChunks(file: FilePath, chunkSize: Int, onChunk: (ByteArray, Int) -> Boolean): Boolean =
-        isFile(file) && readFileChunks(file.text, chunkSize.coerceAtLeast(1), onChunk)
+    actual fun readChunks(file: FilePath, chunkSize: Int, onChunk: (ByteArray, Int) -> Boolean): Boolean {
+        if (!isFile(file)) return false
+        val cursor = openFileCursor(file.text) ?: return false
+        return cursor.use { disk ->
+            val buffer = ByteArray(chunkSize.coerceAtLeast(1))
+            while (true) {
+                val count = disk.read(buffer, 0, buffer.size)
+                if (count < 0) return@use false
+                if (count == 0) break
+                if (!onChunk(buffer, count)) break
+            }
+            true
+        }
+    }
 
     actual fun isFile(path: FilePath): Boolean = runBlocking { systemFiles.kind(path) == FileKind.FILE }
 
     actual fun size(file: FilePath): Long = runBlocking { runCatching { systemFiles.size(file) }.getOrNull() ?: 0L }
 
     actual fun holds(file: FilePath, lines: List<String>, separator: String, encoding: TextEncoding): Boolean {
-        val disk = bytes(file) ?: return false
-        var at = 0
-        var equal = true
-        encoding.write({ part ->
-            if (equal) {
-                if (at + part.size > disk.size) equal = false
-                else for (i in part.indices) if (disk[at + i] != part[i]) { equal = false; break }
-                at += part.size
-            }
-        }, lines, separator)
-        return equal && at == disk.size
+        if (!isFile(file)) return false
+        val cursor = openFileCursor(file.text) ?: return false
+        return cursor.use { disk ->
+            val buf = ByteArray(1 shl 16)
+            var pos = 0
+            var filled = 0
+            var equal = true
+            encoding.write({ part ->
+                if (!equal) return@write
+                var done = 0
+                while (done < part.size) {
+                    if (pos == filled) {
+                        val n = disk.read(buf, 0, buf.size)
+                        if (n <= 0) {
+                            equal = false
+                            return@write
+                        }
+                        pos = 0
+                        filled = n
+                    }
+                    val avail = minOf(filled - pos, part.size - done)
+                    for (i in 0 until avail) {
+                        if (buf[pos + i] != part[done + i]) {
+                            equal = false
+                            return@write
+                        }
+                    }
+                    pos += avail
+                    done += avail
+                }
+            }, lines, separator)
+            equal && pos == filled && disk.read(buf, 0, 1) == 0
+        }
     }
 
     actual fun writeWhole(file: FilePath, write: (out: (ByteArray) -> Unit) -> Unit) {
@@ -149,5 +183,10 @@ actual object Disk {
  */
 internal expect fun readOnly(path: String): Boolean
 
-/** Reads the regular file at [path] in chunks of up to [chunkSize] bytes; returns false if opening or reading fails. */
-internal expect fun readFileChunks(path: String, chunkSize: Int, onChunk: (ByteArray, Int) -> Boolean): Boolean
+internal interface FileCursor : AutoCloseable {
+    /** Reads up to [length] bytes into [into] at [offset]; returns 0 on EOF, -1 on error. */
+    fun read(into: ByteArray, offset: Int, length: Int): Int
+}
+
+/** Opens the regular file at [path] for streaming reads; returns null if opening fails. */
+internal expect fun openFileCursor(path: String): FileCursor?

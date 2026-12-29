@@ -21,22 +21,24 @@ internal actual fun readOnly(path: String): Boolean = memScoped {
     stat(path, info.ptr) == 0 && (info.st_mode.toInt() and 0b010_010_010 == 0 || access(path, W_OK) != 0)
 }
 
-internal actual fun readFileChunks(path: String, chunkSize: Int, onChunk: (ByteArray, Int) -> Boolean): Boolean {
-    val file = fopen(path, "rb") ?: return false
-    try {
-        val buffer = ByteArray(chunkSize)
-        while (true) {
-            val count = buffer.usePinned { pinned ->
-                fread(pinned.addressOf(0), 1u, chunkSize.convert(), file)
+internal actual fun openFileCursor(path: String): FileCursor? {
+    val file = fopen(path, "rb") ?: return null
+    return object : FileCursor {
+        private var closed = false
+
+        override fun read(into: ByteArray, offset: Int, length: Int): Int {
+            if (length <= 0) return 0
+            val count = into.usePinned { pinned ->
+                fread(pinned.addressOf(offset), 1u, length.convert(), file)
             }.toInt()
-            if (count > 0 && !onChunk(buffer, count)) break
-            if (count < chunkSize) {
-                if (ferror(file) != 0) return false
-                break
+            return if (count == 0 && ferror(file) != 0) -1 else count
+        }
+
+        override fun close() {
+            if (!closed) {
+                closed = true
+                fclose(file)
             }
         }
-        return true
-    } finally {
-        fclose(file)
     }
 }

@@ -88,4 +88,18 @@ class DiskWriteTest {
         assertFalse(Disk.readChunks(directory.resolve("missing.txt")) { _, _ -> true })
         assertFalse(Disk.readChunks(directory) { _, _ -> true })
     }
+
+    @Test
+    fun holdsStreamsExactComparisonAcrossMultipleBuffers() {
+        val lines = List(5000) { "line-$it-café-€-😀" }
+        val encoding = TextEncoding(TextCharset.UTF_8, bom = true)
+        Disk.writeWhole(file) { out -> encoding.write(out, lines, "\r\n") }
+        assertTrue(Disk.holds(file, lines, "\r\n", encoding))
+        assertFalse(Disk.holds(file, lines, "\n", encoding))
+        assertFalse(Disk.holds(file, lines + "extra", "\r\n", encoding))
+        assertFalse(Disk.holds(file, lines.dropLast(1), "\r\n", encoding))
+        val modified = lines.toMutableList().also { it[2500] = "changed" }
+        assertFalse(Disk.holds(file, modified, "\r\n", encoding))
+        assertFalse(Disk.holds(directory.resolve("missing.txt"), lines, "\r\n", encoding))
+    }
 }

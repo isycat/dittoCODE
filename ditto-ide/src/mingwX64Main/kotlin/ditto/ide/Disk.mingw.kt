@@ -29,7 +29,7 @@ internal actual fun readOnly(path: String): Boolean {
     return attributes != INVALID_FILE_ATTRIBUTES && attributes and FILE_ATTRIBUTE_READONLY.convert() != 0u
 }
 
-internal actual fun readFileChunks(path: String, chunkSize: Int, onChunk: (ByteArray, Int) -> Boolean): Boolean = memScoped {
+internal actual fun openFileCursor(path: String): FileCursor? {
     val handle = CreateFileW(
         path,
         GENERIC_READ,
@@ -39,21 +39,26 @@ internal actual fun readFileChunks(path: String, chunkSize: Int, onChunk: (ByteA
         FILE_ATTRIBUTE_NORMAL.convert(),
         null,
     )
-    if (handle == INVALID_HANDLE_VALUE) return false
-    try {
-        val buffer = ByteArray(chunkSize)
-        val read = alloc<DWORDVar>()
-        while (true) {
-            val ok = buffer.usePinned { pinned ->
-                ReadFile(handle, pinned.addressOf(0), chunkSize.convert(), read.ptr, null)
+    if (handle == INVALID_HANDLE_VALUE) return null
+    return object : FileCursor {
+        private var closed = false
+
+        override fun read(into: ByteArray, offset: Int, length: Int): Int {
+            if (length <= 0) return 0
+            return memScoped {
+                val read = alloc<DWORDVar>()
+                val ok = into.usePinned { pinned ->
+                    ReadFile(handle, pinned.addressOf(offset), length.convert(), read.ptr, null)
+                }
+                if (ok == 0) -1 else read.value.toInt()
             }
-            if (ok == 0) return false
-            val count = read.value.toInt()
-            if (count == 0) break
-            if (!onChunk(buffer, count)) break
         }
-        true
-    } finally {
-        CloseHandle(handle)
+
+        override fun close() {
+            if (!closed) {
+                closed = true
+                CloseHandle(handle)
+            }
+        }
     }
 }
