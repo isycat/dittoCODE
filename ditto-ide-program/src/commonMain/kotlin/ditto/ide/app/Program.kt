@@ -10,6 +10,7 @@ import com.isycat.compose.ditto.RecentDocument
 import com.isycat.compose.ditto.StartAction
 import com.isycat.editormodule.Command
 import com.isycat.editormodule.frame.HostStart
+import com.isycat.editormodule.frame.recentMenu
 import com.isycat.editormodule.host.EditorProgram
 import com.isycat.editormodule.host.HostDocuments
 import com.isycat.editormodule.host.ProgramAbout
@@ -81,9 +82,19 @@ private fun Start(state: HostDocuments, program: EditorProgram) = HostStart(
         StartAction("Open a directory…".loc, "", Icons.Directory, onClick = state::chooseDirectory),
         StartAction("New file".loc, "", Icons.Plus, keyCaps(state.settings.keymap.label(Command.NEW)), onClick = state::newDocument),
     ),
-    recent = state.recentDirectories.map { directory ->
+    recent = state.recentDirectoriesKept.map { kept ->
+        val directory = kept.file
         val shown = displayPath(directory)
-        RecentDocument(if (shown == "~") shown else directory.name.ifEmpty { shown }, shown, onOpen = { state.openDirectory(directory) }, icon = Icons.Directory)
+        RecentDocument(
+            if (shown == "~") shown else directory.name.ifEmpty { shown },
+            shown,
+            kept.missing,
+            { state.findRecentDirectory(directory) },
+            { state.forgetRecentDirectory(directory) },
+            menu = { recentMenu(state, directory, kept.missing) },
+            onOpen = { state.openDirectory(directory) },
+            icon = Icons.Directory,
+        )
     },
     recentName = "Opened lately".loc,
 )
