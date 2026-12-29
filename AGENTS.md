@@ -41,8 +41,8 @@ These rules apply to every change, by people and agents alike. Read this file be
 - Never `git add -A`: add files by path. No secrets in the repository: the publish workflow reads
   `ISYCAT_REPO_MASTER_TOKEN` from the repository's secrets.
 - The editor module host comes from repo.isycat.com at the version in `gradle/libs.versions.toml`
-  (`editor-module-host`). A change the host needs goes to isycat/ditto-editor-module-host `dev`, is published there,
-  and the catalog is raised here. Never copy host code into this repository.
+  (`editor-module-host`). The host has its own owners: dittoCODE only uses it. A change it needs is a request to them,
+  and the catalog is raised here once their release is served. Never copy host code into this repository.
 - Work has three states only: in progress, pushed, built. Built means in the installed exe: until it is in a binary a
   person can try, it is not delivered. The
   thread drives its commit there: it confirms the commit was built and installed on the local machine (commit, time) and checks it
