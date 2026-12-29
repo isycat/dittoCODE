@@ -348,8 +348,9 @@ class KotlinAnalysis(
             for ((key, tree) in parsedLast) if (key.module == null && !key.whole && Parsed(null, key.name, key.text, true) in now) now.putIfAbsent(key, tree)
             parsedLast = now
         } else {
-            // Passing text is only target's (sources[0]); peer files' trees stay cached for subsequent completions.
-            for (i in 1 until keys.size) now[keys[i]]?.let { parsedLast.putIfAbsent(keys[i], it) }
+            // Passing text is only target's (sources[0]); peer files' trees stay cached for subsequent completions,
+            // while DEPENDENT modules checked by mayMention are not retained in the JVM analysis' cache.
+            for (i in 1 until keys.size) if (sources[i].module?.use != Module.Use.DEPENDENT) now[keys[i]]?.let { parsedLast.putIfAbsent(keys[i], it) }
         }
         return files
     }
@@ -1133,6 +1134,12 @@ class KotlinAnalysis(
     /** Whether one of [sources] that [within] says may use what [mentions] says, by their text: nothing is resolved, and their trees are not kept. */
     @Synchronized
     internal fun mayMention(sources: List<Source>, mentions: KotlinMentions, within: (Int) -> Boolean): Boolean {
+        val candidate = sources.indices.any { i ->
+            val source = sources[i]
+            (within(i) && mentions.mayBeIn(source.name, source.text, seesInternals(source.module))) ||
+                ("typealias" in source.text && mentions.mayBeIn(source.name, source.text, internals = true))
+        }
+        if (!candidate) return false
         val files = parsedAll(sources, wholeModules(sources, within), keep = false)
         namesRead(files)
         val using = mentions.within(files, others = hasJava)

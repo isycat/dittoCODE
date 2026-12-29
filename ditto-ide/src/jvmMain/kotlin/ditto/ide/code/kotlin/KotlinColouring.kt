@@ -1550,19 +1550,22 @@ object KotlinColouring {
         // Kotlin, which Gradle's accessors for it are generated among.
         if (set == null && target.fileName.toString().endsWith(".gradle.kts")) return sources to paths
         val model = set?.let { ditto.ide.gradle.GradleBuilds.modelOf(target) }
-        fun textOf(path: Path) = open[path] ?: fileText(path)
+        val textsRead = HashMap<Path, String?>()
+        fun textOf(path: Path) = open[path] ?: textsRead.getOrPut(path) { fileText(path) }
+        val walked = HashMap<Path, List<Path>>()
+        fun filesUnder(root: Path) = walked.getOrPut(root) { sourceFiles(root) }
         val dependents = if (usedIn == null || set == null || model == null) emptyList() else {
             val over = over(set, model).mapTo(HashSet()) { it.id }
             dependentsOf(set, model).filter { of ->
                 val internals = of.id in over || set.id in of.friends || of.friends.any(over::contains)
-                of.roots.any { root -> sourceFiles(Path.of(root)).any { file -> file.toAbsolutePath().normalize().let { of.holds(it) && textOf(it)?.let { text -> usedIn(it.fileName.toString(), text, internals) } == true } } }
+                of.roots.any { root -> filesUnder(Path.of(root)).any { file -> file.toAbsolutePath().normalize().let { of.holds(it) && textOf(it)?.let { text -> usedIn(it.fileName.toString(), text, internals) } == true } } }
             }
         }
         val roots = if (set != null) gradleModules(set, model, dependents)
         else directoriesOf(target, sourceDirectory).map { Triple(it, null, null) }
         if (roots.isNotEmpty()) {
             val seen = HashSet<Path>()
-            for ((root, of, module) in roots) for (path in sourceFiles(root)) {
+            for ((root, of, module) in roots) for (path in filesUnder(root)) {
                 val normal = path.toAbsolutePath().normalize()
                 // Kotlin the set's patterns leave out is not its code (one file of another project's directory, compiled with it).
                 if (of != null && normal.extension == "kt" && !of.holds(normal)) continue

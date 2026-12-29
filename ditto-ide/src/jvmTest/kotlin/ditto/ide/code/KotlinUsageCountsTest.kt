@@ -1,11 +1,14 @@
 package ditto.ide.code
 
 import kotlinx.coroutines.runBlocking
+import ditto.ide.code.kotlin.KotlinAnalysis
 import ditto.ide.code.kotlin.KotlinColouring
+import ditto.ide.code.kotlin.KotlinUsages
 import java.nio.file.Files
 import java.nio.file.Path
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 /**
  * The usages counted above each declaration, as IntelliJ's code vision counts them: across the module's files, a
@@ -535,5 +538,42 @@ class KotlinUsageCountsTest {
             res.associate { Regex("""\w+""").find(shapes, it.name)!!.value to it.count }
         }
         assertEquals(0, afterEdit["twice"], "removing the sole call to twice drops its count to 0")
+    }
+
+    /** `mayMention` short-circuits when unmentioned, still catches cross-file typealias uses, and never leaks DEPENDENT trees into `parsedLast`. */
+    @Test
+    fun mayMentionShortCircuitsWithoutLeakingDependentTreesAndKeepsTypealiases() {
+        val analysis = KotlinAnalysis(emptyList())
+        try {
+            val dep = KotlinAnalysis.Module("dep", KotlinAnalysis.Module.Use.DEPENDENT, dependencies = listOf(KotlinAnalysis.Module.OWN))
+            val targetText = "package demo\nclass Target\nfun untouched() = 1\n"
+            val parsedTarget = analysis.parse("Target.kt", targetText)
+            val decls = KotlinUsages.counted(parsedTarget)
+            val targetClassIndex = decls.indexOfFirst { it.name == "Target" }
+            val untouchedIndex = decls.indexOfFirst { it.name == "untouched" }
+            val classMentions = KotlinUsages.countedMentions(parsedTarget) { it == targetClassIndex }!!
+            val untouchedMentions = KotlinUsages.countedMentions(parsedTarget) { it == untouchedIndex }!!
+
+            val aliasFile = KotlinAnalysis.Source("Alias.kt", "package demo\ntypealias TargetAlias = Target\n")
+            val depUsingAlias = KotlinAnalysis.Source("UseAlias.kt", "package demo\nfun f(x: TargetAlias) = x\n", dep)
+            val depUnrelated = KotlinAnalysis.Source("Other.kt", "package demo\nfun g() = 42\n", dep)
+
+            // Unrelated dependent file: short-circuits to false.
+            assertEquals(
+                false,
+                analysis.mayMention(listOf(KotlinAnalysis.Source("Target.kt", targetText), depUnrelated), untouchedMentions) { it == 1 },
+            )
+            // Dependent file using Target via a cross-file typealias: must still return true.
+            assertEquals(
+                true,
+                analysis.mayMention(listOf(KotlinAnalysis.Source("Target.kt", targetText), aliasFile, depUsingAlias), classMentions) { it == 2 },
+            )
+            // Verify DEPENDENT trees were not retained in parsedLast.
+            val field = KotlinAnalysis::class.java.getDeclaredField("parsedLast").apply { isAccessible = true }
+            val cached = field.get(analysis) as Map<*, *>
+            assertTrue(cached.keys.none { it.toString().contains("module=dep") }, "mayMention must not retain DEPENDENT trees in parsedLast: ${cached.keys}")
+        } finally {
+            analysis.close()
+        }
     }
 }
