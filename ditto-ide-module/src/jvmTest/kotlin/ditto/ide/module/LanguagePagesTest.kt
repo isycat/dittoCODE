@@ -180,7 +180,7 @@ class LanguagePagesTest {
         for (setting in listOf("Theme", "Font", "Save after", "Check spelling", "Middle button")) onNodeWithText(setting).assertExists()
         toolkit.ui.AutoSave.chooseIdle(toolkit.ui.AutoSave.IDLE_CHOICES.first { it != toolkit.ui.AutoSave.DEFAULT_IDLE_SECONDS })
         waitForIdle()
-        onNodeWithText("Reset this page").performClick()
+        onNodeWithText("Restore defaults").performClick()
         waitForIdle()
         assertEquals(toolkit.ui.AutoSave.DEFAULT_IDLE_SECONDS, toolkit.ui.AutoSave.idleSeconds)
     }

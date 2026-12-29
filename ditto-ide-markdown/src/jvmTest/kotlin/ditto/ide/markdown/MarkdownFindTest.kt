@@ -101,7 +101,7 @@ class MarkdownFindTest {
         scene.type("needle")
         scene.awaitSelected(document, "needle")
         // The replace field, under the count.
-        scene.click(650f, 131f)
+        scene.click(650f, 142f)
         scene.type("cone")
         scene.key(VK_A, ALT_DOWN_MASK)
         scene.frames(8)

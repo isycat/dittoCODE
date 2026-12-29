@@ -37,7 +37,7 @@ class FileTreeScreenTest {
             scene.test()
         }
 
-    private fun CodeScene.row(index: Int) = click(120f, index * 29f + 14f)
+    private fun CodeScene.row(index: Int) = click(120f, index * 33f + 16f)
 
     private fun CodeScene.tap(key: Int, char: Char = KeyEvent.CHAR_UNDEFINED) {
         key(key, char = char)
@@ -48,7 +48,7 @@ class FileTreeScreenTest {
     private fun CodeScene.rowsShow(count: Int) = renderUntil("$count rows") {
         val picture = render().use { org.jetbrains.skia.Bitmap.makeFromImage(it) }
         fun drawn(row: Int): Boolean {
-            val y = row * 29 + 14
+            val y = row * 33 + 16
             return (0 until 200).any { x -> picture.getColor(x, y) != picture.getColor(0, 590) }
         }
         try { drawn(count - 1) && !drawn(count) } finally { picture.close() }
