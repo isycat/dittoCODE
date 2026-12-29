@@ -37,6 +37,7 @@ class GradleBuildsTest {
     fun cleanUp() {
         GradleBuilds.reads = false
         GradleBuilds.readAfter(java.util.concurrent.CompletableFuture.completedFuture(Unit))
+        GradleBuilds.forget()
         build.toFile().deleteRecursively()
     }
 
@@ -393,10 +394,12 @@ class GradleBuildsTest {
     /** A task that leaves its files out here (a cinterop of macOS' on another system) is run once, not at every start. */
     @Test
     fun aTaskThatLeavesItsFilesOutIsNotRunAtEveryStart() = runBlocking {
+        assertTrue(GradleBuilds.awaitIdle(300_000), "earlier builds settled")
+        val targetRoot = build.toRealPath()
         val makes = java.util.concurrent.atomic.AtomicInteger()
         GradleBuilds.runs = object : GradleRuns by GradleTooling {
             override fun make(root: Path, tasks: List<String>, wanted: () -> Boolean) {
-                makes.incrementAndGet()
+                if (root == targetRoot) makes.incrementAndGet()
                 GradleTooling.make(root, tasks, wanted)
             }
         }
