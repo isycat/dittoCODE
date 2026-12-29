@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -21,33 +20,24 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.dp
 import com.isycat.compose.ditto.Button
 import com.isycat.compose.ditto.ButtonKind
 import com.isycat.compose.ditto.Ditto
 import com.isycat.compose.ditto.DittoIcons
-import com.isycat.compose.ditto.Floating
-import com.isycat.compose.ditto.FloatingContent
 import com.isycat.compose.ditto.Menu
 import com.isycat.compose.ditto.MenuItem
-import com.isycat.compose.ditto.ScrollColumn
+import com.isycat.compose.ditto.MenuPart
 import com.isycat.compose.ditto.Text
-import com.isycat.compose.ditto.floating
 import ditto.ide.BlockVariable
 import ditto.ide.CodeDocument
 import ditto.ide.CodeDocuments
-import ditto.ide.DittoParts
 import ditto.ide.DocumentBar
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import toolkit.text.loc
-import toolkit.ui.EditorPopup
 
 /**
  * What floats over a document of which a block ran: its variables, where its last run left any, Export, and Run all,
@@ -118,10 +108,7 @@ private fun VariablesButton(notebook: Notebook, closed: () -> Unit) {
     Box {
         Button("Variables".loc, { if (open) close() else open = true }, kind = ButtonKind.Text, icon = DATA_OBJECT)
         if (open) {
-            EditorPopup(
-                onDismissRequest = ::close, below = true, focusable = true,
-                onPreviewKeyEvent = { event -> (event.type == KeyEventType.KeyDown && event.key == Key.Escape).also { if (it) close() } },
-            ) { DittoParts { VariablesList(notebook.variables) } }
+            Menu(::close, least = 560.dp) { listOf(MenuPart { VariablesList(notebook.variables) }) }
         }
     }
 }
@@ -130,17 +117,10 @@ private fun VariablesButton(notebook: Notebook, closed: () -> Unit) {
 @Composable
 private fun VariablesList(variables: Map<String, List<BlockVariable>>) {
     val named = variables.size > 1
-    // Clear of the popup's edges, which cut its line and its shadow.
-    Box(Modifier.padding(8.dp).floating(Floating.Menu).width(560.dp).heightIn(max = 480.dp)) {
-        FloatingContent {
-            ScrollColumn(Modifier.fillMaxWidth()) {
-                Column(Modifier.fillMaxWidth().padding(4.dp), Arrangement.spacedBy(2.dp)) {
-                    for ((language, held) in variables) {
-                        if (named) Text(language, Modifier.padding(start = 12.dp, top = 8.dp, bottom = 4.dp), Ditto.type.caption, Ditto.colors.onSurfaceVariant)
-                        held.forEachIndexed { at, variable -> VariableRow(variable, first = at == 0, last = at == held.lastIndex) }
-                    }
-                }
-            }
+    Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(2.dp)) {
+        for ((language, held) in variables) {
+            if (named) Text(language, Modifier.padding(start = 4.dp, top = 4.dp, bottom = 4.dp), Ditto.type.caption, Ditto.colors.onSurfaceVariant)
+            held.forEachIndexed { at, variable -> VariableRow(variable, first = at == 0, last = at == held.lastIndex) }
         }
     }
 }
