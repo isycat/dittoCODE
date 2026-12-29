@@ -5,9 +5,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.IntOffset
 import com.isycat.compose.ditto.DittoIcons
+import ditto.ide.code.TableSort
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
-import ditto.ide.code.TableSort
+import toolkit.appshell.keys.KeyChord
 import toolkit.text.loc
 import toolkit.ui.Icons
 import toolkit.ui.MenuItem
@@ -28,8 +29,8 @@ internal fun TableMenu(state: TableState, menu: TableMenuAt, work: CoroutineScop
     val items = buildList {
         val cell = menu.cell
         if (cell != null) {
-            add(MenuItem("Copy".loc, shortcut = "Ctrl+C", icon = DittoIcons.ContentCopy) { state.editor.clipboard.text = state.copied() })
-            add(MenuItem("Paste".loc, shortcut = "Ctrl+V", icon = DittoIcons.ContentPaste, enabled = !state.editor.readOnly) {
+            add(MenuItem("Copy".loc, shortcut = keys("Ctrl+C"), icon = DittoIcons.ContentCopy) { state.editor.clipboard.text = state.copied() })
+            add(MenuItem("Paste".loc, shortcut = keys("Ctrl+V"), icon = DittoIcons.ContentPaste, enabled = !state.editor.readOnly) {
                 val clipboard = state.editor.clipboard
                 clipboard.read { clipboard.text?.let(state::paste) }
             })
@@ -79,3 +80,6 @@ private fun quoted(value: String): String {
     val line = value.replace('\n', '⏎')
     return "“" + (if (line.length > 32) line.take(31) + "…" else line) + "”"
 }
+
+/** [chord] as this system writes it in a menu. */
+internal fun keys(chord: String): String = KeyChord.parse(chord)!!.text()

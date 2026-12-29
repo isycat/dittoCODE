@@ -877,10 +877,10 @@ private fun CellEditor(state: TableState, cell: Cell, layout: TableLayout, faces
         val chosen = value.text.substring(value.selection.min, value.selection.max)
         PopupMenu(
             listOf(
-                MenuItem("Cut".loc, shortcut = "Ctrl+X", icon = DittoIcons.ContentCut, enabled = chosen.isNotEmpty()) { clipboard.text = chosen; put("") },
-                MenuItem("Copy".loc, shortcut = "Ctrl+C", icon = DittoIcons.ContentCopy, enabled = chosen.isNotEmpty()) { clipboard.text = chosen },
-                MenuItem("Paste".loc, shortcut = "Ctrl+V", icon = DittoIcons.ContentPaste) { clipboard.read { clipboard.text?.let(::put) } },
-                MenuItem("Select all".loc, shortcut = "Ctrl+A") { value = value.copy(selection = TextRange(0, value.text.length)) },
+                MenuItem("Cut".loc, shortcut = keys("Ctrl+X"), icon = DittoIcons.ContentCut, enabled = chosen.isNotEmpty()) { clipboard.text = chosen; put("") },
+                MenuItem("Copy".loc, shortcut = keys("Ctrl+C"), icon = DittoIcons.ContentCopy, enabled = chosen.isNotEmpty()) { clipboard.text = chosen },
+                MenuItem("Paste".loc, shortcut = keys("Ctrl+V"), icon = DittoIcons.ContentPaste) { clipboard.read { clipboard.text?.let(::put) } },
+                MenuItem("Select all".loc, shortcut = keys("Ctrl+A")) { value = value.copy(selection = TextRange(0, value.text.length)) },
             ),
             onDismiss = {
                 menuAt = null
