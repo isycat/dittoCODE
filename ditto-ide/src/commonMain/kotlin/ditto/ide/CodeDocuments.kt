@@ -62,18 +62,110 @@ import kotlinx.coroutines.isActive
  * A text file open in the code editor, in its language: saved straight to its file, or, where it has a [store], through
  * that, as a host program may keep a document's unsaved text apart from its file.
  */
-class CodeDocument private constructor(
+class CodeDocument internal constructor(
     private val documents: CodeDocuments,
-    path: String,
-    initialBuffer: ditto.ide.code.TextBuffer,
-    savedOverride: String?,
-    file: FilePath,
-    encoding: TextEncoding,
-    /** Where its text is kept other than its file alone; null for a plain file. */
-    val store: TextStore? = null,
-    /** Whether it is read and not edited, as a library's source is. */
-    val readOnly: Boolean = false,
+    internal val shared: Shared,
+    language: Language,
 ) {
+    /**
+     * What every view of the same open file shares: its text, undo history, saved state, file identity and dirty tracking.
+     * Released once the last view closes ([close]).
+     */
+    internal class Shared(
+        path: String,
+        val buffer: ditto.ide.code.TextBuffer,
+        savedOverride: String?,
+        file: FilePath,
+        encoding: TextEncoding,
+        val store: TextStore? = null,
+        val readOnly: Boolean = false,
+    ) : AutoCloseable {
+        val undo = UndoStack()
+        val views = ArrayList<CodeDocument>()
+        var hasErrors by mutableStateOf(false)
+        var encoding: TextEncoding = encoding
+        var path by mutableStateOf(path)
+        var file: FilePath by mutableStateOf(file)
+        var untitled by mutableStateOf(false)
+        var missing by mutableStateOf(false)
+        var notSaved: String? = null
+        var saidNotSaved = false
+        var toldNotSaved: CodeMessage? = null
+        var languageChosen by mutableStateOf(FileLanguages.shared.chosen(this.file) != null)
+        var savedText: SavedText by mutableStateOf(if (savedOverride == null) SavedText(buffer.snapshot(), buffer.length) else SavedText.of(savedOverride))
+
+        private var saving = false
+        private var savingFrom = Int.MAX_VALUE
+        private var savingTo = -1
+        private var saves = 0
+        private var lastSave = 0
+
+        private var dirtyRevision = if (savedOverride == null) buffer.revision else -1L
+        private var dirtySaved: SavedText? = if (savedOverride == null) savedText else null
+        private var dirtyNow = false
+        private var sameAtLines = savedOverride == null
+        private var changedFrom = Int.MAX_VALUE
+        private var changedTo = -1
+
+        private val bufferSubscription = buffer.listen { change ->
+            if (sameAtLines) {
+                changedTo = widened(changedTo, change)
+                changedFrom = minOf(changedFrom, change.start.line)
+            }
+            if (saving) {
+                savingTo = widened(savingTo, change)
+                savingFrom = minOf(savingFrom, change.start.line)
+            }
+        }
+
+        private fun widened(to: Int, change: ditto.ide.code.TextChange): Int =
+            maxOf(change.newEnd.line, if (to > change.oldEnd.line) to + change.lineDelta else change.newEnd.line)
+
+        fun beginSave(): Int {
+            saving = true
+            savingFrom = Int.MAX_VALUE
+            savingTo = -1
+            return ++saves
+        }
+
+        fun savedAs(text: SavedText, save: Int) {
+            if (save < lastSave) return
+            lastSave = save
+            savedText = text
+            if (!saving || save != saves) return
+            saving = false
+            sameAtLines = true
+            changedFrom = savingFrom
+            changedTo = savingTo
+            dirtySaved = text
+            dirtyRevision = -1
+        }
+
+        fun isDirty(revision: Long): Boolean {
+            val saved = savedText
+            if (revision != dirtyRevision || saved !== dirtySaved) {
+                dirtyNow = when {
+                    buffer.length != saved.length || buffer.lineCount != saved.lines.size -> true
+                    saved !== dirtySaved || !sameAtLines -> !buffer.contentEquals(saved.lines)
+                    changedFrom > changedTo -> false
+                    // The same number of lines, those around the changed ones the same: only the changed ones can differ.
+                    else -> !buffer.linesMatch(changedFrom, changedTo, saved.lines)
+                }
+                if (!dirtyNow) {
+                    // The same again: what changes from here on is all that can differ.
+                    sameAtLines = true
+                    changedFrom = Int.MAX_VALUE
+                    changedTo = -1
+                } else if (saved !== dirtySaved) sameAtLines = false
+                dirtyRevision = revision
+                dirtySaved = saved
+            }
+            return dirtyNow
+        }
+
+        override fun close() = bufferSubscription.close()
+    }
+
     internal constructor(
         documents: CodeDocuments,
         path: String,
@@ -83,7 +175,11 @@ class CodeDocument private constructor(
         encoding: TextEncoding,
         store: TextStore? = null,
         readOnly: Boolean = false,
-    ) : this(documents, path, ditto.ide.code.TextBuffer(text), if (text === saved) null else saved, file, encoding, store, readOnly)
+    ) : this(
+        documents,
+        Shared(path, ditto.ide.code.TextBuffer(text), if (text === saved) null else saved, file, encoding, store, readOnly),
+        FileLanguages.shared.also { it.refresh() }.languageOf(file),
+    )
 
     internal constructor(
         documents: CodeDocuments,
@@ -93,12 +189,25 @@ class CodeDocument private constructor(
         encoding: TextEncoding,
         store: TextStore? = null,
         readOnly: Boolean = false,
-    ) : this(documents, path, buffer, null, file, encoding, store, readOnly)
+    ) : this(
+        documents,
+        Shared(path, buffer, null, file, encoding, store, readOnly),
+        FileLanguages.shared.also { it.refresh() }.languageOf(file),
+    )
+
+    /** Where its text is kept other than its file alone; null for a plain file. */
+    val store: TextStore? get() = shared.store
+
+    /** Whether it is read and not edited, as a library's source is. */
+    val readOnly: Boolean get() = shared.readOnly
+
     /** What its menu and keys can do that its views know (go to definition, rename), set by the panel showing it. */
     var commands: CodeCommands = CodeCommands()
 
     /** Whether its text, as its analysis last checked it, has errors: false until one has, and for a language with none. */
-    var hasErrors by mutableStateOf(false)
+    var hasErrors: Boolean
+        get() = shared.hasErrors
+        set(value) { shared.hasErrors = value }
 
     /** Its analysis while a panel shows it; null while none does, and for a language with none. */
     internal var analysis by mutableStateOf<DocumentAnalysis?>(null)
@@ -110,107 +219,80 @@ class CodeDocument private constructor(
     val keyActions: List<toolkit.appshell.keys.KeyAction> by lazy { IdeKeys.actionsOf(this) }
 
     /** How its file is written, which its text is saved in again: UTF-8 with or without a byte-order mark, or others. */
-    var encoding: TextEncoding = encoding
-        internal set
+    var encoding: TextEncoding
+        get() = shared.encoding
+        internal set(value) { shared.encoding = value }
 
     /** Where it lies, as shown: an asset's path, or a file's path from the host's directory. */
-    var path by mutableStateOf(path)
-        internal set
+    var path: String
+        get() = shared.path
+        internal set(value) { shared.path = value }
 
-    var file: FilePath by mutableStateOf(file)
-        internal set
+    var file: FilePath
+        get() = shared.file
+        internal set(value) { shared.file = value }
 
     /**
      * Whether it was never saved, as New makes one: [file] is where Save as offers it first, and nothing writes there
      * until the person chooses where ([CodeDocuments.savedAs]).
      */
-    var untitled by mutableStateOf(false)
-        internal set
+    var untitled: Boolean
+        get() = shared.untitled
+        internal set(value) { shared.untitled = value }
 
     /**
      * Whether its file is gone, deleted, renamed or moved by another program, its text open here alone: nothing writes the
      * file back until the person says so, as its host's Save as asks ([CodeDocuments.savedAs]). False again once a file is
      * there ([CodeHost.missing] is told of both).
      */
-    var missing by mutableStateOf(false)
-        internal set
+    var missing: Boolean
+        get() = shared.missing
+        internal set(value) { shared.missing = value }
 
     /**
      * Why its last save wrote nothing, as the person reads it; null where it wrote. For whoever asked for that save and
      * waited ([CodeDocuments.saveAndWait], [CodeDocuments.autoSaveAndWait]) to say; the documents tell it for any other.
      */
-    var notSaved: String? = null
-        internal set
+    var notSaved: String?
+        get() = shared.notSaved
+        internal set(value) { shared.notSaved = value }
 
     /** Whether [notSaved] was said, by the documents or to whoever asked for the save. */
-    internal var saidNotSaved = false
+    internal var saidNotSaved: Boolean
+        get() = shared.saidNotSaved
+        set(value) { shared.saidNotSaved = value }
 
     /** What the documents told of its failed save, or of its file that went, while that is so. */
-    internal var toldNotSaved: CodeMessage? = null
+    internal var toldNotSaved: CodeMessage?
+        get() = shared.toldNotSaved
+        set(value) { shared.toldNotSaved = value }
 
     /** Whether Save asks where, as its host's Save as does: it was never saved, or its file is gone ([missing]). */
     val asksWhere: Boolean get() = untitled || missing && !readOnly
 
-    val editor = CodeEditor(initialBuffer, FileLanguages.shared.also { it.refresh() }.languageOf(this.file), readOnly)
+    val editor = CodeEditor(shared.buffer, language, shared.readOnly, shared.undo)
 
     init {
+        shared.views += this
         editor.file = { this.file.takeUnless { untitled } }
-        editor.buffer.listen { change ->
-            if (sameAtLines) {
-                changedTo = widened(changedTo, change)
-                changedFrom = minOf(changedFrom, change.start.line)
-            }
-            if (saving) {
-                savingTo = widened(savingTo, change)
-                savingFrom = minOf(savingFrom, change.start.line)
-            }
-        }
     }
-
-    // The last line of a range of changed lines that also holds what [change] changed, in the lines as they now stand.
-    private fun widened(to: Int, change: ditto.ide.code.TextChange): Int =
-        maxOf(change.newEnd.line, if (to > change.oldEnd.line) to + change.lineDelta else change.newEnd.line)
-
-    // The lines changed since the text was taken to be written ([beginSave]), in the lines as they stand.
-    private var saving = false
-    private var savingFrom = Int.MAX_VALUE
-    private var savingTo = -1
-    private var saves = 0
-    private var lastSave = 0
 
     /**
      * Its text as it stands is about to be written: the lines changed from now on are what can differ from it once
      * [savedAs] says it was. Returns the save's number, which [savedAs] is given.
      */
-    internal fun beginSave(): Int {
-        saving = true
-        savingFrom = Int.MAX_VALUE
-        savingTo = -1
-        return ++saves
-    }
+    internal fun beginSave(): Int = shared.beginSave()
 
     /**
      * Its file now holds [text], its text as it stood at [beginSave]: that is what is saved, and the unsaved mark compares
      * only the lines changed since, never the whole text again.
      */
-    internal fun savedAs(text: SavedText, save: Int) {
-        // A later save already ended: its text is the file's.
-        if (save < lastSave) return
-        lastSave = save
-        savedText = text
-        // Another save begun since knows only the changes made after it: this one's text is compared whole.
-        if (!saving || save != saves) return
-        saving = false
-        sameAtLines = true
-        changedFrom = savingFrom
-        changedTo = savingTo
-        dirtySaved = text
-        dirtyRevision = -1
-    }
+    internal fun savedAs(text: SavedText, save: Int) = shared.savedAs(text, save)
 
     /** Whether its language was set by hand ([FileLanguages]), not found from its name. */
-    var languageChosen by mutableStateOf(FileLanguages.shared.chosen(this.file) != null)
-        private set
+    var languageChosen: Boolean
+        get() = shared.languageChosen
+        private set(value) { shared.languageChosen = value }
 
     /**
      * Reads it in [language] from now on, and opens it so again; null for the language it is detected in. For [everyFile],
@@ -227,14 +309,14 @@ class CodeDocument private constructor(
         } else {
             languages.choose(file, language)
         }
-        languageChosen = languages.chosen(file) != null
-        editor.language = languages.languageOf(file)
+        relanguage()
     }
 
     /** Reads it again in the language [FileLanguages] gives it, as one chosen for its whole extension changes. */
     internal fun relanguage() {
         languageChosen = FileLanguages.shared.chosen(file) != null
-        editor.language = FileLanguages.shared.languageOf(file)
+        val language = FileLanguages.shared.languageOf(file)
+        for (view in shared.views) view.editor.language = language
     }
 
     /**
@@ -274,7 +356,9 @@ class CodeDocument private constructor(
     }
 
     /** What its file holds, as lines: those of its text as it was read or written, shared with its text where they are still the same. */
-    internal var savedText: SavedText by mutableStateOf(if (savedOverride == null) SavedText(editor.buffer.snapshot(), editor.buffer.length) else SavedText.of(savedOverride))
+    internal var savedText: SavedText
+        get() = shared.savedText
+        set(value) { shared.savedText = value }
 
     /** What its file holds, joined: made each time it is asked for. */
     var saved: String
@@ -295,39 +379,7 @@ class CodeDocument private constructor(
      * lines changed since the two were last found the same, in place; the whole text is compared only where [saved]
      * itself changed. A key typed in a huge file costs nothing here.
      */
-    val dirty: Boolean
-        get() {
-            val revision = editor.revision
-            val saved = savedText
-            if (revision != dirtyRevision || saved !== dirtySaved) {
-                val buffer = editor.buffer
-                dirtyNow = when {
-                    buffer.length != saved.length || buffer.lineCount != saved.lines.size -> true
-                    saved !== dirtySaved || !sameAtLines -> !buffer.contentEquals(saved.lines)
-                    changedFrom > changedTo -> false
-                    // The same number of lines, those around the changed ones the same: only the changed ones can differ.
-                    else -> !buffer.linesMatch(changedFrom, changedTo, saved.lines)
-                }
-                if (!dirtyNow) {
-                    // The same again: what changes from here on is all that can differ.
-                    sameAtLines = true
-                    changedFrom = Int.MAX_VALUE
-                    changedTo = -1
-                } else if (saved !== dirtySaved) sameAtLines = false
-                dirtyRevision = revision
-                dirtySaved = saved
-            }
-            return dirtyNow
-        }
-    // Its text as read is what its file holds: known without comparing them, which for a large file is a frame's time.
-    private var dirtyRevision = if (savedOverride == null) editor.revision else -1L
-    private var dirtySaved: SavedText? = if (savedOverride == null) savedText else null
-    private var dirtyNow = false
-
-    // The lines changed since the text was last found to be what is saved ([sameAtLines]), in the text's lines as they stand.
-    private var sameAtLines = savedOverride == null
-    private var changedFrom = Int.MAX_VALUE
-    private var changedTo = -1
+    val dirty: Boolean get() = shared.isDirty(editor.revision)
 
     /** Counts the times it was brought forward, so its code takes the keyboard. */
     var reveals by mutableIntStateOf(0)
@@ -517,17 +569,25 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
         document.preview = false
         host.kept(document)
         // Another file coming forward leaves the one before as it is: saved, where saving goes by itself.
-        front?.takeIf { it !== document }?.let(::autoSave)
-        if (front !== document) buildFileShown(document)
+        front?.takeIf { it.shared !== document.shared }?.let(::autoSave)
+        if (front?.shared !== document.shared) buildFileShown(document)
         front = document
     }
+
+    private fun isOpen(document: CodeDocument): Boolean = documents.any { it.shared === document.shared }
+
+    /** Another view of [document] sharing its text, undo history, saved state and file, with its own caret, scroll and folds. */
+    fun anotherView(document: CodeDocument): CodeDocument =
+        CodeDocument(this, document.shared, document.editor.language).also { opened ->
+            if (document.store != null) opened.editor.onChange = { changed(opened) }
+        }
 
     private fun buildFileShown(document: CodeDocument) {
         if (!document.readOnly && ditto.ide.gradle.isBuildFile(document.file.name)) ditto.ide.gradle.ProjectBuilds.buildFileShown(document.file)
     }
 
     /** Each document's wait for the files to be left alone, which a change starts anew. */
-    private val idle = HashMap<CodeDocument, Job>()
+    private val idle = HashMap<CodeDocument.Shared, Job>()
 
     /**
      * Writes [document] if it has unsaved text and saving goes by itself ([AutoSave]): whole, never formatted, and
@@ -540,8 +600,8 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
      * then written once this returns, not when.
      */
     fun autoSave(document: CodeDocument, inBackground: Boolean) {
-        idle.remove(document)?.cancel()
-        if (AutoSave.enabled && document.dirty && !document.readOnly && document in documents) write(document, inBackground, byItself = true)
+        idle.remove(document.shared)?.cancel()
+        if (AutoSave.enabled && document.dirty && !document.readOnly && isOpen(document)) write(document, inBackground, byItself = true)
     }
 
     /**
@@ -550,8 +610,8 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
      * Why it was not is the caller's to say ([CodeDocument.notSaved]): the log does not.
      */
     suspend fun autoSaveAndWait(document: CodeDocument): Boolean {
-        idle.remove(document)?.cancel()
-        if (!AutoSave.enabled || !document.dirty || document.readOnly || document !in documents) return !document.dirty
+        idle.remove(document.shared)?.cancel()
+        if (!AutoSave.enabled || !document.dirty || document.readOnly || !isOpen(document)) return !document.dirty
         return write(document, inBackground = true, awaited = true)?.await() ?: !document.dirty
     }
 
@@ -563,11 +623,11 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
 
     /** Starts [document]'s wait anew after a change, at the end of which it is saved. */
     private fun scheduleAutoSave(document: CodeDocument) {
-        idle.remove(document)?.cancel()
+        idle.remove(document.shared)?.cancel()
         if (!AutoSave.enabled || !document.dirty || document.readOnly || document.asksWhere) return
-        idle[document] = work.launch {
+        idle[document.shared] = work.launch {
             AutoSave.wait(AutoSave.idleSeconds * 1000L)
-            idle.remove(document)
+            idle.remove(document.shared)
             autoSave(document, inBackground = true)
         }
     }
@@ -604,7 +664,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
         document.untitled = false
         found(document)
         document.saved = lines(text)
-        watched[document] = Stamp.of(file)
+        watched[document.shared] = Stamp.of(file)
         document.relanguage()
     }
 
@@ -616,7 +676,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
         val contents = document.contents()
         write(contents)
         // A save to the file it was, begun before or meanwhile, ends first: it says what that file holds, not this one.
-        underWay[document]?.ended?.await()
+        underWay[document.shared]?.ended?.await()
         savedAs(document, file, contents.text)
         document.notSaved = null
         putAwayNotSaved(document)
@@ -632,7 +692,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
     internal fun renamedTo(document: CodeDocument, file: FilePath) {
         val language = document.file.extension != file.extension || Language.forFile(document.file.name) != Language.forFile(file.name)
         moved(document, shownPath(file), file)
-        watched.updateIfPresent(document) { Stamp.of(file) }
+        watched.updateIfPresent(document.shared) { Stamp.of(file) }
         if (language) document.relanguage()
     }
 
@@ -676,7 +736,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
     fun openFile(file: FilePath, readOnly: Boolean = LanguageServices.isLibrarySource(file), takeKeys: Boolean = true): CodeDocument? {
         val wanted = file
         OpenTrail.step("open requested", wanted.name)
-        val document = documents.firstOrNull { it.file == wanted } ?: run {
+        val document = front?.takeIf { it.file == wanted } ?: documents.firstOrNull { it.file == wanted } ?: run {
             host.keptFromView(wanted)?.let { why ->
                 tell(why, Tone.Quiet)
                 return null
@@ -695,7 +755,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
             CodeDocument(this, path, read.buffer, wanted, read.encoding, readOnly = readOnly || given).also {
                 it.prepare()
                 documents += it
-                watched[it] = stamp
+                watched[it.shared] = stamp
                 buildFileShown(it)
             }
         }
@@ -853,17 +913,18 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
         val file = document.file
         val revision = document.editor.revision
         // Asked twice of one text, as the keyboard leaves its tab and the tab goes: the write under way is the one.
-        if (inBackground) underWay[document]?.let { if (it.of(revision, file, encoding, separator)) return it.ended.also { _ -> if (awaited) it.asked.awaited = true } }
+        val shared = document.shared
+        if (inBackground) underWay[shared]?.let { if (it.of(revision, file, encoding, separator)) return it.ended.also { _ -> if (awaited) it.asked.awaited = true } }
         val asked = Asked(awaited)
         val save = document.beginSave()
         // Behind a write of it not yet ended, the file will hold what that one writes, not what is saved now.
-        val behind = (writing[document] ?: 0) > 0
-        writing.merge(document, 1, Int::plus)
+        val behind = (writing[shared] ?: 0) > 0
+        writing.merge(shared, 1, Int::plus)
         fun written(result: Written) {
-            if (writing.merge(document, -1, Int::plus) <= 0) {
-                writing.remove(document)
-                onDisk.remove(document)
-                underWay.remove(document)
+            if (writing.merge(shared, -1, Int::plus) <= 0) {
+                writing.remove(shared)
+                onDisk.remove(shared)
+                underWay.remove(shared)
             }
             when (result) {
                 is Written.ChangedOnDisk -> failed(document, "it changed on disk since it was opened".loc, asked.awaited, byItself) {
@@ -888,12 +949,12 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
             }
         }
         // Waited for here, behind any write begun before it, so the file ends with the newest text.
-        if (!inBackground) return written(ditto.ide.runBlockingDesktop(writeThread) { writeFile(document, file, lines, length, separator, encoding, if (behind) onDisk[document] ?: saved else saved) }).let { null }
+        if (!inBackground) return written(ditto.ide.runBlockingDesktop(writeThread) { writeFile(shared, file, lines, length, separator, encoding, if (behind) onDisk[shared] ?: saved else saved) }).let { null }
         return writes.async {
-            val result = writeFile(document, file, lines, length, separator, encoding, if (behind) onDisk[document] ?: saved else saved)
+            val result = writeFile(shared, file, lines, length, separator, encoding, if (behind) onDisk[shared] ?: saved else saved)
             kotlinx.coroutines.withContext(interfaceThread) { written(result) }
             result is Written.Done
-        }.also { underWay[document] = UnderWay(revision, file, encoding, separator, it, asked) }
+        }.also { underWay[shared] = UnderWay(revision, file, encoding, separator, it, asked) }
     }
 
     /**
@@ -944,7 +1005,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
      * or is gone; on any thread. Where the file is as it was when it held [saved] (its [Stamp]), it is not read again; the text is
      * encoded as it is written, line by line, with no copy of it made.
      */
-    private fun writeFile(document: CodeDocument, file: FilePath, lines: List<String>, length: Int, separator: String, encoding: TextEncoding, saved: SavedText): Written {
+    private fun writeFile(shared: CodeDocument.Shared, file: FilePath, lines: List<String>, length: Int, separator: String, encoding: TextEncoding, saved: SavedText): Written {
         val used = if (encoding.charset == TextCharset.UTF_8) encoding else encoding.charset.let { charset ->
             if (lines.all { charset.canEncode(it) } && (separator == "\n" || charset.canEncode(separator))) encoding else TextEncoding.UTF_8
         }
@@ -952,17 +1013,17 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
             // A file another program changed since it was read is left alone, its text here unsaved.
             if (!holds(file, saved, separator, encoding)) {
                 // One that is gone is written again only as the person says.
-                if (!Disk.exists(file)) return Written.Missing.also { onDisk[document] = saved }
+                if (!Disk.exists(file)) return Written.Missing.also { onDisk[shared] = saved }
                 val disk = decode(Disk.bytes(file) ?: ByteArray(0))
-                if (disk != null && !saved.contentEquals(lines(disk.text))) return Written.ChangedOnDisk.also { onDisk[document] = saved }
+                if (disk != null && !saved.contentEquals(lines(disk.text))) return Written.ChangedOnDisk.also { onDisk[shared] = saved }
             }
             writeWhole(file) { out -> used.write(out, lines, separator) }
-            watched.updateIfPresent(document) { Stamp.of(file) }
+            watched.updateIfPresent(shared) { Stamp.of(file) }
             val written = SavedText(lines, length)
-            onDisk[document] = written
+            onDisk[shared] = written
             Written.Done(written, used)
         } catch (failure: DiskFailure) {
-            onDisk[document] = saved
+            onDisk[shared] = saved
             Written.Failed(failure)
         }
     }
@@ -990,14 +1051,14 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
     }
 
     // The documents being written in the background, which the file watch leaves alone until they are; and where they are written, one at a time.
-    private val writing = Shared<CodeDocument, Int>()
+    private val writing = Shared<CodeDocument.Shared, Int>()
 
     /** The newest of each document's writes in the background, while one is to end. */
-    private val underWay = Shared<CodeDocument, UnderWay>()
+    private val underWay = Shared<CodeDocument.Shared, UnderWay>()
 
     // What each document's file holds after the writes of it ended on the write thread, while more are still to end
     // ([writing]): what the next is checked against. Written on the write thread; let go on the interface's once none is left.
-    private val onDisk = Shared<CodeDocument, SavedText>()
+    private val onDisk = Shared<CodeDocument.Shared, SavedText>()
     private val writeThread = ioDispatcher.limitedParallelism(1)
     private val writes = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + writeThread)
 
@@ -1054,13 +1115,23 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
         }
     }
 
-    /** Lets go of [document], dropping any text it has unsaved, as its tab closes. */
+    /** Lets go of [document], dropping any text it has unsaved once its last view closes. */
     fun close(document: CodeDocument) {
-        if (!documents.remove(document)) return
-        idle.remove(document)?.cancel()
+        val shared = document.shared
+        if (!shared.views.remove(document)) return
+        val remaining = shared.views.firstOrNull()
+        val index = documents.indexOf(document)
+        if (remaining != null) {
+            if (index >= 0) documents[index] = remaining
+            if (front === document) front = remaining
+            return
+        }
+        if (index >= 0) documents.removeAt(index)
+        idle.remove(shared)?.cancel()
         if (front === document) front = null
         putAwayNotSaved(document)
-        watched.remove(document)
+        watched.remove(shared)
+        shared.close()
         document.store?.closed(document)
     }
 
@@ -1075,7 +1146,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
     }
 
     /** The files open that are none of the project's assets, which the project does not watch, each as last seen. */
-    private val watched = Shared<CodeDocument, Stamp>()
+    private val watched = Shared<CodeDocument.Shared, Stamp>()
 
     private val poller = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + ioDispatcher.limitedParallelism(1)).also {
         it.launch {
@@ -1093,53 +1164,54 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
      * old one away first, and its document told only where it is still gone.
      */
     private suspend fun poll() {
-        val gone = ArrayList<Triple<CodeDocument, FilePath, Stamp>>()
-        for ((document, stamp) in watched.entries()) {
-            if (writing.containsKey(document)) continue
+        val gone = ArrayList<Triple<CodeDocument.Shared, FilePath, Stamp>>()
+        for ((shared, stamp) in watched.entries()) {
+            if (writing.containsKey(shared)) continue
             try {
-                val file = document.file
+                val file = shared.file
                 val now = Stamp.of(file)
                 if (now == stamp) continue
                 if (now == Stamp.GONE) {
                     // A source taken back was no file: its text stays in its tab.
                     if (GivenSources.isPlace(file)) continue
-                    gone += Triple(document, file, stamp)
+                    gone += Triple(shared, file, stamp)
                     continue
                 }
                 if (now.size > POLL_MAX_BYTES) {
-                    watched.replace(document, stamp, now)
-                    if (stamp == Stamp.GONE) work.launch { found(document) }
+                    watched.replace(shared, stamp, now)
+                    if (stamp == Stamp.GONE) work.launch { shared.views.firstOrNull()?.let(::found) }
                     continue
                 }
                 val bytes = bytesOf(file) ?: continue
                 if (Stamp.of(file) != now) continue
-                watched.replace(document, stamp, now)
+                watched.replace(shared, stamp, now)
                 val read = decode(bytes)
                 work.launch {
+                    val document = shared.views.firstOrNull() ?: return@launch
                     found(document)
                     if (read != null) changedOnDisk(document, read, now)
                 }
             } catch (failure: Exception) {
-                log.error("Could not look at ${document.path} for changes on disk: ${failure.message}", failure)
+                log.error("Could not look at ${shared.path} for changes on disk: ${failure.message}", failure)
             }
         }
         if (gone.isEmpty()) return
         delay(GONE_MILLIS)
-        for ((document, file, stamp) in gone) {
-            if (writing.containsKey(document) || Stamp.of(file) != Stamp.GONE || watched[document] != stamp) continue
-            work.launch { if (watched[document] == stamp) wentMissing(document, file) }
+        for ((shared, file, stamp) in gone) {
+            if (writing.containsKey(shared) || Stamp.of(file) != Stamp.GONE || watched[shared] != stamp) continue
+            work.launch { if (watched[shared] == stamp) shared.views.firstOrNull()?.let { wentMissing(it, file) } }
         }
     }
 
     /** [document]'s [file] is gone: its text stays, and is written back only as the person says ([CodeDocument.missing]). */
     private fun wentMissing(document: CodeDocument, file: FilePath, say: Boolean = true) {
-        if (document !in documents || document.file != file) return
+        if (!isOpen(document) || document.file != file) return
         // Seen gone, so a file there again is a change, however it is stamped.
-        watched.updateIfPresent(document) { Stamp.GONE }
+        watched.updateIfPresent(document.shared) { Stamp.GONE }
         if (document.missing) return
         document.missing = true
         document.notSaved = MISSING.loc
-        idle.remove(document)?.cancel()
+        idle.remove(document.shared)?.cancel()
         putAwayNotSaved(document)
         if (say) document.toldNotSaved = tellOf(document, Tone.Warning) { file -> "$file was deleted, renamed or moved by another program; its text stays open here, and Save asks where to write it" }
         host.missing(document)
@@ -1159,7 +1231,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
      * stays, unsaved. Where it was saved since, what was read is no longer what the file holds, and is let be.
      */
     private fun changedOnDisk(document: CodeDocument, read: DecodedText, stamp: Stamp) {
-        if (document !in documents || watched[document] != stamp) return
+        if (!isOpen(document) || watched[document.shared] != stamp) return
         val clean = lines(read.text)
         if (document.savedText.contentEquals(clean)) return
         if (document.dirty && !document.editor.buffer.contentEquals(clean)) {

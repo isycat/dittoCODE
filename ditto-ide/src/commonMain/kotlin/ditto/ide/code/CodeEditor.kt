@@ -82,7 +82,7 @@ interface CodeClipboard {
  *
  * Lives on the interface's thread. What it holds that the view draws is Compose state, so a change redraws.
  */
-class CodeEditor(val buffer: TextBuffer, language: Language, val readOnly: Boolean = false) : AutoCloseable {
+class CodeEditor(val buffer: TextBuffer, language: Language, val readOnly: Boolean = false, val undo: UndoStack = UndoStack()) : AutoCloseable {
     constructor(text: String, language: Language, readOnly: Boolean = false) : this(TextBuffer(text), language, readOnly)
 
     /** Its fold regions, as its language finds them, each collapsed or expanded. */
@@ -285,9 +285,6 @@ class CodeEditor(val buffer: TextBuffer, language: Language, val readOnly: Boole
      */
     val colouredByKeys: Boolean get() = highlighter.lexer !is StyledLexer && colouredFor?.textMate?.colours(language) != true
 
-    /** Its own undo, which the History panel shows and Ctrl+Z takes. */
-    val undo = UndoStack()
-
     /** The selections, in the order of the text, none overlapping; the last made is [primary]'s index. */
     var selections: List<Selection> by mutableStateOf(listOf(Selection(Place.START)))
         private set
@@ -352,9 +349,18 @@ class CodeEditor(val buffer: TextBuffer, language: Language, val readOnly: Boole
      */
     var onChange: (() -> Unit)? = null
 
-    private val bufferSubscription = buffer.listen {
+    private var changing = false
+    private var closed = false
+
+    private val bufferSubscription = buffer.listen { change ->
         revision = buffer.revision
         hint = null
+        // Another view editing the shared buffer moves this view's carets without pulling its scroll.
+        if (!changing) {
+            endRun()
+            val moved = selections.map { Selection(change.map(it.anchor), change.map(it.caret)) }
+            if (moved != selections) applySelections(moved, primaryIndex, keepRun = true, made = null, reveal = false)
+        }
     }
 
     /** The whole text, as it stands; joined anew only after a change. */
@@ -446,7 +452,10 @@ class CodeEditor(val buffer: TextBuffer, language: Language, val readOnly: Boole
      * one made last. Each keeps when it was made, given in [made] or, where not, found by matching the selections as they
      * stood: the same selection, or the same index where there are as many; others are new.
      */
-    fun select(wanted: List<Selection>, primary: Int = wanted.lastIndex, keepRun: Boolean = false, made: LongArray? = null) {
+    fun select(wanted: List<Selection>, primary: Int = wanted.lastIndex, keepRun: Boolean = false, made: LongArray? = null) =
+        applySelections(wanted, primary, keepRun, made, reveal = true)
+
+    private fun applySelections(wanted: List<Selection>, primary: Int, keepRun: Boolean, made: LongArray?, reveal: Boolean) {
         if (!keepRun) endRun()
         val primaryCaret = wanted.getOrNull(primary)?.caret
         val born = made ?: agesOf(wanted)
@@ -473,14 +482,14 @@ class CodeEditor(val buffer: TextBuffer, language: Language, val readOnly: Boole
         }
         selections = merged
         // A caret put inside a collapsed region shows it, as IntelliJ's does.
-        for (selection in merged) folds.reveal(selection.caret)
+        if (reveal) for (selection in merged) folds.reveal(selection.caret)
         val first = merged.indexOfFirst { primaryCaret != null && it.start <= primaryCaret && primaryCaret <= it.end }.takeIf { it >= 0 } ?: merged.lastIndex
         // The primary selection is the newest.
         if (mergedAges[first] != mergedAges.max()) mergedAges[first] = nextAge++
         ages = mergedAges.toLongArray()
         primaryIndex = first
         // Wherever the caret goes, the view keeps it in sight, as moving by keys or dragging past an edge does.
-        reveal()
+        if (reveal) reveal()
     }
 
     /** When each of [wanted] was made: as the same selection was, or the one at its index where there are as many; else now. */
@@ -525,20 +534,25 @@ class CodeEditor(val buffer: TextBuffer, language: Language, val readOnly: Boole
         if (replacements.all { it == null }) return false
         val changes = ArrayList<TextChange>()
         val carets = arrayOfNulls<Selection>(before.size)
-        for (index in before.indices.reversed()) {
-            val replacement = replacements[index]
-            if (replacement == null) {
-                carets[index] = before[index]
-                continue
+        changing = true
+        try {
+            for (index in before.indices.reversed()) {
+                val replacement = replacements[index]
+                if (replacement == null) {
+                    carets[index] = before[index]
+                    continue
+                }
+                val change = buffer.replace(replacement.from, replacement.to, replacement.text)
+                changes += change
+                // The carets already worked out lie after this change and move with it.
+                for (later in index + 1 until before.size) carets[later] = carets[later]?.let { moved(it, change) }
+                val start = change.start
+                val caret = placeAfter(start, replacement.text, replacement.caretAt ?: replacement.text.length)
+                val anchor = replacement.selectFrom?.let { placeAfter(start, replacement.text, it) } ?: caret
+                carets[index] = Selection(anchor, caret)
             }
-            val change = buffer.replace(replacement.from, replacement.to, replacement.text)
-            changes += change
-            // The carets already worked out lie after this change and move with it.
-            for (later in index + 1 until before.size) carets[later] = carets[later]?.let { moved(it, change) }
-            val start = change.start
-            val caret = placeAfter(start, replacement.text, replacement.caretAt ?: replacement.text.length)
-            val anchor = replacement.selectFrom?.let { placeAfter(start, replacement.text, it) } ?: caret
-            carets[index] = Selection(anchor, caret)
+        } finally {
+            changing = false
         }
         commit(kind, changes, before, carets.map { it!! }, title)
         return true
@@ -551,7 +565,7 @@ class CodeEditor(val buffer: TextBuffer, language: Language, val readOnly: Boole
     fun change(kind: EditKind, replacements: List<Replacement>, after: List<Selection>, title: String? = null): Boolean {
         if (readOnly || replacements.isEmpty()) return false
         val before = selections
-        val changes = replacements.sortedByDescending { minOf(it.from, it.to) }.map { buffer.replace(it.from, it.to, it.text) }
+        val changes = withChanging { replacements.sortedByDescending { minOf(it.from, it.to) }.map { buffer.replace(it.from, it.to, it.text) } }
         commit(kind, changes, before, after, title)
         return true
     }
@@ -565,9 +579,18 @@ class CodeEditor(val buffer: TextBuffer, language: Language, val readOnly: Boole
     fun change(kind: EditKind, change: TextChange, revision: Long, after: List<Selection>, title: String? = null): Boolean {
         if (readOnly || buffer.revision != revision) return false
         val before = selections
-        buffer.apply(change)
+        withChanging { buffer.apply(change) }
         commit(kind, listOf(change), before, after, title)
         return true
+    }
+
+    private inline fun <T> withChanging(block: () -> T): T {
+        changing = true
+        return try {
+            block()
+        } finally {
+            changing = false
+        }
     }
 
     /**
@@ -614,7 +637,7 @@ class CodeEditor(val buffer: TextBuffer, language: Language, val readOnly: Boole
         val before = selections
         val put = text.substring(prefix, text.length - suffix)
         val net = NetChange(prefix, old.substring(prefix, old.length - suffix), put)
-        val change = buffer.replace(buffer.placeOf(prefix), buffer.placeOf(old.length - suffix), put)
+        val change = withChanging { buffer.replace(buffer.placeOf(prefix), buffer.placeOf(old.length - suffix), put) }
         select(before.map { Selection(change.map(it.anchor), change.map(it.caret)) }, primaryIndex, keepRun = true)
         undo.record(TextEdit(this, EditKind.OTHER, listOf(change), before, selections, title, what, net))
         onChange?.invoke()
@@ -656,12 +679,13 @@ class CodeEditor(val buffer: TextBuffer, language: Language, val readOnly: Boole
 
     /** Undoes or redoes changes it already made, restoring the selections as they were. */
     internal fun restore(changes: List<TextChange>, selections: List<Selection>) {
-        for (change in changes) buffer.apply(change)
-        select(selections, keepRun = true)
+        withChanging { for (change in changes) buffer.apply(change) }
+        if (!closed) select(selections, keepRun = true)
         onChange?.invoke()
     }
 
     override fun close() {
+        closed = true
         bufferSubscription.close()
         highlighter.close()
         folds.close()
@@ -731,7 +755,7 @@ private class TextEdit(
     override fun revert() = editor.restore(changes.asReversed().map { it.inverse() }, before)
 
     override fun continues(next: Edit): Boolean {
-        if (next !is TextEdit || next.kind != kind || next.what != what) return false
+        if (next !is TextEdit || next.editor !== editor || next.kind != kind || next.what != what) return false
         // A word typed after a space begins a step of its own.
         if (kind == EditKind.TYPING) {
             val last = changes.lastOrNull()?.inserted?.lastOrNull()

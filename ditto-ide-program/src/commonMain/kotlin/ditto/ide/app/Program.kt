@@ -49,6 +49,7 @@ fun ideProgram(
         name = name,
         directories = true,
         showsWarnings = true,
+        splits = true,
         // No tab for the start: with a directory open the middle is bare, and with none open the start page is the window.
         startTab = false,
         // Files open from the tree and from search, so no plus stands after the tabs.

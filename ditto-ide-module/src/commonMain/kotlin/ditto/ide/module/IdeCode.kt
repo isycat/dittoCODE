@@ -187,6 +187,9 @@ class IdeCode private constructor(private val context: DocumentContext) : AutoCl
     /** [document]'s tab, made the first time it is asked for. */
     fun tabOf(document: CodeDocument): IdeTab = tabsOf.getOrPut(document) { hosting?.tab(this, document) ?: IdeTab(this, document) }
 
+    /** Another tab showing [document]'s file, sharing its text, undo and saved state with its own caret and scroll. */
+    fun anotherView(document: CodeDocument): EditorDocument = tabOf(documents.anotherView(document))
+
     /** Writes [contents] to [file] through the host's files, off the interface's thread. */
     internal suspend fun write(file: FilePath, contents: ditto.ide.CodeContents) =
         withContext(ditto.ide.ioDispatcher) { context.files.write(file, contents.bytes()) }
@@ -224,6 +227,9 @@ open class IdeTab(private val code: IdeCode, val document: CodeDocument) : TextD
 
     /** Through where jumps left the caret, in the files still open ([ditto.ide.Navigation]). */
     override val backForward: toolkit.ui.BackForward get() = code.documents.navigation
+
+    /** Another view of this file for split view: same text, undo, dirty mark and file; own caret, selection and scroll. */
+    override val anotherView: (() -> EditorDocument)? get() = { code.anotherView(document) }
 
     override fun takeKeyboard() = document.takeKeyboard()
 
