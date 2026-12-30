@@ -14,6 +14,7 @@ import org.jetbrains.kotlin.fir.declarations.FirDeclaration
 import org.jetbrains.kotlin.fir.declarations.FirEnumEntry
 import org.jetbrains.kotlin.fir.declarations.FirField
 import org.jetbrains.kotlin.fir.declarations.FirFile
+import org.jetbrains.kotlin.fir.declarations.FirFunction
 import org.jetbrains.kotlin.fir.declarations.FirNamedFunction
 import org.jetbrains.kotlin.fir.declarations.FirProperty
 import org.jetbrains.kotlin.fir.declarations.FirPropertyAccessor
@@ -111,13 +112,18 @@ internal class KotlinLazyResolution private constructor(private val session: Fir
         resolveBodies(file, null)
     }
 
-    /** Re-resolves a single already-declared block-bodied function [target] in [file] after an in-block body swap, with CFG. */
-    fun resolveOne(file: FirFile, ancestors: Set<FirDeclaration>, target: FirNamedFunction) {
-        val skipped = membersOf(file).filterTo(identitySet()) { it !== target }
-        val skippedParameters = target.valueParameters.filterTo(identitySet()) { it.defaultValue != null }
-        val transformer = Bodies(skipped, controlFlow = true, stop = null, allowedClasses = ancestors, skippedParameters = skippedParameters)
+    /** Re-resolves a single already-declared function or property accessor [target] in [file] after an in-block body swap, with CFG. */
+    fun resolveOne(file: FirFile, ancestors: Set<FirDeclaration>, target: FirFunction) {
+        val ownerMember: FirDeclaration = if (target is FirPropertyAccessor) target.propertySymbol.fir else target
+        val skipped = membersOf(file).filterTo(identitySet()) { it !== ownerMember }
+        val skippedParameters = if (target is FirNamedFunction) target.valueParameters.filterTo(identitySet()) { it.defaultValue != null } else null
+        val skippedAccessors = if (target is FirPropertyAccessor) {
+            val prop = target.propertySymbol.fir
+            listOfNotNull(prop.getter, prop.setter).filterTo(identitySet()) { it !== target }
+        } else null
+        val transformer = Bodies(skipped, controlFlow = true, stop = null, allowedClasses = ancestors, skippedParameters = skippedParameters, skippedAccessors = skippedAccessors)
         withFileAnalysisExceptionWrapping(file) { file.transform<FirFile, ResolutionMode>(transformer, ResolutionMode.ContextIndependent) }
-        members += target
+        members += ownerMember
     }
 
     /**
@@ -181,6 +187,7 @@ internal class KotlinLazyResolution private constructor(private val session: Fir
         private val stop: (() -> Boolean)?,
         private val allowedClasses: Set<FirDeclaration>? = null,
         private val skippedParameters: Set<FirValueParameter>? = null,
+        private val skippedAccessors: Set<FirPropertyAccessor>? = null,
     ) :
         FirBodyResolveTransformer(session, FirResolvePhase.BODY_RESOLVE, implicitTypeOnly = false, scopeSession, calculator) {
         override val buildCfgForFiles: Boolean get() = controlFlow
@@ -197,6 +204,10 @@ internal class KotlinLazyResolution private constructor(private val session: Fir
         override fun transformValueParameter(valueParameter: FirValueParameter, data: ResolutionMode) =
             if (skippedParameters != null && valueParameter in skippedParameters) valueParameter
             else super.transformValueParameter(valueParameter, data)
+
+        override fun transformPropertyAccessor(propertyAccessor: FirPropertyAccessor, data: ResolutionMode) =
+            if (skippedAccessors != null && propertyAccessor in skippedAccessors) propertyAccessor
+            else super.transformPropertyAccessor(propertyAccessor, data)
 
         private inline fun <T : FirDeclaration> member(member: T, resolve: () -> T): T {
             if (member in skipped) return member

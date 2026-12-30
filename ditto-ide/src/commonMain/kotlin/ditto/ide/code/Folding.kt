@@ -208,7 +208,7 @@ class Folds(private val buffer: TextBuffer) {
         internal val starts = BooleanArray(count)
         internal val lines = IntArray(count)
         internal val columns = IntArray(count)
-        private val shifts = IntArray(count + 1)
+        private var shifts: IntArray? = null
 
         init {
             val ordered = order ?: (0 until count).sortedWith(compareBy<Int> { val p = placed[it / 2]; if (it % 2 == 0) p.start else p.end }.thenBy { it % 2 == 0 }).toIntArray()
@@ -229,10 +229,11 @@ class Folds(private val buffer: TextBuffer) {
         internal fun placeOf(point: Int): Place = Place(lineOf(point), columns[point])
 
         internal fun lineOf(point: Int): Int {
+            val s = shifts ?: return lines[point]
             var sum = lines[point]
             var k = point + 1
             while (k > 0) {
-                sum += shifts[k]
+                sum += s[k]
                 k -= k and -k
             }
             return sum
@@ -240,15 +241,17 @@ class Folds(private val buffer: TextBuffer) {
 
         /** Puts end [point] at [place]. */
         internal fun set(point: Int, place: Place) {
-            lines[point] = place.line - (lineOf(point) - lines[point])
+            lines[point] = if (shifts == null) place.line else place.line - (lineOf(point) - lines[point])
             columns[point] = place.column
         }
 
         /** Moves every end from [point] on by [by] lines. */
         internal fun shiftFrom(point: Int, by: Int) {
+            if (by == 0) return
+            val s = shifts ?: IntArray(count + 1).also { shifts = it }
             var k = point + 1
             while (k <= count) {
-                shifts[k] += by
+                s[k] += by
                 k += k and -k
             }
         }
@@ -363,6 +366,11 @@ class Folds(private val buffer: TextBuffer) {
         val from = firstPointFrom(change.start)
         val to = firstPointAfter(change.oldEnd.line)
         val points = points
+        if (to == from) {
+            if (change.lineDelta != 0 && to < points.count) points.shiftFrom(to, change.lineDelta)
+            moved()
+            return
+        }
         val touched = LinkedHashMap<Fold, Pair<Place, Place>>()
         val places = Array(to - from) { i ->
             val point = from + i
@@ -657,6 +665,12 @@ class FoldRows(private val buffer: TextBuffer, val base: Rows, private val folds
         seen = folds.edits
         val shown = folds.shown()
         through = shown.isEmpty()
+        if (through) {
+            rows = EMPTY_ROWS
+            hides = NONE
+            tree = EMPTY_TREE
+            return
+        }
         rows = chained(shown)
         hides = IntArray(rows.size) { k -> rows[k].let { wrap(it); hiddenBy(it) } }
         tree = summed(hides)
@@ -928,5 +942,7 @@ class FoldRows(private val buffer: TextBuffer, val base: Rows, private val folds
 
     private companion object {
         val NONE = IntArray(0)
+        val EMPTY_ROWS = emptyArray<FoldedRow>()
+        val EMPTY_TREE = IntArray(1)
     }
 }

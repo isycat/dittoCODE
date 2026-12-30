@@ -26,12 +26,19 @@ import ditto.ide.code.Selection
  * the caret's offset, where the word starts and what completes it; [opens] the characters that, typed, open it; [part]
  * those a word holds. ↑↓ choose, Enter or Tab completes, Esc closes, Ctrl+Shift+Space opens.
  */
-class WordCompletion(
+class WordCompletion private constructor(
     private val editor: CodeEditor,
     private val opens: (Char) -> Boolean,
     private val part: (Char) -> Boolean,
-    private val offers: (String, Int) -> Pair<Int, List<CompletionItem>>?,
+    private val offers: (CharSequence, Int) -> Pair<Int, List<CompletionItem>>?,
+    private val asLines: Boolean,
 ) {
+    constructor(
+        editor: CodeEditor,
+        opens: (Char) -> Boolean,
+        part: (Char) -> Boolean,
+        offers: (String, Int) -> Pair<Int, List<CompletionItem>>?,
+    ) : this(editor, opens, part, { text, offset -> offers(text.toString(), offset) }, asLines = false)
     /** Completion open at the caret: the offers, the one chosen (by the person, where they [moved] to it), where the word starts, and the text and caret it is for. */
     class Open(val offers: List<CompletionItem>, val starts: Place, val revision: Long, val caret: Place, val chosen: Int = 0, val moved: Boolean = false)
 
@@ -43,10 +50,10 @@ class WordCompletion(
         val primary = editor.primary
         if (!primary.empty || editor.selections.size > 1) return close()
         val caret = primary.caret
-        val text = editor.text
+        val text: CharSequence = if (asLines) ditto.ide.code.LinesText(editor.buffer.snapshot(), editor.buffer.length) else editor.text
         val offset = editor.buffer.offsetOf(caret)
         val (start, found) = offers(text, offset) ?: return close()
-        val typed = text.substring(start, offset)
+        val typed = text.subSequence(start, offset).toString()
         val matching = found.filter { it.text != typed && ditto.ide.code.completionMatches(it.text, typed) }
         if (matching.isEmpty()) return close()
         // The offer a person moved to stays chosen where it is still offered; else the best is.
@@ -119,6 +126,16 @@ class WordCompletion(
             return true
         }
         return false
+    }
+
+    companion object {
+        /** Reads the editor buffer through [ditto.ide.code.LinesText] without joining the file into one String. */
+        fun overLines(
+            editor: CodeEditor,
+            opens: (Char) -> Boolean,
+            part: (Char) -> Boolean,
+            offers: (CharSequence, Int) -> Pair<Int, List<CompletionItem>>?,
+        ): WordCompletion = WordCompletion(editor, opens, part, offers, asLines = true)
     }
 
     /** The list under the word it completes. */
