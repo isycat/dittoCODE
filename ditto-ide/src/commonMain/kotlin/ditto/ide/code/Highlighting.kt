@@ -240,6 +240,16 @@ class Highlighter(private val buffer: TextBuffer, val lexer: Lexer) : AutoClosea
         }
     }
 
+    /** Line [index]'s already-read lexer spans, without lexing unread lines, raising [wanted], or merging overlays. */
+    internal fun lexedTokens(index: Int): IntArray {
+        if (index !in 0 until table.size) return EMPTY
+        if (index < clean) {
+            table.touch(index, ++used)
+            return read(index) ?: EMPTY
+        }
+        return stale[index] ?: tokens[index] ?: EMPTY
+    }
+
     // Marks an analysis puts over the lexer's spans, by line, as `[start, end, key]` triples in the order they stack
     // (each painted over those before it), and each line's spans merged with them, with the lexed spans they were merged from.
     private val marks = Column<IntArray>(MARKS)

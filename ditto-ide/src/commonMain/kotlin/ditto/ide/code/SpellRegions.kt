@@ -85,12 +85,16 @@ object SpellRegions {
      * The comments and strings of lines [from] to [to] of [editor]'s text, as the highlighter has read them, as offsets
      * of [text], the text of those lines.
      */
-    fun commentsAndStrings(editor: CodeEditor, from: Int, to: Int, text: String): List<IntRange> {
+    fun commentsAndStrings(editor: CodeEditor, from: Int, to: Int, text: String): List<IntRange> =
+        prose(text, rawCommentsAndStrings(editor, from, to))
+
+    /** Raw comment and string spans of lines [from] to [to] from already-read lexer tokens, as offsets from line [from]. */
+    internal fun rawCommentsAndStrings(editor: CodeEditor, from: Int, to: Int): List<IntRange> {
         val ranges = ArrayList<IntRange>()
         val buffer = editor.buffer
         var start = 0
         for (line in from..to) {
-            val tokens = editor.highlighter.tokens(line, budgetNanos = 0)
+            val tokens = editor.highlighter.lexedTokens(line)
             var i = 0
             while (i + 2 < tokens.size) {
                 if (CodeSpans.quiet(editor, tokens[i + 2])) ranges += (start + tokens[i]) until (start + tokens[i + 1])
@@ -98,7 +102,7 @@ object SpellRegions {
             }
             start += buffer.lineLength(line) + 1
         }
-        return prose(text, ranges)
+        return ranges
     }
 
     /**
@@ -109,17 +113,42 @@ object SpellRegions {
     fun prose(text: CharSequence, ranges: List<IntRange>): List<IntRange> {
         val out = ArrayList<IntRange>(ranges.size)
         for (range in ranges) {
-            val inner = text.subSequence(range.first, range.last + 1).toString()
-            val bare = inner.trim().removeSurrounding("\"").removeSurrounding("'")
-            if (bare.isNotEmpty() && bare.none { it.isWhitespace() } && !(bare[0].isUpperCase() && bare.drop(1).all { it.isLowerCase() })) continue
+            if (range.isEmpty()) continue
+            var bStart = range.first
+            var bEnd = range.last
+            while (bStart <= bEnd && text[bStart].isWhitespace()) bStart++
+            while (bEnd >= bStart && text[bEnd].isWhitespace()) bEnd--
+            if (bEnd - bStart + 1 >= 2 && text[bStart] == '"' && text[bEnd] == '"') {
+                bStart++
+                bEnd--
+            }
+            if (bEnd - bStart + 1 >= 2 && text[bStart] == '\'' && text[bEnd] == '\'') {
+                bStart++
+                bEnd--
+            }
+            if (bStart <= bEnd) {
+                var hasWs = false
+                var allLowerRest = true
+                for (i in bStart..bEnd) {
+                    val c = text[i]
+                    if (c.isWhitespace()) { hasWs = true; break }
+                    if (i > bStart && !c.isLowerCase()) allLowerRest = false
+                }
+                if (!hasWs && !(text[bStart].isUpperCase() && allLowerRest)) continue
+            }
             var at = range.first
-            var tick = inner.indexOf('`')
-            while (tick >= 0) {
-                val close = inner.indexOf('`', tick + 1)
-                if (close < 0) break
-                if (range.first + tick > at) out += at until range.first + tick
-                at = range.first + close + 1
-                tick = inner.indexOf('`', close + 1)
+            var i = range.first
+            while (i <= range.last) {
+                if (text[i] == '`') {
+                    var close = i + 1
+                    while (close <= range.last && text[close] != '`') close++
+                    if (close > range.last) break
+                    if (i > at) out += at until i
+                    at = close + 1
+                    i = close + 1
+                } else {
+                    i++
+                }
             }
             if (at <= range.last) out += at..range.last
         }
