@@ -532,4 +532,77 @@ class KotlinIncrementalTest {
             }
         }
     }
+
+    @Test
+    fun usageCountsAfterInBlockEditPreservePeerCountsAndKeepIncrementalCacheWarm() {
+        val dir = java.nio.file.Files.createTempDirectory("ditto-inc-usage")
+        val doc = System.nanoTime()
+        try {
+            val mainFile = dir.resolve("Main.kt")
+            val peerFile = dir.resolve("Peer.kt")
+            val peerText = """
+                package sample
+
+                fun callFromPeer(): Int = shared() + shared()
+            """.trimIndent()
+            val v0 = """
+                package sample
+
+                private fun helper(): Int = 1
+
+                fun shared(): Int {
+                    return helper()
+                }
+
+                fun entry(): Int {
+                    return shared()
+                }
+            """.trimIndent()
+            java.nio.file.Files.writeString(peerFile, peerText)
+            java.nio.file.Files.writeString(mainFile, v0)
+
+            fun namesAndCounts(text: String, counts: List<KotlinUsageCount>): Map<String, Int> {
+                val out = LinkedHashMap<String, Int>()
+                for (c in counts) {
+                    var end = c.name
+                    while (end < text.length && (text[end].isLetterOrDigit() || text[end] == '_')) end++
+                    out[text.substring(c.name, end)] = c.count
+                }
+                return out
+            }
+
+            kotlinx.coroutines.runBlocking {
+                // Initial colour + full usageCounts: `helper` used 1x (in Main), `shared` used 3x (1x in Main + 2x in Peer), `entry` used 0x.
+                val hits0 = KotlinColouring.incrementalHits()
+                KotlinColouring.colour(doc, mainFile, v0, dir, mapOf(mainFile to v0, peerFile to peerText))
+                val c0 = assertNotNull(KotlinColouring.usageCounts(mainFile, v0, dir, mapOf(mainFile to v0, peerFile to peerText)))
+                assertEquals(mapOf("helper" to 1, "shared" to 3, "entry" to 0), namesAndCounts(v0, c0))
+
+                // In-block edit inside `entry`: adds 1 more use of `helper()` and 1 more use of `shared()` in Main.kt!
+                val v1 = v0.replace("return shared()", "val extra = helper() + shared()\n    return shared() + extra")
+                KotlinColouring.colour(doc, mainFile, v1, dir, mapOf(mainFile to v1, peerFile to peerText))
+                val hits1 = KotlinColouring.incrementalHits()
+                assertEquals(hits0 + 1, hits1, "v1 edit after initial usageCounts must hit incremental path")
+                val c1 = assertNotNull(KotlinColouring.usageCounts(mainFile, v1, dir, mapOf(mainFile to v1, peerFile to peerText)))
+                assertEquals(mapOf("helper" to 2, "shared" to 4, "entry" to 0), namesAndCounts(v1, c1))
+
+                // Second in-block edit right after usageCounts: removes the extra `shared()` use in Main.kt; peer uses stay exact!
+                val v2 = v1.replace("return shared() + extra", "return extra")
+                KotlinColouring.colour(doc, mainFile, v2, dir, mapOf(mainFile to v2, peerFile to peerText))
+                val hits2 = KotlinColouring.incrementalHits()
+                assertEquals(hits1 + 1, hits2, "v2 edit after post-edit usageCounts must STILL hit incremental path")
+                val c2 = assertNotNull(KotlinColouring.usageCounts(mainFile, v2, dir, mapOf(mainFile to v2, peerFile to peerText)))
+                assertEquals(mapOf("helper" to 2, "shared" to 3, "entry" to 0), namesAndCounts(v2, c2))
+
+                // Peer file edit invalidates ownPeerCounts and recounts accurately (shared drops from 3 to 2).
+                val peerEdited = peerText.replace("shared() + shared()", "shared()")
+                java.nio.file.Files.writeString(peerFile, peerEdited)
+                val c3 = assertNotNull(KotlinColouring.usageCounts(mainFile, v2, dir, mapOf(mainFile to v2, peerFile to peerEdited)))
+                assertEquals(mapOf("helper" to 2, "shared" to 2, "entry" to 0), namesAndCounts(v2, c3))
+            }
+        } finally {
+            KotlinColouring.forget(doc)
+            dir.toFile().deleteRecursively()
+        }
+    }
 }

@@ -79,7 +79,7 @@ object KotlinColouring {
     fun hostArgumentsChanged() {
         executor.execute {
             beyond.clear()
-            ownCounts.clear()
+            ownPeerCounts.clear()
         }
         ditto.ide.gradle.GradleBuilds.changed()
     }
@@ -205,16 +205,21 @@ object KotlinColouring {
         executor.execute(::releaseAll)
     }
 
+    /** Total incremental in-block hits across live analyses, for tests verifying caches stay warm. */
+    internal suspend fun incrementalHits(): Int = withContext(dispatcher) {
+        analyses.values.sumOf { it.incrementalHits }
+    }
+
     /** Frees the compiler's environments and what was kept of their analyses. On the analysis thread. */
     private fun releaseAll() {
-        val had = analyses.isNotEmpty() || kept.isNotEmpty() || latest.isNotEmpty() || beyond.isNotEmpty() || ownCounts.isNotEmpty()
+        val had = analyses.isNotEmpty() || kept.isNotEmpty() || latest.isNotEmpty() || beyond.isNotEmpty() || ownPeerCounts.isNotEmpty()
         kept.clear()
         KotlinOccurrences.forget()
         analyses.values.forEach(KotlinAnalysis::close)
         analyses.clear()
         latest.clear()
         beyond.clear()
-        ownCounts.clear()
+        ownPeerCounts.clear()
         read.clear()
         if (had) onReleased()
     }
@@ -1342,14 +1347,14 @@ object KotlinColouring {
     private const val QUICK_FILES = 64
 
     /**
-     * Uses of a file's counted declarations in its own source set (and what it depends on), each declaration's in order,
-     * null for one not counted yet, and [from] what they were counted. Reused across the incremental passes (visible
-     * quick -> visible all -> whole file) so no declaration is counted twice for the same source texts.
+     * Uses of a file's counted declarations in other files of its own source set (and what it depends on), each
+     * declaration's in order, null for one not counted yet, and [from] what they were counted (keyed by the target's
+     * declared text + peer texts so in-block body edits reuse peer counts without re-analysing peers).
      */
     private class OwnCounted(val from: TextsDigest, val counts: Array<Int?>)
 
-    // Those of the files last counted, by target file. On the analysis' thread.
-    private val ownCounts = object : LinkedHashMap<Path, OwnCounted>(8, 0.75f, true) {
+    // Peer-file counts in the own source set (excluding file 0), by target file. On the analysis' thread.
+    private val ownPeerCounts = object : LinkedHashMap<Path, OwnCounted>(8, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Path, OwnCounted>): Boolean = size > MOST_COUNTED
     }
 
@@ -1373,24 +1378,37 @@ object KotlinColouring {
             try {
                 // Only the module's own code, and the multiplatform code it gives the `actual`s of, can use its declarations:
                 // the projects it uses and its friends cannot, so their bodies are not resolved.
+                // Split peer counts (i > 0, depending only on declaredText(source) + peer texts) from file 0's own uses,
+                // so in-block edits recount only file 0 from the warm incremental Resolved without invalidating lastOwn.
                 val sources = listOf(source) + others
                 val ownSources = sources.filter { it.module?.use != KotlinAnalysis.Module.Use.DEPENDENT }
-                val ownFrom = digestOf(ownSources.map { it.text })
-                val keptOwn = ownCounts[target]?.takeIf { it.from == ownFrom && it.counts.size == declarations.size }
-                    ?: OwnCounted(ownFrom, arrayOfNulls(declarations.size)).also { ownCounts[target] = it }
+                val peerFrom = digestOf(listOf(analysis.declaredText(source)) + ownSources.drop(1).map { it.text })
+                val keptPeers = ownPeerCounts[target]?.takeIf { it.from == peerFrom && it.counts.size == declarations.size }
+                    ?: OwnCounted(peerFrom, arrayOfNulls(declarations.size)).also { ownPeerCounts[target] = it }
                 val texts = digestOf(sources.map { it.text })
                 if (texts != counting.texts) { counting.texts = texts; counting.own = null; counting.declared = null }
 
-                val missingOutside = BooleanArray(declarations.size) { asked[it] && keptOwn.counts[it] == null }
-                val missingPrivate = declarations.indices.any { !outside[it] && keptOwn.counts[it] == null }
-                if (missingPrivate || true in missingOutside) {
+                val missingOutside = BooleanArray(declarations.size) { asked[it] && keptPeers.counts[it] == null }
+                val cached0 = analysis.cachedResolved(source, others)
+                val inFileCounts: List<KotlinUsageCount>
+                if (true in missingOutside) {
                     val ownMentions = KotlinUsages.countedMentions(parsed, missingOutside::get)
-                    val ownWithin: (Int) -> Boolean = if (ownMentions == null) { i -> i == 0 }
-                    else { i -> sources[i].module.let { it == null || it.use == KotlinAnalysis.Module.Use.DEPENDS_ON } }
-                    val computed = KotlinUsages.counts(analysis.analyseMentions(sources, ownMentions, within = ownWithin, stop = stop), 0)
+                    val needFile0 = cached0 == null
+                    val ownWithin: (Int) -> Boolean = if (ownMentions == null) { i -> needFile0 && i == 0 }
+                    else { i -> (needFile0 && i == 0) || (i > 0 && sources[i].module.let { it == null || it.use == KotlinAnalysis.Module.Use.DEPENDS_ON }) }
+                    val module = analysis.analyseMentions(sources, ownMentions, within = ownWithin, stop = stop)
+                    inFileCounts = if (cached0 != null) KotlinUsages.counts(listOf(cached0), 0)
+                    else KotlinUsages.counts(module, 0) { it == 0 }
+                    val peerComputed = if (ownMentions == null) null else KotlinUsages.counts(module, 0) { it > 0 }
                     for (i in declarations.indices) {
-                        if (missingOutside[i] || (!outside[i] && keptOwn.counts[i] == null)) keptOwn.counts[i] = computed[i].count
+                        if (missingOutside[i]) keptPeers.counts[i] = peerComputed?.get(i)?.count ?: 0
                     }
+                    freeOthers(analysis)
+                } else if (cached0 != null) {
+                    inFileCounts = KotlinUsages.counts(listOf(cached0), 0)
+                } else {
+                    val module = analysis.analyseMentions(sources, null, within = { it == 0 }, stop = stop)
+                    inFileCounts = KotlinUsages.counts(module, 0) { it == 0 }
                     freeOthers(analysis)
                 }
 
@@ -1401,7 +1419,8 @@ object KotlinColouring {
                     val start = generateSequence(decl.firstChild) { it.nextSibling }
                         .firstOrNull { it !is org.jetbrains.kotlin.com.intellij.psi.PsiComment && it !is org.jetbrains.kotlin.com.intellij.psi.PsiWhiteSpace }
                         ?.textRange?.startOffset ?: decl.textRange.startOffset
-                    KotlinUsageCount(start, decl.nameIdentifier!!.textRange.startOffset, (keptOwn.counts[i] ?: 0) + (beyond?.get(i) ?: 0))
+                    val ownTotal = inFileCounts[i].count + (if (outside[i]) keptPeers.counts[i] ?: 0 else 0)
+                    KotlinUsageCount(start, decl.nameIdentifier!!.textRange.startOffset, ownTotal + (beyond?.get(i) ?: 0))
                 }
                 if (within == null) {
                     analysis.releaseDependents()
