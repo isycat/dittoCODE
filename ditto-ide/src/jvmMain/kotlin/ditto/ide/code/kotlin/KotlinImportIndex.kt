@@ -88,11 +88,13 @@ internal object KotlinImportIndex {
      * the types [receivers]: what stands before the dot, or for a name alone, what is `this` there.
      */
     fun candidates(name: String, resolved: KotlinAnalysis.Resolved, wanted: Wanted, receivers: List<ConeKotlinType> = emptyList()): List<FqName> =
-        found(resolved, wanted, receivers, { if (it == name) 0 else null }) { names -> names[name]?.let { listOf(name to it) }.orEmpty() }.toList()
+        found(resolved, wanted, receivers, { if (it == name) 0 else null }) { names, emit -> names[name]?.let { emit(name, it) } }.toList()
 
     /** [candidates] of every name, by its [order]; of none where that is null. */
     fun matching(resolved: KotlinAnalysis.Resolved, wanted: Wanted, receivers: List<ConeKotlinType>, order: (String) -> Int?): Sequence<FqName> =
-        found(resolved, wanted, receivers, order) { names -> names.entries.filter { order(it.key) != null }.map { it.key to it.value } }
+        found(resolved, wanted, receivers, order) { names, emit ->
+            for ((key, pkgs) in names) if (order(key) != null) emit(key, pkgs)
+        }
 
     /** Whether [resolved]'s libraries have been read; else they are now, on another thread: they take a second or two. */
     fun isRead(resolved: KotlinAnalysis.Resolved): Boolean {
@@ -106,7 +108,7 @@ internal object KotlinImportIndex {
 
     private fun found(
         resolved: KotlinAnalysis.Resolved, wanted: Wanted, receivers: List<ConeKotlinType>, order: (String) -> Int?,
-        of: (Map<String, List<String>>) -> List<Pair<String, List<String>>>,
+        visit: (Map<String, List<String>>, (String, List<String>) -> Unit) -> Unit,
     ): Sequence<FqName> {
         val file = resolved.file
         val own = file.packageFqName.asString()
@@ -128,24 +130,38 @@ internal object KotlinImportIndex {
             if (fits) ranks[other.packageFqName.child(Name.identifier(name))] = 0
         }
         if (extended) for (each in resolved.others + file) extensionsInObjects(each.declarations) { of, name -> if (order(name) != null) ranks[of.child(Name.identifier(name))] = 0 }
-        fun add(names: List<Pair<String, List<String>>>) {
-            for ((name, packages) in names) for (pkg in packages) ranks.putIfAbsent(FqName(pkg).child(Name.identifier(name)), rank(pkg, imported, own))
+        val pkgFqNames = HashMap<String, FqName>(64)
+        val pkgRanks = HashMap<String, Int>(64)
+        fun add(map: Map<String, List<String>>) = visit(map) { name, packages ->
+            val ident = Name.identifier(name)
+            for (pkg in packages) {
+                val fq = pkgFqNames.getOrPut(pkg) { FqName(pkg) }
+                val r = pkgRanks.getOrPut(pkg) { rank(pkg, imported, own) }
+                ranks.putIfAbsent(fq.child(ident), r)
+            }
+        }
+        fun addLibrary(names: Names) {
+            if (wanted != Wanted.MEMBER) add(names.classifiers)
+            if (wanted == Wanted.NAME) add(names.callables)
+            if (extended) add(names.extensions)
         }
         if (resolved.session.moduleData.platform.isJvm()) {
-            for (names in resolved.libraries.mapNotNull(::index) + jdk) {
-                if (wanted != Wanted.MEMBER) add(of(names.classifiers))
-                if (wanted == Wanted.NAME) add(of(names.callables))
-                if (extended) add(of(names.extensions))
-            }
+            for (lib in resolved.libraries) index(lib)?.let(::addLibrary)
+            addLibrary(jdk)
         } else {
             val names = resolved.session.symbolProvider.symbolNamesProvider
             for (pkg in names.getPackageNamesWithTopLevelCallables().orEmpty()) {
                 if (!isOffered(pkg)) continue
-                val declared = if (wanted == Wanted.MEMBER) emptySet() else names.getTopLevelClassifierNamesInPackage(FqName(pkg)).orEmpty()
-                val called = if (wanted == Wanted.TYPE) emptySet() else names.getTopLevelCallableNamesInPackage(FqName(pkg)).orEmpty()
-                add((declared + called).filter { !it.isSpecial && order(it.asString()) != null }.map { it.asString() to listOf(pkg) })
+                val fq = pkgFqNames.getOrPut(pkg) { FqName(pkg) }
+                val r = pkgRanks.getOrPut(pkg) { rank(pkg, imported, own) }
+                if (wanted != Wanted.MEMBER) for (ident in names.getTopLevelClassifierNamesInPackage(fq).orEmpty()) {
+                    if (!ident.isSpecial && order(ident.asString()) != null) ranks.putIfAbsent(fq.child(ident), r)
+                }
+                if (wanted != Wanted.TYPE) for (ident in names.getTopLevelCallableNamesInPackage(fq).orEmpty()) {
+                    if (!ident.isSpecial && order(ident.asString()) != null) ranks.putIfAbsent(fq.child(ident), r)
+                }
             }
-            if (extended) add(of(objects.getOrPut(resolved.libraries) { readObjects(resolved.session) }.extensions))
+            if (extended) add(objects.getOrPut(resolved.libraries) { readObjects(resolved.session) }.extensions)
         }
         // Of functions and properties, the compiler says which there are for the code, and for which receiver.
         val receives = receivers.map { KotlinCompletions.receives(resolved, it) }

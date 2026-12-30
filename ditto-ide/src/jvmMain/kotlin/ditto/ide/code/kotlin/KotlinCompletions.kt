@@ -274,10 +274,11 @@ object KotlinCompletions {
     /** Whether [candidate] starts with [prefix], ignoring case, or matches it by camel humps (`gI` for `getItem`). */
     fun matches(prefix: String, candidate: String): Boolean {
         if (prefix.isEmpty() || candidate.startsWith(prefix, ignoreCase = true)) return true
-        if (!candidate.startsWith(prefix.substring(0, 1), ignoreCase = true)) return false
+        if (candidate.isEmpty() || !candidate[0].equals(prefix[0], ignoreCase = true)) return false
         var p = 0
-        for ((i, c) in candidate.withIndex()) {
+        for (i in candidate.indices) {
             if (p == prefix.length) return true
+            val c = candidate[i]
             val hump = i == 0 || c.isUpperCase() || candidate[i - 1] == '_'
             if (c.equals(prefix[p], ignoreCase = true) && (hump || p > 0 && candidate[i - 1].equals(prefix[p - 1], ignoreCase = true))) p++
         }
@@ -328,9 +329,12 @@ object KotlinCompletions {
 
     /** The classes nested in [of], whose [scope] is given: of a library's, the public ones. */
     private fun offerNested(of: FirClassSymbol<*>, scope: FirContainingNamesAwareScope, rank: Int, add: Offers) {
-        for (name in scope.getClassifierNames()) scope.processClassifiersByNameWithSubstitution(name) { symbol, _ ->
-            val visibility = (symbol as? FirClassLikeSymbol<*>)?.rawStatus?.visibility
-            if (of.origin == FirDeclarationOrigin.Source || visibility == Visibilities.Public || visibility == Visibilities.Unknown) offerClassifier(symbol, rank, add)
+        for (name in scope.getClassifierNames()) {
+            if (!add.wants(name)) continue
+            scope.processClassifiersByNameWithSubstitution(name) { symbol, _ ->
+                val visibility = (symbol as? FirClassLikeSymbol<*>)?.rawStatus?.visibility
+                if (of.origin == FirDeclarationOrigin.Source || visibility == Visibilities.Public || visibility == Visibilities.Unknown) offerClassifier(symbol, rank, add)
+            }
         }
     }
 
