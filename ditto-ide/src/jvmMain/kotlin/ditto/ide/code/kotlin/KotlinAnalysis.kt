@@ -296,6 +296,11 @@ class KotlinAnalysis(
     // no analysis: each session builds its own FIR from it.
     private var parsedLast = HashMap<Parsed, KtFile>()
 
+    /** [source]'s whole tree, reused from [parsedLast] where unchanged. */
+    @Synchronized
+    internal fun parsed(source: Source): KtFile =
+        parsedLast[Parsed(source.module?.name, source.name, source.text, whole = true)] ?: parse(source.name, source.text)
+
     /** [source]'s own text without its functions' bodies ([KotlinUsages.declaredText]), from its tree as last parsed. */
     @Synchronized
     internal fun declaredText(source: Source): String = KotlinUsages.declaredText(

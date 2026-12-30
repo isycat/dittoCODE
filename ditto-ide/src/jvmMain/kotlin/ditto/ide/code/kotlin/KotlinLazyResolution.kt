@@ -29,7 +29,6 @@ import org.jetbrains.kotlin.fir.resolve.ScopeSession
 import org.jetbrains.kotlin.fir.resolve.lookupSuperTypes
 import org.jetbrains.kotlin.fir.resolve.toClassSymbol
 import org.jetbrains.kotlin.fir.resolve.transformers.body.resolve.FirBodyResolveTransformer
-import org.jetbrains.kotlin.fir.resolve.transformers.body.resolve.FirImplicitAwareBodyResolveTransformer
 import org.jetbrains.kotlin.fir.resolve.transformers.body.resolve.ImplicitBodyResolveComputationSession
 import org.jetbrains.kotlin.fir.resolve.transformers.body.resolve.ReturnTypeCalculatorWithJump
 import org.jetbrains.kotlin.fir.symbols.FirLazyDeclarationResolver
@@ -93,15 +92,8 @@ internal class KotlinLazyResolution private constructor(private val session: Fir
         of(file.declarations)
     }
 
-    /** Works out every type [file]'s declarations leave out, as the compiler's own phase for them. */
-    private fun types(file: FirFile) {
-        val transformer = FirImplicitAwareBodyResolveTransformer(session, scopeSession, computations, FirResolvePhase.IMPLICIT_TYPES_BODY_RESOLVE, implicitTypeOnly = true, calculator)
-        withFileAnalysisExceptionWrapping(file) { file.transform<FirFile, ResolutionMode>(transformer, ResolutionMode.ContextIndependent) }
-    }
-
-    // The files whose own types are worked out, those whose every body is resolved, and of the others the members whose
-    // bodies are: each is resolved once in a session, however often its analysis is asked for.
-    private val typed = identitySet<FirFile>()
+    // The files whose every body is resolved, and of the others the members whose bodies are: each is resolved once in
+    // a session, however often its analysis is asked for.
     private val resolved = identitySet<FirFile>()
     private val members = identitySet<FirDeclaration>()
     private val inParts = identitySet<FirFile>()
@@ -163,9 +155,7 @@ internal class KotlinLazyResolution private constructor(private val session: Fir
         val (before, left) = membersOf(file).partition { it in members }
         val (resolving, others) = left.partition { all || it in wanted!! }
         if (!all && resolving.isEmpty()) return
-        if (all) {
-            if (typed.add(file)) types(file)
-        } else for (member in resolving) if (member is FirCallableDeclaration) type(member)
+        if (!all) for (member in resolving) if (member is FirCallableDeclaration) type(member)
         val transformer = Bodies(identitySet<FirDeclaration>().apply { addAll(before); addAll(others) }, controlFlow = all, stop = if (all) null else stop)
         withFileAnalysisExceptionWrapping(file) { file.transform<FirFile, ResolutionMode>(transformer, ResolutionMode.ContextIndependent) }
         members += resolving.filter { it !in transformer.left }

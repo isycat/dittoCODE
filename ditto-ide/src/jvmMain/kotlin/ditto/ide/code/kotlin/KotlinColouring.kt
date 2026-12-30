@@ -660,7 +660,7 @@ object KotlinColouring {
         ahead {
             val target = file.toAbsolutePath().normalize()
             val (others, _) = moduleSources(target, sourceDirectory, open)
-            val resolved = analysisFor(target, others).analyse(KotlinAnalysis.Source(target.fileName.toString(), text), others, checkDialects = false)
+            val resolved = analysisFor(target, others).analyse(KotlinAnalysis.Source(target.fileName.toString(), text), others, checkDialects = false, checks = false)
                 ?: return@ahead KotlinIntroduceCandidates(emptyList(), "the code could not be read")
             val ranges = if (start == end) KotlinExtractFunction.atCaret(resolved, start) else listOf(start until end)
             var why: String? = if (ranges.isEmpty()) KotlinIntroduceVariable.NO_EXPRESSION else null
@@ -774,7 +774,7 @@ object KotlinColouring {
         ahead {
             val target = file.toAbsolutePath().normalize()
             val (others, _) = moduleSources(target, sourceDirectory, open)
-            val resolved = analysisFor(target, others).analyse(KotlinAnalysis.Source(target.fileName.toString(), text), others, checkDialects = false)
+            val resolved = analysisFor(target, others).analyse(KotlinAnalysis.Source(target.fileName.toString(), text), others, checkDialects = false, checks = false)
                 ?: return@ahead KotlinExtractCandidates(emptyList(), "the code could not be read")
             val ranges = if (start == end) KotlinExtractFunction.atCaret(resolved, start) else listOf(start until end)
             var why: String? = if (ranges.isEmpty()) KotlinExtractFunction.NO_EXPRESSION else null
@@ -1008,7 +1008,7 @@ object KotlinColouring {
         ahead {
             val target = file.toAbsolutePath().normalize()
             val (others, _) = moduleSources(target, sourceDirectory, open)
-            val resolved = analysisFor(target, others).analyse(KotlinAnalysis.Source(target.fileName.toString(), text), others, checkDialects = false) ?: return@ahead null
+            val resolved = analysisFor(target, others).analyse(KotlinAnalysis.Source(target.fileName.toString(), text), others, checkDialects = false, checks = false) ?: return@ahead null
             InterfaceCall(InterfaceSignature.parameters(resolved, start, length), InterfaceSignature.reads(resolved, start, length), InterfaceSignature.links(resolved, start, length))
         }
 
@@ -1200,7 +1200,7 @@ object KotlinColouring {
         ahead {
             val target = file.toAbsolutePath().normalize()
             val (others, _) = moduleSources(target, sourceDirectory, open)
-            val resolved = analysisFor(target, others).analyse(KotlinAnalysis.Source(target.fileName.toString(), text), others, checkDialects = false) ?: return@ahead null
+            val resolved = analysisFor(target, others).analyse(KotlinAnalysis.Source(target.fileName.toString(), text), others, checkDialects = false, checks = false, passing = true, at = offset) ?: return@ahead null
             KotlinParameterInfo.of(resolved, offset)
         }
 
@@ -1364,7 +1364,7 @@ object KotlinColouring {
             val (others, _) = moduleSources(target, sourceDirectory, open, withKotlin = true)
             val analysis = analysisFor(target, others)
             val source = KotlinAnalysis.Source(target.fileName.toString(), text)
-            val parsed = analysis.parse(source.name, text)
+            val parsed = analysis.parsed(source)
             val declarations = KotlinUsages.counted(parsed).ifEmpty { return@withContext java.util.Optional.of(emptyList()) }
             val outside = BooleanArray(declarations.size) { KotlinUsages.isSeenOutside(declarations[it]) }
             val asked = BooleanArray(declarations.size) { outside[it] && (within == null || declarations[it].nameIdentifier!!.textRange.startOffset in within) }
