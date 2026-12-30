@@ -1,8 +1,27 @@
-# dittoCODE
+<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/title-dark.svg"><img alt="dittoCODE, alpha" src="docs/readme/title-light.svg" width="838"></picture></p>
 
-dittoCODE is a code editor for Kotlin, Rust, JSON, YAML and Markdown, with Gradle builds read as a terminal in the
-project's directory would read them. It runs as a program of its own (`ditto-ide`) and as a module that any program
-on the [editor-module host](https://github.com/isycat/ditto-editor-module-host) can embed.
+<h3 align="center">Opens in 144 ms. Runs the real Kotlin compiler, even in a browser tab.<br>Free, and yours to embed in your own app.</h3>
+
+<p align="center">
+  <a href="https://github.com/isycat/dittoCODE/releases/latest"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/button-download-dark.svg"><img alt="Download" src="docs/readme/button-download-light.svg"></picture></a>&nbsp;&nbsp;<a href="https://ditto.tools/"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/button-ditto-tools-dark.svg"><img alt="ditto.tools" src="docs/readme/button-ditto-tools-light.svg"></picture></a>
+</p>
+
+<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/app-dark.webp"><img alt="Completing a Kotlin property in dittoCODE" src="docs/readme/app-light.webp" width="838"></picture></p>
+
+**It's there when you click it.** 144 ms is the median from a cold start to the first editor frame, opening a Markdown
+file on Windows.
+
+**K2 runs inside the page.** Errors, completion and usages in the browser come from the Kotlin compiler itself, compiled
+to WebAssembly, with no server behind it. The desktop app has the same analysis.
+
+**You can ship it.** The whole IDE is also a library. Put it in a tab of your own program, or in
+[a window you already have](#embedding-the-ide-in-a-program).
+
+**It costs nothing.** There is no subscription and no paid edition.
+
+[What each language does](docs/languages.md) · [Plugins](docs/plugins.md) · [AGPL-3.0](LICENSE)
+
+## Modules
 
 | Module             | Artifact                         | What it is                                                                  |
 |--------------------|----------------------------------|-----------------------------------------------------------------------------|
