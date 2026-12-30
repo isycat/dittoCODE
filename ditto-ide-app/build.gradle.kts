@@ -795,9 +795,9 @@ val singleIdeNative = if (System.getProperty("os.name").startsWith("Mac")) {
  * The key is in the environment's RELEASE_KEY alone.
  */
 signReleaseTask(
-    "signRelease", program = "ide", version = provider { version.toString() },
+    "signRelease", program = "ide", version = providers.gradleProperty("version"),
     publicKey = providers.gradleProperty("ditto.ide.releaseKey").get(),
-    files = layout.dir(providers.gradleProperty("release.dir").map(rootProject::file)),
+    files = rootProject.layout.projectDirectory.dir(providers.gradleProperty("release.dir")),
 )
 
 /** The plugin the smoke test installs (src/smokePlugin): an editor of its own, compiled as a plugin is, against the program and never part of it. */
