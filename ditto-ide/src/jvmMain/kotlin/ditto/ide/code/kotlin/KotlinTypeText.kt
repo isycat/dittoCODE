@@ -32,10 +32,18 @@ import org.jetbrains.kotlin.types.TypeApproximatorConfiguration
  */
 internal class KotlinTypeText(private val resolved: KotlinAnalysis.Resolved) {
     private val session = resolved.session
+    private val provider = session.symbolProvider
     private val file = resolved.file
 
     /** The imports a rendering needs that the file lacks. */
     val imports = LinkedHashSet<FqName>()
+
+    private var importsIndexed = false
+    private var explicitImports: HashMap<String, ArrayList<FqName>>? = null
+    private var starImports: List<FqName> = emptyList()
+    private val visibleCache = HashMap<Name, ClassId?>()
+    private val expandCache = HashMap<ClassId, ClassId>()
+    private val ownParamsCache = HashMap<ClassId, Int?>()
 
     /** `approximateToSuperPublicDenotableOrSelf`, local types approximated too. */
     fun approximate(type: ConeKotlinType): ConeKotlinType =
@@ -61,15 +69,17 @@ internal class KotlinTypeText(private val resolved: KotlinAnalysis.Resolved) {
     private fun classType(type: ConeClassLikeType): String {
         val classId = type.lookupTag.classId
         val nullable = type.isMarkedNullable
+        val suffix = if (nullable) "?" else ""
+        if (type.typeArguments.isEmpty()) return name(classId) + suffix
         functionType(type, classId)?.let { return if (nullable) "($it)?" else it }
-        return qualified(classId, type.typeArguments.toList()) + if (nullable) "?" else ""
+        return qualified(classId, type.typeArguments.toList()) + suffix
     }
 
     /** `A<T>.B<U>`: an inner class's arguments follow its own, and are written on the class they belong to. */
     private fun qualified(classId: ClassId, arguments: List<ConeTypeProjection>): String {
-        val outer = classId.outerClassId
+        val outer = classId.outerClassId ?: return name(classId) + arguments(arguments)
         val own = ownTypeParameters(classId)
-        if (outer == null || own == null || own >= arguments.size) return name(classId) + arguments(arguments)
+        if (own == null || own >= arguments.size) return name(classId) + arguments(arguments)
         return qualified(outer, arguments.drop(own)) + "." + classId.shortClassName.asString() + arguments(arguments.take(own))
     }
 
@@ -77,8 +87,11 @@ internal class KotlinTypeText(private val resolved: KotlinAnalysis.Resolved) {
 
     /** The type parameters a class declares itself (an inner class also has its outer classes'). */
     private fun ownTypeParameters(classId: ClassId): Int? {
-        val symbol = session.symbolProvider.getClassLikeSymbolByClassId(classId) as? FirRegularClassSymbol ?: return null
-        return symbol.fir.typeParameters.count { it is FirTypeParameter }
+        if (ownParamsCache.containsKey(classId)) return ownParamsCache[classId]
+        val symbol = provider.getClassLikeSymbolByClassId(classId) as? FirRegularClassSymbol
+        val count = symbol?.fir?.typeParameters?.count { it is FirTypeParameter }
+        ownParamsCache[classId] = count
+        return count
     }
 
     /** `(A, B) -> C`, `R.(A) -> C`, `suspend () -> C`, for function types. */
@@ -125,36 +138,58 @@ internal class KotlinTypeText(private val resolved: KotlinAnalysis.Resolved) {
     }
 
     /** The class an id names, a type alias followed to what it stands for. */
-    private fun expand(classId: ClassId): ClassId {
-        val symbol = session.symbolProvider.getClassLikeSymbolByClassId(classId)
-        if (symbol is FirTypeAliasSymbol) {
-            val expanded = symbol.fir.expandedTypeRef.coneType as? ConeClassLikeType ?: return classId
-            return expanded.lookupTag.classId
+    private fun expand(classId: ClassId, preloaded: org.jetbrains.kotlin.fir.symbols.impl.FirClassLikeSymbol<*>? = null): ClassId {
+        expandCache[classId]?.let { return it }
+        val symbol = preloaded ?: provider.getClassLikeSymbolByClassId(classId)
+        val result = if (symbol is FirTypeAliasSymbol) {
+            (symbol.fir.expandedTypeRef.coneType as? ConeClassLikeType)?.lookupTag?.classId ?: classId
+        } else {
+            classId
         }
-        return classId
+        expandCache[classId] = result
+        return result
+    }
+
+    private fun ensureImportsIndexed() {
+        if (importsIndexed) return
+        importsIndexed = true
+        val directives = file.importDirectives
+        if (directives.isEmpty()) return
+        val explicit = HashMap<String, ArrayList<FqName>>()
+        var stars: ArrayList<FqName>? = null
+        for (directive in directives) {
+            val fq = directive.importedFqName ?: continue
+            if (directive.isAllUnder) {
+                if (stars == null) stars = ArrayList()
+                stars.add(fq)
+            } else {
+                val key = directive.aliasName ?: fq.shortName().asString()
+                explicit.getOrPut(key) { ArrayList(1) }.add(fq)
+            }
+        }
+        if (explicit.isNotEmpty()) explicitImports = explicit
+        if (stars != null) starImports = stars
     }
 
     /** What [name] names in the file, as Kotlin resolves a short class name there: imports, its package, star and default imports. */
     private fun visible(name: Name): ClassId? {
-        val provider = session.symbolProvider
-        fun found(classId: ClassId): ClassId? = provider.getClassLikeSymbolByClassId(classId)?.let { expand(classId) }
-        for (directive in file.importDirectives) {
-            if (directive.isAllUnder) continue
-            val fq = directive.importedFqName ?: continue
-            if ((directive.aliasName ?: fq.shortName().asString()) != name.asString()) continue
-            ClassId.topLevel(fq).let(::found)?.let { return it }
+        if (visibleCache.containsKey(name)) return visibleCache[name]
+        val found = resolveVisible(name)
+        visibleCache[name] = found
+        return found
+    }
+
+    private fun resolveVisible(name: Name): ClassId? {
+        ensureImportsIndexed()
+        fun found(classId: ClassId): ClassId? = provider.getClassLikeSymbolByClassId(classId)?.let { expand(classId, it) }
+        explicitImports?.get(name.asString())?.let { list ->
+            for (fq in list) ClassId.topLevel(fq).let(::found)?.let { return it }
         }
         found(ClassId(file.packageFqName, name))?.let { return it }
-        for (directive in file.importDirectives) {
-            if (!directive.isAllUnder) continue
-            val fq = directive.importedFqName ?: continue
-            found(ClassId(fq, name))?.let { return it }
-        }
+        for (fq in starImports) found(ClassId(fq, name))?.let { return it }
         for (pkg in DEFAULT_IMPORTS) found(ClassId(pkg, name))?.let { return it }
         return null
     }
-
-    private val ClassId.outermostClassId: ClassId get() = generateSequence(this) { it.outerClassId }.last()
 
     private companion object {
         val DEFAULT_IMPORTS = listOf(
