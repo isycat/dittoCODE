@@ -541,6 +541,55 @@ private fun ProblemTipView(state: CodeViewState, onGoTo: ((Place) -> Unit)?) {
 }
 
 /**
+ * Tracks the semantic text window for a [CodeEditor] with hysteresis so caret movement within a large file does not
+ * copy up to [SEMANTIC_CHARS] on every arrow key or click.
+ */
+internal class SemanticWindow {
+    private var firstLine = -1
+    private var startOffset = -1
+
+    fun lines(lineCount: Int, caretLine: Int): Pair<Int, Int> {
+        if (lineCount <= SEMANTIC_LINES) {
+            firstLine = 0
+            return 0 to (lineCount - 1)
+        }
+        val maxFirst = lineCount - SEMANTIC_LINES
+        val kept = firstLine
+        val first = if (kept in 0..maxFirst) {
+            val last = kept + SEMANTIC_LINES - 1
+            val minSafe = if (kept == 0) 0 else kept + SEMANTIC_LINE_MARGIN
+            val maxSafe = if (last == lineCount - 1) last else last - SEMANTIC_LINE_MARGIN
+            if (caretLine in minSafe..maxSafe) kept
+            else (caretLine - SEMANTIC_LINES / 2).coerceIn(0, maxFirst)
+        } else {
+            (caretLine - SEMANTIC_LINES / 2).coerceIn(0, maxFirst)
+        }
+        firstLine = first
+        return first to (first + SEMANTIC_LINES - 1)
+    }
+
+    fun start(lineStart: Int, lineEnd: Int, caretOffset: Int): Int {
+        if (lineEnd - lineStart <= SEMANTIC_CHARS) {
+            startOffset = lineStart
+            return lineStart
+        }
+        val maxStart = lineEnd - SEMANTIC_CHARS
+        val kept = startOffset
+        val start = if (kept in lineStart..maxStart) {
+            val end = kept + SEMANTIC_CHARS
+            val minSafe = if (kept == lineStart) lineStart else kept + SEMANTIC_CHAR_MARGIN
+            val maxSafe = if (end == lineEnd) lineEnd else end - SEMANTIC_CHAR_MARGIN
+            if (caretOffset in minSafe..maxSafe) kept
+            else (caretOffset - SEMANTIC_CHARS / 2).coerceIn(lineStart, maxStart)
+        } else {
+            (caretOffset - SEMANTIC_CHARS / 2).coerceIn(lineStart, maxStart)
+        }
+        startOffset = start
+        return start
+    }
+}
+
+/**
  * The text as screen readers and tests read and change it: the whole text where it is short, else, as VS Code gives
  * its screen readers, the page of lines round the caret (up to [SEMANTIC_LINES] lines, and [SEMANTIC_CHARS] characters
  * round the caret where they hold more, as a minified file's one line does), so a huge file costs a key no more than a
@@ -551,21 +600,22 @@ private fun CodeSemantics(editor: CodeEditor, focusRequester: FocusRequester, on
     val revision = editor.revision
     val primary = editor.primary
     val buffer = editor.buffer
+    val window = remember(editor) { SemanticWindow() }
     val whole = buffer.lineCount <= SEMANTIC_LINES
-    val first = if (whole) 0 else (primary.caret.line - SEMANTIC_LINES / 2).coerceIn(0, buffer.lineCount - SEMANTIC_LINES)
-    val last = if (whole) buffer.lineCount - 1 else first + SEMANTIC_LINES - 1
+    val (first, last) = window.lines(buffer.lineCount, primary.caret.line)
     val lineStart = buffer.offsetOf(Place(first, 0))
     val lineEnd = buffer.offsetOf(Place(last, buffer.lineLength(last)))
     val start = if (lineEnd - lineStart <= SEMANTIC_CHARS) lineStart
-    else (buffer.offsetOf(primary.caret) - SEMANTIC_CHARS / 2).coerceIn(lineStart, lineEnd - SEMANTIC_CHARS)
+    else window.start(lineStart, lineEnd, buffer.offsetOf(primary.caret))
     val from = buffer.placeOf(start)
     val to = buffer.placeOf(minOf(lineEnd, start + SEMANTIC_CHARS))
     val text = remember(revision, from, to) { if (whole && start == lineStart && to == buffer.end) editor.text else buffer.text(from, to) }
+    val annotated = remember(text) { AnnotatedString(text) }
     val base = start
     fun offset(place: Place) = (buffer.offsetOf(place) - base).coerceIn(0, text.length)
     Box(
         Modifier.fillMaxSize().semantics {
-            editableText = AnnotatedString(text)
+            editableText = annotated
             requestFocus {
                 focusRequester.requestFocus()
                 true
@@ -595,10 +645,16 @@ private fun CodeSemantics(editor: CodeEditor, focusRequester: FocusRequester, on
 private const val READING_SLICE = 3_000_000L
 
 /** The most lines screen readers and tests are given at once, as VS Code's accessibility page. */
-private const val SEMANTIC_LINES = 2000
+internal const val SEMANTIC_LINES = 2000
+
+/** Margin kept inside [SEMANTIC_LINES] before recentering the semantic window on caret movement. */
+internal const val SEMANTIC_LINE_MARGIN = SEMANTIC_LINES / 8
 
 /** The most characters screen readers and tests are given at once, round the caret. */
-private const val SEMANTIC_CHARS = 200_000
+internal const val SEMANTIC_CHARS = 200_000
+
+/** Margin kept inside [SEMANTIC_CHARS] before recentering the semantic char window on caret movement. */
+internal const val SEMANTIC_CHAR_MARGIN = SEMANTIC_CHARS / 8
 
 /** A finger lifted this long after it last moved had come to rest: nothing is flung. */
 private const val TOUCH_REST_MILLIS = 40L

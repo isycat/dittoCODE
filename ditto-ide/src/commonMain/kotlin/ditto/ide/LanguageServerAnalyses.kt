@@ -184,10 +184,12 @@ class ServerDocumentAnalysis(
                         }
                     } finally {
                         val closedLast = followed.release()
-                        marks.problems = ditto.ide.code.Anchored.none()
-                        marks.hints = ditto.ide.code.Anchored.none()
-                        marks.visions = ditto.ide.code.Anchored.none()
-                        if (closedLast) document.hasErrors = false
+                        if (closedLast) {
+                            marks.problems = ditto.ide.code.Anchored.none()
+                            marks.hints = ditto.ide.code.Anchored.none()
+                            marks.visions = ditto.ide.code.Anchored.none()
+                            document.hasErrors = false
+                        }
                     }
                 }
                 val why = server.ended()

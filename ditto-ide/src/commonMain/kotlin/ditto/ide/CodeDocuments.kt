@@ -81,7 +81,11 @@ class CodeDocument internal constructor(
         val readOnly: Boolean = false,
     ) : AutoCloseable {
         val undo = UndoStack()
-        val views = ArrayList<CodeDocument>()
+        val views = mutableStateListOf<CodeDocument>()
+        val marks = SharedMarks()
+        val kotlinAnalysed: Long by lazy { ditto.ide.code.kotlin.KotlinFollow.newDocument() }
+        var kotlinLines: List<IntArray?>? by mutableStateOf(null)
+        var kotlinLinesRevision: Long by mutableStateOf(-1L)
         var hasErrors by mutableStateOf(false)
         var encoding: TextEncoding = encoding
         var path by mutableStateOf(path)
@@ -108,6 +112,10 @@ class CodeDocument internal constructor(
         private var changedTo = -1
 
         private val bufferSubscription = buffer.listen { change ->
+            marks.problems.edited(change)
+            marks.hints.edited(change)
+            // A declaration whose name went with the edit goes with it.
+            marks.visions.edited(change) { _, _, target -> change.removedLength > 0 && change.start < target && change.oldEnd > target }
             if (sameAtLines) {
                 changedTo = widened(changedTo, change)
                 changedFrom = minOf(changedFrom, change.start.line)
@@ -315,11 +323,19 @@ class CodeDocument internal constructor(
     /** Whether this is the only open view of its underlying document. */
     internal val isOnlyView: Boolean get() = shared.views.size <= 1
 
+    /** Whether this view leads file-wide background analysis and checks shared across split views of the same file. */
+    internal val isPrimaryView: Boolean get() = shared.views.firstOrNull() === this
+
     /** Reads it again in the language [FileLanguages] gives it, as one chosen for its whole extension changes. */
     internal fun relanguage() {
         languageChosen = FileLanguages.shared.chosen(file) != null
         val language = FileLanguages.shared.languageOf(file)
-        if (editor.language !== language) hasErrors = false
+        if (editor.language !== language) {
+            hasErrors = false
+            shared.marks.clear()
+            shared.kotlinLines = null
+            shared.kotlinLinesRevision = -1L
+        }
         for (view in shared.views) view.editor.language = language
     }
 
@@ -1633,24 +1649,14 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
                 false
             }
         }
-        // Problems, hints and usage counts, from the last analysis or check.
-        val marks = remember(document) { DocumentMarks() }
+        // Problems, hints and usage counts, from the last analysis or check (shared across split views of the same file;
+        // occurrence stripes stay per view, and buffer edits shift shared marks once in CodeDocument.Shared).
+        val marks = remember(document) { DocumentMarks(document.shared.marks) }
         val scope = rememberCoroutineScope()
         // Its language's analysis, where it has one here.
         val analysis = remember(document, editor.language) { LanguageModule.analysisOf(document, documents, scope, marks) }
         val inspecting = remember(analysis) { analysis?.inspect?.let { inspect -> InspectState(editor, scope) { at -> inspect(at, true) } } }
         val inspects = { event: androidx.compose.ui.input.key.KeyEvent -> chordOf(event)?.let { documents.host.keys?.runsCode(CodeEditor.INSPECT, it) } == true }
-        // They move with the text as it is edited, until the next analysis gives them again: those near each edit one
-        // by one, those after it together, so a key costs the same however many there are.
-        if (analysis != null) DisposableEffect(editor) {
-            val listening = editor.buffer.listen { change ->
-                marks.problems.edited(change)
-                marks.hints.edited(change)
-                // A declaration whose name went with the edit goes with it.
-                marks.visions.edited(change) { _, _, target -> change.removedLength > 0 && change.start < target && change.oldEnd > target }
-            }
-            onDispose { listening.close() }
-        }
         // Coloured by keys, the highlighter paints them as IntelliJ does where the theme styles their key (a JetBrains
         // scheme's wave, or an unresolved name's colour); the view adds the gutter, the message and the scrollbar's
         // tick. Where the theme styles it not at all (a VS Code theme has no diagnostic keys), the view underlines

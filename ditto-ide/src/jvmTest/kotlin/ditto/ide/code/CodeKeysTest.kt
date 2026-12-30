@@ -112,4 +112,30 @@ class CodeKeysTest {
         assertTrue(altGr.altGraph, "AltGr is read from the underlying AWT KeyEvent")
         assertEquals(2000L, altGr.millis)
     }
+
+    @Test
+    fun semanticWindowKeepsStableBoundsWithHysteresis() {
+        val window = SemanticWindow()
+        val totalLines = SEMANTIC_LINES * 3
+        // Initial window centers on caret line 3000 -> [2000, 3999].
+        val initial = window.lines(totalLines, 3000)
+        assertEquals(2000 to (2000 + SEMANTIC_LINES - 1), initial)
+        // Moving within the safe interior keeps the exact same window without recentering.
+        assertEquals(initial, window.lines(totalLines, 3001))
+        assertEquals(initial, window.lines(totalLines, initial.first + SEMANTIC_LINE_MARGIN))
+        assertEquals(initial, window.lines(totalLines, initial.second - SEMANTIC_LINE_MARGIN))
+        // Crossing into the margin recenters around the new caret line.
+        val shifted = window.lines(totalLines, initial.second - SEMANTIC_LINE_MARGIN + 1)
+        assertTrue(shifted.first > initial.first, "crossing trailing margin recenters line window")
+
+        // Char window hysteresis on a single huge line.
+        val totalChars = SEMANTIC_CHARS * 3
+        val initialStart = window.start(0, totalChars, 300_000)
+        assertEquals(300_000 - SEMANTIC_CHARS / 2, initialStart)
+        assertEquals(initialStart, window.start(0, totalChars, 300_001))
+        assertEquals(initialStart, window.start(0, totalChars, initialStart + SEMANTIC_CHAR_MARGIN))
+        assertEquals(initialStart, window.start(0, totalChars, initialStart + SEMANTIC_CHARS - SEMANTIC_CHAR_MARGIN))
+        val shiftedStart = window.start(0, totalChars, initialStart + SEMANTIC_CHARS - SEMANTIC_CHAR_MARGIN + 1)
+        assertTrue(shiftedStart > initialStart, "crossing trailing char margin recenters char window")
+    }
 }

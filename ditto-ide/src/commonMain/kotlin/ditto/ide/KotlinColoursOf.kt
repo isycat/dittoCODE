@@ -22,28 +22,47 @@ import ditto.ide.code.kotlin.unusedImport
 @Composable
 internal fun KotlinColoursOf(document: CodeDocument, documents: CodeDocuments, marks: DocumentMarks, analysed: Long) {
     val editor = document.editor
-    // Keyed on the file as well, so a file moved while open is analysed under its new path.
-    LaunchedEffect(editor, document.file) {
-        var reported: String? = null
-        KotlinFollow.follow(editor, analysed, document.file, documents.sourceDirectory, open = documents::openKotlinTexts, problems = { found ->
-            // A library's source is read against the library itself, whose own declarations it then repeats: what
-            // the compiler says of it there is not about the library.
-            if (document.readOnly) return@follow
-            val length = editor.buffer.offsetOf(editor.buffer.end)
-            marks.problems = anchoredMarks(found.map { CodeMark(editor.buffer.placeOf(it.start.coerceIn(0, length)), editor.buffer.placeOf(it.end.coerceIn(0, length)), it.error, it.message, underlined = it.key != unusedImport, key = it.key) })
-            document.hasErrors = found.any { it.error }
-        }, hints = { found ->
-            if (document.readOnly) return@follow
-            val length = editor.buffer.offsetOf(editor.buffer.end)
-            marks.hints = anchoredHints(found.map { CodeHint(editor.buffer.placeOf(it.offset.coerceIn(0, length)), it.text) })
-        }, counts = { found ->
-            if (!document.readOnly) marks.visions = kotlinVisions(editor, found)
-        }, failed = { failure ->
-            // Logged once per distinct failure message, not at each pause in typing.
-            val said = "${failure::class.simpleName}: ${failure.message}"
-            if (said != reported) documents.log.warning("Kotlin colouring of ${document.name} failed ($said); its colours stay as they were")
-            reported = said
-        })
+    val shared = document.shared
+    val language = editor.language
+    // Only the primary view runs the K2 daemon for this file; secondary split views paint its published lines directly.
+    if (document.isPrimaryView) {
+        // Keyed on the file as well, so a file moved while open is analysed under its new path.
+        LaunchedEffect(editor, document.file) {
+            var reported: String? = null
+            KotlinFollow.follow(editor, analysed, document.file, documents.sourceDirectory, open = documents::openKotlinTexts, problems = { found ->
+                // A library's source is read against the library itself, whose own declarations it then repeats: what
+                // the compiler says of it there is not about the library.
+                if (document.readOnly) return@follow
+                val length = editor.buffer.offsetOf(editor.buffer.end)
+                marks.problems = anchoredMarks(found.map { CodeMark(editor.buffer.placeOf(it.start.coerceIn(0, length)), editor.buffer.placeOf(it.end.coerceIn(0, length)), it.error, it.message, underlined = it.key != unusedImport, key = it.key) })
+                document.hasErrors = found.any { it.error }
+            }, hints = { found ->
+                if (document.readOnly) return@follow
+                val length = editor.buffer.offsetOf(editor.buffer.end)
+                marks.hints = anchoredHints(found.map { CodeHint(editor.buffer.placeOf(it.offset.coerceIn(0, length)), it.text) })
+            }, counts = { found ->
+                if (!document.readOnly) marks.visions = kotlinVisions(editor, found)
+            }, onLines = { lines, revision ->
+                shared.kotlinLines = lines
+                shared.kotlinLinesRevision = revision
+            }, forgetOnCancel = {
+                shared.views.isEmpty() || document.editor.language !== language
+            }, failed = { failure ->
+                // Logged once per distinct failure message, not at each pause in typing.
+                val said = "${failure::class.simpleName}: ${failure.message}"
+                if (said != reported) documents.log.warning("Kotlin colouring of ${document.name} failed ($said); its colours stay as they were")
+                reported = said
+            })
+        }
+    } else {
+        LaunchedEffect(editor, shared) {
+            androidx.compose.runtime.snapshotFlow {
+                editor.styleRevision
+                Triple(shared.kotlinLines, shared.kotlinLinesRevision, editor.colouredByKeys to editor.takesSemantic)
+            }.collect { (lines, revision, _) ->
+                if (lines != null && revision == editor.revision) KotlinFollow.give(editor, lines)
+            }
+        }
     }
 }
 

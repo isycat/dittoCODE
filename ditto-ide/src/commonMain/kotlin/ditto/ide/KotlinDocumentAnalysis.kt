@@ -43,8 +43,8 @@ class KotlinDocumentAnalysis internal constructor(
 
     private val editor: CodeEditor = document.editor
 
-    /** The document's id in its analysis, which keeps its last analysis under it. */
-    private val analysed = KotlinFollow.newDocument()
+    /** The document's id in its analysis, shared across split views of the same file. */
+    private val analysed = document.shared.kotlinAnalysed
     private val completion = KotlinCompletion(analyses, editor, document, documents, scope)
     private val queries = KotlinQueries(analyses, document, documents, scope, marks, analysed)
     private val parameters = queries.parameters

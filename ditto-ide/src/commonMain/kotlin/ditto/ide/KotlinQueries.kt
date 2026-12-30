@@ -61,7 +61,7 @@ internal class KotlinQueries(
         // as IntelliJ's code vision counts them: giving way to colouring, the counts given last kept in place meanwhile.
         // Those in sight first, as the rest of a large file's can take many times as long; and of them, those few files
         // name, as `text` or `start` can take many times as long as all others.
-        if (!document.readOnly) LaunchedEffect(editor, document.file) {
+        if (!document.readOnly && document.isPrimaryView) LaunchedEffect(editor, document.file) {
             var countedRevision = -1L
             snapshotFlow { editor.revision to KotlinFollow.analysed }.collectLatest { (revision, analysed) ->
                 if (analysed == 0L) return@collectLatest

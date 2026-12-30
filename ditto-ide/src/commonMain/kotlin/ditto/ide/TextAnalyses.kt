@@ -28,7 +28,9 @@ class TextProblem(val start: Int, val end: Int, val error: Boolean, val message:
  */
 @Composable
 fun RunChecks(document: CodeDocument, marks: DocumentMarks, memory: Int, checks: suspend (LinesText) -> List<TextProblem>) {
+    if (!document.isPrimaryView) return
     val editor = document.editor
+    val language = editor.language
     LaunchedEffect(editor, document.file) {
         try {
             var first = true
@@ -53,9 +55,11 @@ fun RunChecks(document: CodeDocument, marks: DocumentMarks, memory: Int, checks:
                 document.hasErrors = hasErrors
             }
         } finally {
-            // No longer the language checked (its language changed), its marks go.
-            marks.problems = Anchored.none()
-            if (document.isOnlyView) document.hasErrors = false
+            // Clear only when the last view closed or its language changed; handing off to a split view keeps the marks.
+            if (document.shared.views.isEmpty() || document.editor.language !== language) {
+                marks.problems = Anchored.none()
+                document.hasErrors = false
+            }
         }
     }
 }
