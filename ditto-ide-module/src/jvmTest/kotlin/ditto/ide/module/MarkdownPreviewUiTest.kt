@@ -142,6 +142,13 @@ class MarkdownPreviewUiTest {
             System.getenv("DITTO_IDE_TEST_SHOTS")?.let { directory ->
                 javax.imageio.ImageIO.write(onAllNodes(androidx.compose.ui.test.isRoot()).onLast().captureToImage().toAwtImage(), "png", java.io.File(directory, "markdown-selection-bar-size-menu-$mode.png"))
             }
+            // With one menu open, one press on the next button's opens that one, and one more goes back.
+            onNodeWithContentDescription("List").performMouseInput { click() }
+            waitForIdle()
+            onNodeWithText("Heading 2").assertDoesNotExist()
+            onNodeWithText("Quote").assertExists()
+            onNodeWithContentDescription("Text size").performMouseInput { click() }
+            waitForIdle()
             onNodeWithText("Heading 2").performClick()
             waitForIdle()
             assertTrue(editor.buffer.line(editor.buffer.placeOf(at).line).startsWith("## "), "$mode: the text size menu makes a heading")
