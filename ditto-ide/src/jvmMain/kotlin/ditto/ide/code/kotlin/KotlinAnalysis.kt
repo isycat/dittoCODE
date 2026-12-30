@@ -674,6 +674,20 @@ class KotlinAnalysis(
         /** Maps original FIR PSI nodes to the current [file]'s PSI after in-block incremental edits. */
         internal var psiRemap: java.util.IdentityHashMap<PsiElement, PsiElement>? = null
 
+        /** Parameter and type hints computed for this analysis, reused outside the edited body on incremental edits. */
+        internal var cachedHints: List<KotlinParameterHints.Hint>? = null
+
+        /** Previous hints and the edited body slice for O(edited body) incremental hint computation. */
+        internal class IncrementalHints(
+            val previous: List<KotlinParameterHints.Hint>,
+            val oldStart: Int,
+            val oldEnd: Int,
+            val newBody: org.jetbrains.kotlin.psi.KtExpression,
+            val delta: Int,
+        )
+
+        internal var incrementalHints: IncrementalHints? = null
+
         /** Returns [psi] mapped into the current [file], or [psi] itself when unchanged. */
         internal fun psiOf(psi: PsiElement): PsiElement = psiRemap?.get(psi) ?: psi
     }
@@ -914,6 +928,9 @@ class KotlinAnalysis(
         val resolved = Resolved(newFile, session, prev.fir, prev.resolved.others, scopeSession, classpath)
         resolved.jdkNames = prev.resolved.jdkNames
         resolved.psiRemap = nextRemap
+        prev.resolved.cachedHints?.let { prevHints ->
+            resolved.incrementalHints = Resolved.IncrementalHints(prevHints, edit.oldBodyStart, edit.oldBodyEnd, newBody, edit.newBodyEnd - edit.oldBodyEnd)
+        }
         KotlinIncremental.copyOutsideMaps(prev.resolved, resolved, oldToNew)
         indexElement(resolved, newFirBlock, emptySet())
         resolved.called.addAll(outsideCalled)
