@@ -34,6 +34,10 @@ Each must have a public no-argument constructor, a unique module ID and a compat
 Each plugin shares the host API and gets a separate class loader. Register a `FileDocumentType` with
 `host.files` to open a file inside the host before the text editor tries it. No language declaration is required.
 
+An editor is built against one version of the host. In a dittoCODE with another one it may not load: dittoCODE and the
+other plugins run on, and opening one of its files says that the plugin needs a newer version of its own. An update of
+dittoCODE brings no new plugins, so publish yours again when the host's version changes.
+
 ## The directory
 
 A plugin is a VS Code language extension's directory, read as VS Code reads it, so such an extension works as it is:

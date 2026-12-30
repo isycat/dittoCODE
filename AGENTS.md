@@ -54,9 +54,13 @@ These rules apply to every change, by people and agents alike. Read this file be
   `ditto-ide-native`'s JVM library on each system and merges them into one jar; its native targets build on the Mac with
   the rest.
 - Every push to `dev` publishes the snapshot of `version=` in `gradle.properties`, over the last one.
-- The tag `release-<x.y.z>` publishes that version, whatever the file says, and CI then moves the file past it. Where a
-  tag cannot be pushed (the cloud refuses it), dispatch instead: `gh api -X POST
-  repos/isycat/dittoCODE/actions/workflows/publish.yml/dispatches -f ref=dev -f "inputs[version]=<x.y.z>"`.
+- A release is the tag `release-<x.y.z>` on a commit of `main`; on any other commit it is refused. It publishes the
+  modules as that version, whatever the file says, and CI then moves the file past it. The same tag starts
+  `release.yml`: the signed programs for Windows, macOS and Linux on a GitHub release, public only with all three, which
+  installed programs update themselves from, and the page for browsers, which no push to `dev` changes. A version typed
+  into `publish.yml` publishes the modules alone.
+- The secret `RELEASE_KEY` signs the programs and is given to that one step only. Its public half is `ditto.ide.releaseKey`
+  in `gradle.properties`: changing it leaves every installed program without updates.
 - A publish is all or nothing (the Gradle plugin `com.isycat.enhanced-maven-publish`). A published release is never
   replaced or deleted.
 - Host programs embedding the IDE module raise their catalog to the new version once it is served
