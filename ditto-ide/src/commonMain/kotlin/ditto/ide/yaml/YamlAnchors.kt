@@ -55,14 +55,20 @@ object YamlAnchors {
         return start to names
     }
 
-    /** The text last read and its tokens: completion and Ctrl+hover ask again and again of one text. */
+    /** The text last read and its tokens: completion and Ctrl+hover ask again and again of one text (bounded so huge files are never pinned). */
     private class Read(val text: CharSequence, val tokens: YamlTokens)
+
+    private const val MAX_CACHED_CHARS = 1 shl 18
 
     @Volatile
     private var last: Read? = null
 
-    private fun tokens(text: CharSequence): YamlTokens =
-        last?.takeIf { it.text === text }?.tokens ?: YamlTokens(text).also { last = Read(text, it) }
+    private fun tokens(text: CharSequence): YamlTokens {
+        last?.takeIf { it.text === text }?.let { return it.tokens }
+        val built = YamlTokens(text)
+        if (text.length <= MAX_CACHED_CHARS) last = Read(text, built) else last = null
+        return built
+    }
 
     /** The alias token whose name [offset] is on or just after; null where none is. */
     private fun aliasAt(tokens: YamlTokens, offset: Int): Int? {

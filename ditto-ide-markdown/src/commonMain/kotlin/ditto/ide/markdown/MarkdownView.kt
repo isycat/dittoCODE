@@ -1191,7 +1191,7 @@ internal fun readBlocksAhead(text: String, theme: CodeTheme) {
 
 /** A fence's opening line, with the language it names; and the longest text whose fences are looked for as it opens. */
 private val FENCE = Regex("(?:```|~~~)[ \\t]*([^\\s`]+)")
-private const val LONGEST_AHEAD = 1 shl 20
+internal const val LONGEST_AHEAD = 1 shl 20
 
 /**
  * A fenced block: its code, or what its language's module shows instead (a diagram), with the copy button GitHub gives
