@@ -16,13 +16,37 @@ import ditto.ide.code.Place
 import ditto.ide.code.Selection
 
 /**
- * What a code document's panel marks in its text, from the last analysis or check: problems, the parameters' names before
- * arguments, usage counts above declarations, and the scrollbar's ticks for the uses of the name at the caret.
+ * Per-file marks shared across all split views of the same [CodeDocument.Shared]: problems, hints, and usage counts.
  */
-class DocumentMarks {
+internal class SharedMarks {
     var problems by mutableStateOf(Anchored.none<CodeMark>())
     var hints by mutableStateOf(Anchored.none<CodeHint>())
     var visions by mutableStateOf(Anchored.none<CodeVision>())
+
+    fun clear() {
+        problems = Anchored.none()
+        hints = Anchored.none()
+        visions = Anchored.none()
+    }
+}
+
+/**
+ * What a code document's panel marks in its text, from the last analysis or check: problems, the parameters' names before
+ * arguments, usage counts above declarations (all shared across split views of the same file), and the scrollbar's ticks
+ * for the uses of the name at this view's caret.
+ */
+class DocumentMarks internal constructor(private val shared: SharedMarks) {
+    constructor() : this(SharedMarks())
+
+    var problems: Anchored<CodeMark>
+        get() = shared.problems
+        set(value) { shared.problems = value }
+    var hints: Anchored<CodeHint>
+        get() = shared.hints
+        set(value) { shared.hints = value }
+    var visions: Anchored<CodeVision>
+        get() = shared.visions
+        set(value) { shared.visions = value }
     var stripes by mutableStateOf(emptyList<CodeStripe>())
 }
 

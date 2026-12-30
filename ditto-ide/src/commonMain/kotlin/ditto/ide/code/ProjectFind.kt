@@ -73,7 +73,8 @@ object ProjectFind {
      */
     suspend fun search(root: FilePath, query: FindQuery, mask: String, open: Map<FilePath, String>, store: FileStore = systemFiles, decode: (ByteArray) -> String?): Result {
         if (query.text.isEmpty()) return Result.NONE
-        val pattern = try {
+        val literal = CodeFind.isLiteralFast(query)
+        val pattern = if (literal) null else try {
             CodeFind.pattern(query) ?: return Result.NONE
         } catch (failure: FindSyntaxException) {
             return Result(emptyList(), 0, error = failure.description)
@@ -90,7 +91,7 @@ object ProjectFind {
                 null
             }?.let(decode) ?: continue
             val remaining = LIMIT - hits.size
-            val found = CodeFind.search(text, query, pattern, limit = remaining)
+            val found = if (literal) CodeFind.searchLiteral(text, query, limit = remaining) else CodeFind.search(text, query, pattern!!, limit = remaining)
             if (found.size == 0) continue
             fileCount++
             var line = 0

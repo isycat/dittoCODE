@@ -69,6 +69,14 @@ class LinesText private constructor(val lines: List<String>, override val length
         return if (found >= 0) found else -found - 2
     }
 
+    /** The line and column of [offset], clamped to the text, matching [TextBuffer.placeOf]. */
+    fun placeOf(offset: Int): Place {
+        if (starts.isEmpty()) return Place.START
+        val at = offset.coerceIn(0, length)
+        val l = lineOf(at).coerceIn(0, starts.lastIndex)
+        return Place(l, at - starts[l])
+    }
+
     override fun subSequence(startIndex: Int, endIndex: Int): CharSequence {
         if (startIndex == endIndex) return ""
         if (startIndex >= start && endIndex <= end) return current.substring(startIndex - start, endIndex - start)
@@ -82,6 +90,37 @@ class LinesText private constructor(val lines: List<String>, override val length
     /** Throws [kotlinx.coroutines.CancellationException] once [job] is cancelled: for readers of [lines] on other threads. */
     fun ensureActive() {
         job?.ensureActive()
+    }
+
+    /**
+     * Visits each contiguous [String] chunk (whole packed 1,024-line blocks when backed by [TextBuffer.Lines], else
+     * individual lines) with its starting document offset, without slicing per-line strings. Stops if [each] returns false.
+     */
+    internal inline fun forEachChunk(each: (baseOffset: Int, chunk: String) -> Boolean) {
+        val packedBlocks = blocks
+        if (packedBlocks != null) {
+            for (b in packedBlocks.blocks.indices) {
+                ensureActive()
+                val first = packedBlocks.firsts[b]
+                val packed = packedBlocks.packedText(b)
+                if (packed != null) {
+                    if (!each(starts[first], packed)) return
+                } else {
+                    val block = packedBlocks.blocks[b]
+                    for (j in 0 until block.count) {
+                        if (!each(starts[first + j], block.line(j))) return
+                    }
+                }
+            }
+            return
+        }
+        var lineStart = 0
+        var count = 0
+        for (l in lines) {
+            if ((++count and 1023) == 0) ensureActive()
+            if (!each(lineStart, l)) return
+            lineStart += l.length + 1
+        }
     }
 }
 

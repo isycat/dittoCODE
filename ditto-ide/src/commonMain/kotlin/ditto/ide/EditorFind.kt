@@ -23,6 +23,7 @@ import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
 import toolkit.text.loc
 import ditto.ide.code.CodeEditor
@@ -30,6 +31,7 @@ import ditto.ide.code.CodeFind
 import ditto.ide.code.EditKind
 import ditto.ide.code.FindQuery
 import ditto.ide.code.FoundMatches
+import ditto.ide.code.LinesText
 import ditto.ide.code.Place
 import ditto.ide.code.Selection
 
@@ -124,6 +126,10 @@ class FindState(private val editor: CodeEditor) {
     /** Where [query] matches [text]: in the words [shown] shows of it, where a view does. */
     private fun matches(shown: FindShown?, text: String, query: FindQuery): FindShown.Matches {
         if (shown != null) return shown.search(text, query)
+        return sourceMatches(text, query)
+    }
+
+    private fun sourceMatches(text: CharSequence, query: FindQuery): FindShown.Matches {
         val found = CodeFind.search(text, query)
         val replace = CodeFind.matchReplacer(text, query)
         return FindShown.Matches(found) { i, replacement -> replace(found.starts[i], found.ends[i], replacement) }
@@ -140,11 +146,18 @@ class FindState(private val editor: CodeEditor) {
      * changed, the first match from where the search began is selected.
      */
     suspend fun search(newQuery: Boolean = query != searched) {
-        val text = editor.text
         val revision = editor.revision
         val query = query
         val shown = shown
-        val matches = withContext(Dispatchers.Default) { matches(shown, text, query) }
+        val matches = if (shown != null) {
+            val text = editor.text
+            withContext(Dispatchers.Default) { shown.search(text, query) }
+        } else {
+            // Snapshot lines without joining the whole file on the UI thread (0-copy on huge files).
+            val lines = editor.buffer.snapshot()
+            val length = editor.buffer.length
+            withContext(Dispatchers.Default) { sourceMatches(LinesText(lines, length, coroutineContext[Job]), query) }
+        }
         // Typed meanwhile: the next search shows what this one would have.
         if (editor.revision != revision || query != this.query || shown !== this.shown || !visible) return
         searched = query
@@ -208,7 +221,7 @@ class FindState(private val editor: CodeEditor) {
         editor.change(EditKind.REPLACE, listOf(CodeEditor.Replacement(at, after, put)), listOf(Selection(at)))
         // The search goes on from just past what was put.
         from = start + put.length
-        take(matches(shown, editor.text, query))
+        take(if (shown != null) matches(shown, editor.text, query) else sourceMatches(LinesText(editor.buffer.snapshot(), editor.buffer.length), query))
         val again = found
         if (again.size == 0) {
             current = -1
@@ -235,7 +248,7 @@ class FindState(private val editor: CodeEditor) {
         val newCaret = caret + shift
         editor.change(EditKind.REPLACE, replacements, listOf(Selection(Place.START)), title = "Replace all ({count})".loc("count" to replacements.size))
         editor.selectOne(editor.buffer.placeOf(newCaret.coerceIn(0, editor.buffer.offsetOf(editor.buffer.end))))
-        take(matches(shown, editor.text, query))
+        take(if (shown != null) matches(shown, editor.text, query) else sourceMatches(LinesText(editor.buffer.snapshot(), editor.buffer.length), query))
         current = -1
         show()
     }

@@ -321,6 +321,8 @@ class Highlighter(private val buffer: TextBuffer, val lexer: Lexer) : AutoClosea
     fun marks(): List<IntArray?> = List(buffer.lineCount) { marks[it] }
 
     private val stacks = HashMap<List<Int>, HighlightKey>()
+    private val mergeOut = LineTokens()
+    private val mergeIds = ArrayList<Int>(4)
 
     /**
      * The lexer's spans with the marks over them: each run between edges takes the lexer's key and the marks over it,
@@ -334,14 +336,32 @@ class Highlighter(private val buffer: TextBuffer, val lexer: Lexer) : AutoClosea
         for (i in lexed.indices step 3) { edges[e++] = lexed[i]; edges[e++] = lexed[i + 1] }
         for (i in marked.indices step 3) { edges[e++] = marked[i]; edges[e++] = marked[i + 1] }
         edges.sort()
-        // The marks by where they start, and those over the run being merged, in the order they stack.
-        val byStart = (0 until marks).sortedBy { marked[it * 3] }
-        // Sorted, as the marks stack in the order they were made.
-        val over = ArrayList<Int>()
+        // Marks ordered by start offset (tie-broken by index), without boxing.
+        val byStart = IntArray(marks) { it }
+        if (marks <= 32) {
+            for (i in 1 until marks) {
+                val m = byStart[i]
+                val s = marked[m * 3]
+                var j = i - 1
+                while (j >= 0 && marked[byStart[j] * 3] > s) {
+                    byStart[j + 1] = byStart[j]
+                    j--
+                }
+                byStart[j + 1] = m
+            }
+        } else {
+            val packed = LongArray(marks) { (marked[it * 3].toLong() shl 32) or (it.toLong() and 0xFFFF_FFFFL) }
+            packed.sort()
+            for (i in 0 until marks) byStart[i] = packed[i].toInt()
+        }
+        // Active marks covering the current run, kept sorted by mark index so they stack in creation order.
+        val over = IntArray(marks)
+        var overSize = 0
         var nextMark = 0
         var span = 0
-        val out = LineTokens()
-        val ids = ArrayList<Int>(4)
+        val out = mergeOut
+        out.clear()
+        val ids = mergeIds
         var from = -1
         for (k in 0 until e) {
             val edge = edges[k]
@@ -351,26 +371,39 @@ class Highlighter(private val buffer: TextBuffer, val lexer: Lexer) : AutoClosea
                 val lexer = if (span < lexed.size && lexed[span] <= from) lexed[span + 2] else -1
                 while (nextMark < marks && marked[byStart[nextMark] * 3] <= from) {
                     val m = byStart[nextMark++]
-                    over.add(-over.binarySearch(m) - 1, m)
+                    var pos = overSize
+                    while (pos > 0 && over[pos - 1] > m) {
+                        over[pos] = over[pos - 1]
+                        pos--
+                    }
+                    over[pos] = m
+                    overSize++
                 }
-                if (over.isNotEmpty()) over.removeAll { marked[it * 3 + 1] <= from }
+                if (overSize > 0) {
+                    var w = 0
+                    for (r in 0 until overSize) {
+                        val m = over[r]
+                        if (marked[m * 3 + 1] > from) over[w++] = m
+                    }
+                    overSize = w
+                }
                 if (styled != null) {
                     // The lexer's span with each semantic class over it laid on in turn; where it gave none, plain text's (0).
                     var code = if (lexer >= 0) lexer else 0
-                    for (m in over) code = styled.over(code, marked[m * 3 + 2])
-                    if (lexer >= 0 || over.isNotEmpty()) out.add(from, edge, code)
+                    for (r in 0 until overSize) code = styled.over(code, marked[over[r] * 3 + 2])
+                    if (lexer >= 0 || overSize > 0) out.add(from, edge, code)
                     from = edge
                     continue
                 }
-                ids.clear()
-                for (m in over) ids += marked[m * 3 + 2]
-                // The lexer's key first, under the marks: where it gave none, plain text's, as every character of
-                // IntelliJ's has a lexer's token.
-                if (lexer >= 0 || ids.isNotEmpty()) ids.add(0, if (lexer >= 0) lexer else DefaultKeys.TEXT.id)
-                val code = when {
-                    ids.isEmpty() -> -1
-                    ids.size == 1 -> ids[0]
-                    else -> (stacks[ids] ?: HighlightKey.stacked(*Array(ids.size) { HighlightKey.byId(ids[it]) }).also { stacks[ArrayList(ids)] = it }).id
+                val code = if (overSize == 0) {
+                    lexer
+                } else {
+                    ids.clear()
+                    // The lexer's key first, under the marks: where it gave none, plain text's, as every character of
+                    // IntelliJ's has a lexer's token.
+                    ids.add(if (lexer >= 0) lexer else DefaultKeys.TEXT.id)
+                    for (r in 0 until overSize) ids.add(marked[over[r] * 3 + 2])
+                    (stacks[ids] ?: HighlightKey.stacked(*Array(ids.size) { HighlightKey.byId(ids[it]) }).also { stacks[ArrayList(ids)] = it }).id
                 }
                 if (code >= 0) out.add(from, edge, code)
             }

@@ -60,7 +60,7 @@ internal object KotlinUnusedImports {
         if (errors.any { it.name == KotlinAnalysis.FAILED }) return emptyList()
         val imports = resolved.fir.imports.mapNotNull { import ->
             if (import !is FirResolvedImport) return@mapNotNull null
-            (import.source as? KtPsiSourceElement)?.psi?.getParentOfType<KtImportDirective>(false)?.let { it to import }
+            (import.source as? KtPsiSourceElement)?.psi?.let(resolved::psiOf)?.getParentOfType<KtImportDirective>(false)?.let { it to import }
         }.toMap()
         val uses = Uses(resolved, errors.isNotEmpty())
         val ownPackage = resolved.file.packageFqName

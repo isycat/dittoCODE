@@ -260,7 +260,8 @@ object KotlinIntentions {
             val mapping = (fir.argumentList as? FirResolvedArgumentList)?.mapping ?: return null
             val out = LinkedHashMap<KtValueArgument, FirValueParameter>()
             for ((expression, parameter) in mapping) {
-                val psi = (expression.source as? KtPsiSourceElement)?.psi ?: (expression.unwrapArgument().source as? KtPsiSourceElement)?.psi ?: continue
+                val raw = (expression.source as? KtPsiSourceElement)?.psi ?: (expression.unwrapArgument().source as? KtPsiSourceElement)?.psi ?: continue
+                val psi = resolved.psiOf(raw)
                 val argument = psi as? KtValueArgument ?: psi.getParentOfType<KtValueArgument>(false) ?: continue
                 if (argument.parent?.parent === call || argument is KtLambdaArgument && argument.parent === call) out.putIfAbsent(argument, parameter)
             }

@@ -83,4 +83,43 @@ class CodeFindTest {
         assertEquals(CodeFind.LIMIT, f.size)
         assertTrue(f.more)
     }
+
+    @Test
+    fun literalSearchMatchesLinesTextAndRegionAndTableHelpers() {
+        val lines = listOf("Alpha beta alpha", "count counter (count)", "a.b axb A.B")
+        val full = lines.joinToString("\n")
+        val linesText = LinesText(lines, full.length)
+        for (query in listOf(
+            FindQuery("alpha"),
+            FindQuery("Alpha", matchCase = true),
+            FindQuery("count", words = true),
+            FindQuery("a.b"),
+            FindQuery("a.b", matchCase = true),
+            FindQuery("beta\ncount"),
+        )) {
+            val fromString = CodeFind.search(full, query)
+            val fromLines = CodeFind.search(linesText, query)
+            assertEquals(fromString.starts.toList(), fromLines.starts.toList(), "starts mismatch for $query")
+            assertEquals(fromString.ends.toList(), fromLines.ends.toList(), "ends mismatch for $query")
+        }
+        // Region bounds on literal search respect from..to while seeing surrounding characters for whole-word check.
+        val region = CodeFind.search("abc abc abc", FindQuery("abc", words = true), from = 5, to = 11)
+        assertEquals(listOf(8), region.starts.toList())
+        // Table cell matches + replacer literal fast paths.
+        val matcher = assertNotNull(CodeFind.matches(FindQuery("count", words = true)))
+        assertTrue(matcher("(count)"))
+        assertTrue(!matcher("counter"))
+        val replacer = assertNotNull(CodeFind.replacer(FindQuery("val"), "var"))
+        assertEquals("var var vars", replacer("Val val vals"))
+        assertEquals(null, replacer("nothing here"))
+        val wordReplacer = assertNotNull(CodeFind.replacer(FindQuery("val", words = true), "var"))
+        assertEquals("var var vals", wordReplacer("Val val vals"))
+        // Packed TextBuffer.Lines snapshot (>2,048 lines) matches String search byte-for-byte.
+        val many = (0 until 2_500).joinToString("\n") { i -> if (i % 500 == 0) "hit_$i alpha (alpha)" else "line $i filler" }
+        val buffer = TextBuffer(many)
+        val packedLines = LinesText(buffer.snapshot(), buffer.length)
+        val q = FindQuery("alpha", words = true)
+        assertEquals(CodeFind.search(many, q).starts.toList(), CodeFind.search(packedLines, q).starts.toList())
+        assertEquals(CodeFind.search(many, q).ends.toList(), CodeFind.search(packedLines, q).ends.toList())
+    }
 }

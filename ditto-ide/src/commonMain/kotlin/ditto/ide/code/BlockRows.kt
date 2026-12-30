@@ -21,12 +21,17 @@ class BlockRows(private val buffer: TextBuffer, val base: Rows) : Rows {
 
     // The lines whose block row shows, in order: those of [lines] in the text that the base does not hide.
     private var shown = NONE
-    private var builtFor: Triple<Long, Long, Long>? = null
+    private var builtRevision = -1L
+    private var builtBaseVersion = Long.MIN_VALUE
+    private var builtBlocksVersion = -1L
 
     private fun ensure(): IntArray {
-        val key = Triple(buffer.revision, base.version, blocksVersion)
-        if (builtFor == key) return shown
-        builtFor = key
+        val revision = buffer.revision
+        val baseVersion = base.version
+        if (builtRevision == revision && builtBaseVersion == baseVersion && builtBlocksVersion == blocksVersion) return shown
+        builtRevision = revision
+        builtBaseVersion = baseVersion
+        builtBlocksVersion = blocksVersion
         val count = buffer.lineCount
         var size = 0
         val out = IntArray(lines.size)

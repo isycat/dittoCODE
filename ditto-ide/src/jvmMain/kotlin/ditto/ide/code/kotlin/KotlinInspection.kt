@@ -123,7 +123,7 @@ internal class KotlinInspection(
     /** [type] and what is known of [symbol], declared as [written] or where its source says. */
     private fun said(type: ConeKotlinType?, symbol: FirBasedSymbol<*>?, written: KtDeclaration? = null): Inspection? {
         val shown = type?.let(::shown)
-        val source = written ?: (symbol?.source as? KtPsiSourceElement)?.psi
+        val source = written ?: (symbol?.source as? KtPsiSourceElement)?.psi?.let(resolved::psiOf)
         // `it` is declared by its lambda, which says nothing of it.
         if (symbol == null || source is KtFunctionLiteral) return Inspection(type = shown).takeUnless { it.empty }
         val (file, declaration) = (source as? KtDeclaration)?.let { it.containingFile.name to it } ?: librarySource(symbol)

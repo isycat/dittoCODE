@@ -1,5 +1,6 @@
 package ditto.ide.code
 
+import androidx.compose.ui.awt.awtEventOrNull
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.utf16CodePoint
 import toolkit.ui.spell.installSystem
@@ -45,10 +46,10 @@ internal actual val systemClipboard: CodeClipboard = object : CodeClipboard {
 }
 
 internal actual val KeyEvent.millis: Long
-    get() = (nativeKeyEvent as? java.awt.event.KeyEvent)?.`when` ?: System.currentTimeMillis()
+    get() = awtEventOrNull?.`when`?.takeIf { it > 0L } ?: System.currentTimeMillis()
 
 internal actual val KeyEvent.altGraph: Boolean
-    get() = (nativeKeyEvent as? java.awt.event.KeyEvent)?.isAltGraphDown == true
+    get() = awtEventOrNull?.isAltGraphDown == true
 
 actual val KeyEvent.typedCodePoint: Int get() = utf16CodePoint
 internal actual val typesOnKeyDown: Boolean = false

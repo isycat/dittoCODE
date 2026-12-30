@@ -294,7 +294,14 @@ fun MarkdownLive(
         val inOutput = if (ran) remember(items) { outputMask(items) } else null
         androidx.compose.runtime.CompositionLocalProvider(LocalMarkdownTextMeasurer provides measurer) {
             LazyColumn(Modifier.fillMaxSize().middleButtonAutoScroll(state.list), state = state.list, userScrollEnabled = false, contentPadding = pagePadding(ran)) {
-                itemsIndexed(items, key = { _, entry -> entry.id }) { index, entry ->
+                itemsIndexed(
+                    items,
+                    key = { _, entry -> entry.id },
+                    contentType = { index, entry ->
+                        val seam = inOutput != null && index > 0 && !inOutput[index] && entry.node !is Gap && entry.from != null
+                        blockContentType(entry.node) + if (seam) 16 else 0
+                    },
+                ) { index, entry ->
                     val above = context.gapAbove(seenBefore(index) { items.getOrNull(it)?.node }, entry.node)
                     val seamAt = if (inOutput != null && index > 0 && !inOutput[index] && entry.node !is Gap) {
                         entry.from?.let { it + entry.shift }
@@ -1601,12 +1608,26 @@ internal class LiveState(
         return if (i < items.size) i else items.lastIndex
     }
 
+    /** Guards against re-entrant [LazyListState.dispatchRawDelta] when subcomposition advances the global snapshot mid-scroll. */
+    private var scrolling = false
+
+    private fun scrollDelta(dy: Float) {
+        if (scrolling || dy == 0f) return
+        scrolling = true
+        try {
+            list.dispatchRawDelta(dy)
+        } finally {
+            scrolling = false
+        }
+    }
+
     /**
      * Scrolls so the primary caret is at least a line inside the view; scrolls to its block first if not composed.
      * When [immediate] is true (before the next frame, with unchanged text), avoids jump-scrolling a block that is
      * already visible whose leaf has not yet composed (e.g. a blank-line [Gap] or an opening section).
      */
     fun reveal(immediate: Boolean = false) {
+        if (scrolling) return
         val buffer = editor.buffer
         val offset = buffer.offsetOf(editor.primary.caret)
         val index = itemIndexOf(offset)
@@ -1637,8 +1658,8 @@ internal class LiveState(
         val top = inView(leaf, box.topLeft)?.y ?: return
         val bottom = top + box.height
         val margin = lineHeight
-        if (top < margin) list.dispatchRawDelta(top - margin)
-        else if (bottom > view - margin) list.dispatchRawDelta(bottom - view + margin)
+        if (top < margin) scrollDelta(top - margin)
+        else if (bottom > view - margin) scrollDelta(bottom - view + margin)
         if (!immediate && leaf.node is TableCell) scope.launch {
             leaf.bringer.bringIntoView(androidx.compose.ui.geometry.Rect(box.left - margin, box.top, box.right + margin, box.bottom))
         }
@@ -1650,7 +1671,7 @@ internal class LiveState(
     override val linesInSight: Int get() = max(1, ((root?.size?.height ?: 0) / lineHeight).toInt())
 
     override fun scrollBy(dx: Float, dy: Float) {
-        list.dispatchRawDelta(dy)
+        scrollDelta(dy)
     }
 
     override fun command(editor: CodeEditor, id: String): Boolean = editor === this.editor && LiveKeys.command(this, id)
@@ -1871,7 +1892,7 @@ internal class LiveState(
                     ctrlHeld = event.keyboardModifiers.let { it.pointerCtrl || (ditto.ide.Disk.mac && it.pointerMeta) }
                     // As many lines a notch as the system scrolls, a page where it turns a notch into one.
                     val page = (list.layoutInfo.viewportSize.height / lineHeight).coerceAtLeast(1f)
-                    list.dispatchRawDelta(event.wheelLines(event.wheelNotches().y, page) * lineHeight)
+                    scrollDelta(event.wheelLines(event.wheelNotches().y, page) * lineHeight)
                     change.consume()
                     // The text moved under a pointer that did not: what it is on now, after the layout.
                     this@LiveState.scope.launch { withFrameNanos { }; hovering(pointerAt) }

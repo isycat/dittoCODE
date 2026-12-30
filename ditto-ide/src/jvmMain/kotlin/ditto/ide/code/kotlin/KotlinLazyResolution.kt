@@ -22,6 +22,7 @@ import org.jetbrains.kotlin.fir.declarations.FirResolvePhase
 import org.jetbrains.kotlin.fir.declarations.FirScript
 import org.jetbrains.kotlin.fir.declarations.FirTypeAlias
 import org.jetbrains.kotlin.fir.declarations.FirTypeParameter
+import org.jetbrains.kotlin.fir.declarations.FirValueParameter
 import org.jetbrains.kotlin.fir.declarations.utils.isConst
 import org.jetbrains.kotlin.fir.moduleData
 import org.jetbrains.kotlin.fir.resolve.ResolutionMode
@@ -29,7 +30,6 @@ import org.jetbrains.kotlin.fir.resolve.ScopeSession
 import org.jetbrains.kotlin.fir.resolve.lookupSuperTypes
 import org.jetbrains.kotlin.fir.resolve.toClassSymbol
 import org.jetbrains.kotlin.fir.resolve.transformers.body.resolve.FirBodyResolveTransformer
-import org.jetbrains.kotlin.fir.resolve.transformers.body.resolve.FirImplicitAwareBodyResolveTransformer
 import org.jetbrains.kotlin.fir.resolve.transformers.body.resolve.ImplicitBodyResolveComputationSession
 import org.jetbrains.kotlin.fir.resolve.transformers.body.resolve.ReturnTypeCalculatorWithJump
 import org.jetbrains.kotlin.fir.symbols.FirLazyDeclarationResolver
@@ -93,15 +93,8 @@ internal class KotlinLazyResolution private constructor(private val session: Fir
         of(file.declarations)
     }
 
-    /** Works out every type [file]'s declarations leave out, as the compiler's own phase for them. */
-    private fun types(file: FirFile) {
-        val transformer = FirImplicitAwareBodyResolveTransformer(session, scopeSession, computations, FirResolvePhase.IMPLICIT_TYPES_BODY_RESOLVE, implicitTypeOnly = true, calculator)
-        withFileAnalysisExceptionWrapping(file) { file.transform<FirFile, ResolutionMode>(transformer, ResolutionMode.ContextIndependent) }
-    }
-
-    // The files whose own types are worked out, those whose every body is resolved, and of the others the members whose
-    // bodies are: each is resolved once in a session, however often its analysis is asked for.
-    private val typed = identitySet<FirFile>()
+    // The files whose every body is resolved, and of the others the members whose bodies are: each is resolved once in
+    // a session, however often its analysis is asked for.
     private val resolved = identitySet<FirFile>()
     private val members = identitySet<FirDeclaration>()
     private val inParts = identitySet<FirFile>()
@@ -112,10 +105,19 @@ internal class KotlinLazyResolution private constructor(private val session: Fir
     /** The members of [file] whose bodies are not resolved: the classes and types in those are as written. */
     fun unresolved(file: FirFile): Set<FirDeclaration> = membersOf(file).filterTo(identitySet()) { it !in members }
 
-    /** Resolves every body of [file] not yet resolved, its own types first, as the compiler's body phase does. */
+    /** Resolves every body of [file] not yet resolved, as the compiler's body phase does. */
     fun resolveBodies(file: FirFile) {
         if (file in resolved) return
         resolveBodies(file, null)
+    }
+
+    /** Re-resolves a single already-declared block-bodied function [target] in [file] after an in-block body swap, with CFG. */
+    fun resolveOne(file: FirFile, ancestors: Set<FirDeclaration>, target: FirNamedFunction) {
+        val skipped = membersOf(file).filterTo(identitySet()) { it !== target }
+        val skippedParameters = target.valueParameters.filterTo(identitySet()) { it.defaultValue != null }
+        val transformer = Bodies(skipped, controlFlow = true, stop = null, allowedClasses = ancestors, skippedParameters = skippedParameters)
+        withFileAnalysisExceptionWrapping(file) { file.transform<FirFile, ResolutionMode>(transformer, ResolutionMode.ContextIndependent) }
+        members += target
     }
 
     /**
@@ -163,9 +165,7 @@ internal class KotlinLazyResolution private constructor(private val session: Fir
         val (before, left) = membersOf(file).partition { it in members }
         val (resolving, others) = left.partition { all || it in wanted!! }
         if (!all && resolving.isEmpty()) return
-        if (all) {
-            if (typed.add(file)) types(file)
-        } else for (member in resolving) if (member is FirCallableDeclaration) type(member)
+        if (!all) for (member in resolving) if (member is FirCallableDeclaration) type(member)
         val transformer = Bodies(identitySet<FirDeclaration>().apply { addAll(before); addAll(others) }, controlFlow = all, stop = if (all) null else stop)
         withFileAnalysisExceptionWrapping(file) { file.transform<FirFile, ResolutionMode>(transformer, ResolutionMode.ContextIndependent) }
         members += resolving.filter { it !in transformer.left }
@@ -175,7 +175,13 @@ internal class KotlinLazyResolution private constructor(private val session: Fir
     }
 
     /** Resolves a file's bodies but those of the members [skipped], as the compiler's body phase resolves a file; once [stop] says so, no further one of its members: those are [left]. */
-    private inner class Bodies(private val skipped: Set<FirDeclaration>, private val controlFlow: Boolean, private val stop: (() -> Boolean)?) :
+    private inner class Bodies(
+        private val skipped: Set<FirDeclaration>,
+        private val controlFlow: Boolean,
+        private val stop: (() -> Boolean)?,
+        private val allowedClasses: Set<FirDeclaration>? = null,
+        private val skippedParameters: Set<FirValueParameter>? = null,
+    ) :
         FirBodyResolveTransformer(session, FirResolvePhase.BODY_RESOLVE, implicitTypeOnly = false, scopeSession, calculator) {
         override val buildCfgForFiles: Boolean get() = controlFlow
 
@@ -183,6 +189,14 @@ internal class KotlinLazyResolution private constructor(private val session: Fir
 
         // How many of the members' bodies it is in: what is declared in one is resolved with it.
         private var depth = 0
+
+        override fun transformRegularClass(regularClass: FirRegularClass, data: ResolutionMode) =
+            if (depth == 0 && allowedClasses != null && regularClass !in allowedClasses) regularClass
+            else super.transformRegularClass(regularClass, data)
+
+        override fun transformValueParameter(valueParameter: FirValueParameter, data: ResolutionMode) =
+            if (skippedParameters != null && valueParameter in skippedParameters) valueParameter
+            else super.transformValueParameter(valueParameter, data)
 
         private inline fun <T : FirDeclaration> member(member: T, resolve: () -> T): T {
             if (member in skipped) return member

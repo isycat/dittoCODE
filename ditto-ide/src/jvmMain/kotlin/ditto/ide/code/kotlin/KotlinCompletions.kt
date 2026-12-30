@@ -558,24 +558,24 @@ object KotlinCompletions {
         val provider = resolved.session.symbolProvider
         val names = provider.symbolNamesProvider
         names.getTopLevelClassifierNamesInPackage(pkg)?.forEach { n ->
-            if (add.wants(n)) provider.getClassLikeSymbolByClassId(ClassId(pkg, n))?.takeIf { usable(resolved.file, it, it.rawStatus.visibility) }?.let { offerClassifier(it, rank, add) }
+            if (add.wants(n)) provider.getClassLikeSymbolByClassId(ClassId(pkg, n))?.takeIf { usable(resolved, it, it.rawStatus.visibility) }?.let { offerClassifier(it, rank, add) }
         }
         names.getTopLevelCallableNamesInPackage(pkg)?.forEach { n ->
             if (add.wants(n)) for (symbol in provider.getTopLevelCallableSymbols(pkg, n)) {
-                if (symbol.fir.receiverParameter == null && usable(resolved.file, symbol, symbol.rawStatus.visibility)) offerCallable(resolved, symbol, rank, add)
+                if (symbol.fir.receiverParameter == null && usable(resolved, symbol, symbol.rawStatus.visibility)) offerCallable(resolved, symbol, rank, add)
             }
         }
     }
 
     /**
-     * Whether [file] can use a top-level declaration: a public one, the module's internal ones, its own private ones
-     * (not a library's internal or package-private ones).
+     * Whether [resolved]'s file can use a top-level declaration: a public one, the module's internal ones, its own
+     * private ones (not a library's internal or package-private ones).
      */
-    private fun usable(file: KtFile, symbol: FirBasedSymbol<*>, visibility: Visibility): Boolean = when {
+    private fun usable(resolved: KotlinAnalysis.Resolved, symbol: FirBasedSymbol<*>, visibility: Visibility): Boolean = when {
         visibility == Visibilities.Public || visibility == Visibilities.Unknown -> true
         symbol.origin != FirDeclarationOrigin.Source -> false
         visibility == Visibilities.Internal -> true
-        visibility == Visibilities.Private -> (symbol.source as? org.jetbrains.kotlin.KtPsiSourceElement)?.psi?.containingFile === file
+        visibility == Visibilities.Private -> (symbol.source as? org.jetbrains.kotlin.KtPsiSourceElement)?.psi?.let(resolved::psiOf)?.containingFile === resolved.file
         else -> false
     }
 

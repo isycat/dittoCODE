@@ -212,7 +212,7 @@ object KotlinOccurrences {
         fun run(leaf: PsiElement, offset: Int): List<KotlinOccurrence>? {
             special(leaf)?.let { return it }
             // A constructor's `val` parameter is the parameter and the property both, as their one declaration is.
-            targets = targetsAt(leaf, offset).flatMap { target -> listOf(target) + ((target.source as? KtPsiSourceElement)?.psi?.let(::ownSymbols) ?: emptyList()) }.toSet().ifEmpty { return null }
+            targets = targetsAt(leaf, offset).flatMap { target -> listOf(target) + ((target.source as? KtPsiSourceElement)?.psi?.let(resolved::psiOf)?.let(::ownSymbols) ?: emptyList()) }.toSet().ifEmpty { return null }
             variable = targets.any { it is FirVariableSymbol<*> && it !is FirEnumEntrySymbol && it !is FirSyntheticPropertySymbol }
             collect()
             return found.values.toList()
@@ -546,7 +546,7 @@ object KotlinOccurrences {
 
         /** A parameter's symbol, as the module's declarations give it (the parameter, not the property it makes). */
         fun parameterSymbol(parameter: FirValueParameter): FirBasedSymbol<*> {
-            val psi = (parameter.source as? KtPsiSourceElement)?.psi ?: return parameter.symbol
+            val psi = (parameter.source as? KtPsiSourceElement)?.psi?.let(resolved::psiOf) ?: return parameter.symbol
             return resolved.declarations[psi]?.firstOrNull { it is FirValueParameterSymbol } ?: parameter.symbol
         }
 
