@@ -605,4 +605,113 @@ class KotlinIncrementalTest {
             dir.toFile().deleteRecursively()
         }
     }
+
+    @Test
+    fun propertyAccessorsIncrementalMatchesFullAnalysis() {
+        val initial = """
+            package sample
+
+            class Counter(var raw: Int, val label: String) {
+                val doubled: Int
+                    get() {
+                        val base = raw * 2
+                        return base
+                    }
+
+                val tag: String
+                    get() = label + ":" + raw
+
+                var level: Int
+                    get() {
+                        if (raw < 0) return 0
+                        return raw
+                    }
+                    set(v) {
+                        if (v < 0) return
+                        raw = v
+                    }
+
+                val inferred
+                    get() = raw + 1
+
+                var backed: Int = 0
+                    set(v) {
+                        field = v
+                    }
+            }
+
+            val topSummary: String
+                get() {
+                    val c = Counter(3, "ok")
+                    return c.tag
+                }
+        """.trimIndent()
+        val name = "Counter.kt"
+
+        KotlinAnalysis(stdlib).use { incAnalysis ->
+            KotlinAnalysis(stdlib).use { fullAnalysis ->
+                val r0Inc = assertNotNull(incAnalysis.analyse(KotlinAnalysis.Source(name, initial), emptyList(), incremental = true))
+                val r0Full = assertNotNull(fullAnalysis.analyse(KotlinAnalysis.Source(name, initial), emptyList(), incremental = false))
+                assertParity("initial", r0Inc, r0Full)
+
+                // 1. Edit block-bodied getter (with type error, then fixed).
+                val e1 = initial.replace("return base", "val extra = base + 1\n            return extra")
+                val r1Inc = assertNotNull(incAnalysis.analyse(KotlinAnalysis.Source(name, e1), emptyList(), incremental = true))
+                val r1Full = assertNotNull(fullAnalysis.analyse(KotlinAnalysis.Source(name, e1), emptyList(), incremental = false))
+                assertEquals(1, incAnalysis.incrementalHits, "block getter edit must hit incremental path")
+                assertParity("blockGetter", r1Inc, r1Full)
+
+                // 2. Edit expression-bodied getter.
+                val e2 = e1.replace("label + \":\" + raw", "label + \"=\" + doubled")
+                val r2Inc = assertNotNull(incAnalysis.analyse(KotlinAnalysis.Source(name, e2), emptyList(), incremental = true))
+                val r2Full = assertNotNull(fullAnalysis.analyse(KotlinAnalysis.Source(name, e2), emptyList(), incremental = false))
+                assertEquals(2, incAnalysis.incrementalHits, "expression getter edit must hit incremental path")
+                assertParity("exprGetter", r2Inc, r2Full)
+
+                // 3. Edit getter of a var (setter must stay untouched), then edit setter (getter must stay untouched).
+                val e3 = e2.replace("if (raw < 0) return 0", "if (raw <= 0) return 1")
+                val r3Inc = assertNotNull(incAnalysis.analyse(KotlinAnalysis.Source(name, e3), emptyList(), incremental = true))
+                val r3Full = assertNotNull(fullAnalysis.analyse(KotlinAnalysis.Source(name, e3), emptyList(), incremental = false))
+                assertEquals(3, incAnalysis.incrementalHits, "var getter edit must hit incremental path")
+                assertParity("varGetter", r3Inc, r3Full)
+
+                val e4 = e3.replace("raw = v", "val clamped = v + 1\n            raw = clamped")
+                val r4Inc = assertNotNull(incAnalysis.analyse(KotlinAnalysis.Source(name, e4), emptyList(), incremental = true))
+                val r4Full = assertNotNull(fullAnalysis.analyse(KotlinAnalysis.Source(name, e4), emptyList(), incremental = false))
+                assertEquals(4, incAnalysis.incrementalHits, "var setter edit must hit incremental path")
+                assertParity("varSetter", r4Inc, r4Full)
+
+                // 4. Edit top-level custom getter + introduce a type mismatch diagnostic.
+                val e5 = e4.replace("return c.tag", "val n: Int = c.tag\n        return c.tag + n")
+                val r5Inc = assertNotNull(incAnalysis.analyse(KotlinAnalysis.Source(name, e5), emptyList(), incremental = true))
+                val r5Full = assertNotNull(fullAnalysis.analyse(KotlinAnalysis.Source(name, e5), emptyList(), incremental = false))
+                assertEquals(5, incAnalysis.incrementalHits, "top-level getter edit must hit incremental path")
+                assertParity("topGetterError", r5Inc, r5Full)
+
+                // 5. Incremental passing completion inside a getter body.
+                val compText = e4.replace("return c.tag", "return c.${KotlinCompletions.PLACEHOLDER}")
+                val compAt = compText.indexOf(KotlinCompletions.PLACEHOLDER)
+                val cInc = assertNotNull(incAnalysis.analyse(KotlinAnalysis.Source(name, compText), emptyList(), checks = false, passing = true, at = compAt, incremental = true))
+                val cFull = assertNotNull(fullAnalysis.analyse(KotlinAnalysis.Source(name, compText), emptyList(), checks = false, passing = true, at = compAt, incremental = false))
+                assertEquals(1, incAnalysis.incrementalPassingHits, "completion inside getter must hit passing fast path")
+                assertEquals(
+                    KotlinCompletions.at(cFull, compAt, "ta").map { "${it.text}|${it.kind}" },
+                    KotlinCompletions.at(cInc, compAt, "ta").map { "${it.text}|${it.kind}" },
+                )
+
+                // 6. Inferred-type getter and `field`-using setter must fall back cleanly to full analysis.
+                val e6 = e4.replace("raw + 1", "raw + 2")
+                val r6Inc = assertNotNull(incAnalysis.analyse(KotlinAnalysis.Source(name, e6), emptyList(), incremental = true))
+                val r6Full = assertNotNull(fullAnalysis.analyse(KotlinAnalysis.Source(name, e6), emptyList(), incremental = false))
+                assertEquals(5, incAnalysis.incrementalHits, "inferred getter must fall back to full analysis")
+                assertParity("inferredFallback", r6Inc, r6Full)
+
+                val e7 = e6.replace("field = v", "field = v + 1")
+                val r7Inc = assertNotNull(incAnalysis.analyse(KotlinAnalysis.Source(name, e7), emptyList(), incremental = true))
+                val r7Full = assertNotNull(fullAnalysis.analyse(KotlinAnalysis.Source(name, e7), emptyList(), incremental = false))
+                assertEquals(5, incAnalysis.incrementalHits, "backing-field setter must fall back to full analysis")
+                assertParity("fieldFallback", r7Inc, r7Full)
+            }
+        }
+    }
 }

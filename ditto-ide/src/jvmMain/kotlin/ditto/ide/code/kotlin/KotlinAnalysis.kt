@@ -805,10 +805,10 @@ class KotlinAnalysis(
         val fir: FirFile,
         val others: List<Triple<String?, String, String>>,
         val resolved: Resolved,
-        val firByKt: java.util.IdentityHashMap<PsiElement, FirNamedFunction>,
-        val ancestors: java.util.IdentityHashMap<FirNamedFunction, List<org.jetbrains.kotlin.fir.declarations.FirDeclaration>>,
+        val firByKt: java.util.IdentityHashMap<PsiElement, org.jetbrains.kotlin.fir.declarations.FirFunction>,
+        val ancestors: java.util.IdentityHashMap<org.jetbrains.kotlin.fir.declarations.FirFunction, List<org.jetbrains.kotlin.fir.declarations.FirDeclaration>>,
         val rootToCurrent: java.util.IdentityHashMap<PsiElement, PsiElement>?,
-        val editedFunction: FirNamedFunction?,
+        val editedFunction: org.jetbrains.kotlin.fir.declarations.FirFunction?,
         val outsideCalled: HashSet<org.jetbrains.kotlin.name.CallableId>?,
         val switches: Int,
     )
@@ -831,21 +831,19 @@ class KotlinAnalysis(
             if (o.module?.name != k.first || o.name != k.second || o.text != k.third) return null
         }
         val edit = KotlinIncremental.findEdit(prev.text, prev.file, target.text) ?: return null
-        val oldFirDecl = prev.firByKt[edit.oldFunction] ?: return null
+        val oldFirDecl = prev.firByKt[edit.oldDeclaration] ?: return null
         val ancestors = prev.ancestors[oldFirDecl] ?: return null
         val switched = prev.editedFunction != null && prev.editedFunction !== oldFirDecl
         if (switched && prev.switches >= MAX_INCREMENTAL_SWITCHES) return null
         if (stop()) throw java.util.concurrent.CancellationException("the analysis was stopped")
 
         val newFile = parse(target.name, target.text)
-        val newDecl = org.jetbrains.kotlin.com.intellij.psi.util.PsiTreeUtil.findElementOfClassAtOffset(newFile, edit.oldDeclStart, org.jetbrains.kotlin.psi.KtNamedFunction::class.java, true)
-            ?: return null
-        if (newDecl.textRange.startOffset != edit.oldDeclStart || newDecl.hasBlockBody() != edit.isBlock || (!edit.isBlock && !newDecl.hasDeclaredReturnType())) return null
-        val newBody = (if (edit.isBlock) newDecl.bodyBlockExpression else newDecl.bodyExpression) ?: return null
+        val newDecl = findEditedDeclaration(newFile, edit) ?: return null
+        val newBody = bodyOf(newDecl, edit.isBlock) ?: return null
         if (newBody.textRange.startOffset != edit.oldBodyStart || newBody.textRange.endOffset != edit.newBodyEnd) return null
 
         val oldToNew = KotlinIncremental.mapOutsidePsi(prev.file, newFile, edit.oldBody, newBody) ?: return null
-        if (oldToNew[edit.oldFunction] !== newDecl) return null
+        if (oldToNew[edit.oldDeclaration] !== newDecl) return null
 
         val session = prev.own.session
         val scopeSession = prev.own.scope
@@ -910,7 +908,7 @@ class KotlinAnalysis(
                 for ((k, v) in oldToNew) nextRemap.putIfAbsent(k, v)
             }
         }
-        val nextFirByKt = java.util.IdentityHashMap<PsiElement, FirNamedFunction>(prev.firByKt.size)
+        val nextFirByKt = java.util.IdentityHashMap<PsiElement, org.jetbrains.kotlin.fir.declarations.FirFunction>(prev.firByKt.size)
         for ((k, v) in prev.firByKt) oldToNew[k]?.let { nextFirByKt[it] = v }
 
         val resolved = Resolved(newFile, session, prev.fir, prev.resolved.others, scopeSession, classpath)
@@ -921,9 +919,9 @@ class KotlinAnalysis(
         resolved.called.addAll(outsideCalled)
         KotlinIncremental.copyOutsideDiagnostics(prev.resolved.diagnostics, edit, resolved.diagnostics)
 
-        val rootDeclPsi = (oldFirDecl.source as? KtPsiSourceElement)?.psi as? org.jetbrains.kotlin.psi.KtNamedFunction
+        val rootDeclPsi = (oldFirDecl.source as? KtPsiSourceElement)?.psi as? org.jetbrains.kotlin.psi.KtDeclaration
         val rootDeclRange = rootDeclPsi?.textRange
-        val rootBodyEnd = (if (edit.isBlock) rootDeclPsi?.bodyBlockExpression else rootDeclPsi?.bodyExpression)?.textRange?.endOffset ?: rootDeclRange?.endOffset ?: 0
+        val rootBodyEnd = rootDeclPsi?.let { bodyOf(it, edit.isBlock) }?.textRange?.endOffset ?: rootDeclRange?.endOffset ?: 0
         val tailAt = if (edit.isBlock) rootBodyEnd - 1 else rootBodyEnd
         val headerShift = if (rootDeclRange != null) newDecl.textRange.startOffset - rootDeclRange.startOffset else 0
         val tailShift = if (rootDeclRange != null) newDecl.textRange.endOffset - rootDeclRange.endOffset else 0
@@ -960,6 +958,21 @@ class KotlinAnalysis(
         incrementalHits++
         timings = Timings((prepAt - started) / 1e6, (resolvedAt - prepAt) / 1e6, (checkedAt - resolvedAt) / 1e6, (System.nanoTime() - checkedAt) / 1e6)
         return resolved
+    }
+
+    private fun findEditedDeclaration(newFile: KtFile, edit: KotlinIncremental.Edit): org.jetbrains.kotlin.psi.KtDeclaration? =
+        if (edit.isAccessor) {
+            org.jetbrains.kotlin.com.intellij.psi.util.PsiTreeUtil.findElementOfClassAtOffset(newFile, edit.oldDeclStart, org.jetbrains.kotlin.psi.KtPropertyAccessor::class.java, true)
+                ?.takeIf { it.textRange.startOffset == edit.oldDeclStart && it.isGetter == edit.isGetter && it.hasBlockBody() == edit.isBlock }
+        } else {
+            org.jetbrains.kotlin.com.intellij.psi.util.PsiTreeUtil.findElementOfClassAtOffset(newFile, edit.oldDeclStart, org.jetbrains.kotlin.psi.KtNamedFunction::class.java, true)
+                ?.takeIf { it.textRange.startOffset == edit.oldDeclStart && it.hasBlockBody() == edit.isBlock && (edit.isBlock || it.hasDeclaredReturnType()) }
+        }
+
+    private fun bodyOf(decl: org.jetbrains.kotlin.psi.KtDeclaration, isBlock: Boolean): org.jetbrains.kotlin.psi.KtExpression? = when (decl) {
+        is org.jetbrains.kotlin.psi.KtNamedFunction -> if (isBlock) decl.bodyBlockExpression else decl.bodyExpression
+        is org.jetbrains.kotlin.psi.KtPropertyAccessor -> if (isBlock) decl.bodyBlockExpression else decl.bodyExpression
+        else -> null
     }
 
     private fun sameNonDependentOthers(prevOthers: List<Triple<String?, String, String>>, sources: List<Source>, startIndex: Int = 0): Boolean {
@@ -1008,19 +1021,17 @@ class KotlinAnalysis(
             return prev.resolved
         }
         val edit = KotlinIncremental.findEdit(prev.text, prev.file, target.text) ?: return null
-        val oldFirDecl = prev.firByKt[edit.oldFunction] ?: return null
+        val oldFirDecl = prev.firByKt[edit.oldDeclaration] ?: return null
         val ancestors = prev.ancestors[oldFirDecl] ?: return null
         if (stop()) throw java.util.concurrent.CancellationException("the analysis was stopped")
 
         val newFile = parse(target.name, target.text)
-        val newDecl = org.jetbrains.kotlin.com.intellij.psi.util.PsiTreeUtil.findElementOfClassAtOffset(newFile, edit.oldDeclStart, org.jetbrains.kotlin.psi.KtNamedFunction::class.java, true)
-            ?: return null
-        if (newDecl.textRange.startOffset != edit.oldDeclStart || newDecl.hasBlockBody() != edit.isBlock || (!edit.isBlock && !newDecl.hasDeclaredReturnType())) return null
-        val newBody = (if (edit.isBlock) newDecl.bodyBlockExpression else newDecl.bodyExpression) ?: return null
+        val newDecl = findEditedDeclaration(newFile, edit) ?: return null
+        val newBody = bodyOf(newDecl, edit.isBlock) ?: return null
         if (newBody.textRange.startOffset != edit.oldBodyStart || newBody.textRange.endOffset != edit.newBodyEnd) return null
 
         val oldToNew = KotlinIncremental.mapOutsidePsi(prev.file, newFile, edit.oldBody, newBody) ?: return null
-        if (oldToNew[edit.oldFunction] !== newDecl) return null
+        if (oldToNew[edit.oldDeclaration] !== newDecl) return null
 
         val session = prev.own.session
         val scopeSession = prev.own.scope
@@ -1260,7 +1271,7 @@ class KotlinAnalysis(
     /** Runs the full diagnostic checker set over only [target] within its enclosing [ancestors] in [fir]. */
     private fun runCheckersFor(
         session: FirSession, scopeSession: ScopeSession, fir: FirFile,
-        ancestors: Set<org.jetbrains.kotlin.fir.declarations.FirDeclaration>, target: FirNamedFunction, reporter: DiagnosticsCollectorImpl,
+        ancestors: Set<org.jetbrains.kotlin.fir.declarations.FirDeclaration>, target: org.jetbrains.kotlin.fir.declarations.FirFunction, reporter: DiagnosticsCollectorImpl,
     ) {
         val collector = object : AbstractDiagnosticCollector(session, scopeSession, { pending -> diagnosticComponents(session, pending) }) {
             override fun createVisitor(components: DiagnosticCollectorComponents): CheckerRunningDiagnosticCollectorVisitor =
@@ -1275,6 +1286,16 @@ class KotlinAnalysis(
                         if (entering) inside++
                         try {
                             super.visitNamedFunction(namedFunction, data)
+                        } finally {
+                            if (entering) inside--
+                        }
+                    }
+
+                    override fun visitPropertyAccessor(propertyAccessor: org.jetbrains.kotlin.fir.declarations.FirPropertyAccessor, data: Nothing?) {
+                        val entering = propertyAccessor === target
+                        if (entering) inside++
+                        try {
+                            super.visitPropertyAccessor(propertyAccessor, data)
                         } finally {
                             if (entering) inside--
                         }
