@@ -13,12 +13,10 @@ val programVersion by tasks.registering {
     val version = project.version.toString()
     val directory = layout.buildDirectory.dir("generated/version")
     inputs.property("version", version)
-    val keys = providers.gradleProperty("trial.keys").getOrElse("")
-    inputs.property("keys", keys)
     outputs.dir(directory)
     doLast {
         directory.get().file("ditto/ide/app/DittoCodeVersion.kt").asFile.apply { parentFile.mkdirs() }
-            .writeText("package ditto.ide.app\n\ninternal const val DITTO_CODE_VERSION = \"$version\"\ninternal const val TRIAL_KEYS = \"$keys\"\n")
+            .writeText("package ditto.ide.app\n\ninternal const val DITTO_CODE_VERSION = \"$version\"\n")
     }
 }
 

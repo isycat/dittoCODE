@@ -28,5 +28,5 @@ object DittoCodeBrand {
      * isycat's keys (toolkit.updates.ReleaseKeys). A build that is no release has no number for a version (0.21.0-SNAPSHOT), and is never updated.
      */
     val updates: UpdaterConfig
-        get() = UpdaterConfig("isycat/dittoCODE", publicKeys = TRIAL_KEYS.split(","), server = toolkit.updates.ReleaseServer("http://127.0.0.1:18999", "http://127.0.0.1:18999"))
+        get() = UpdaterConfig("isycat/dittoCODE")
 }
