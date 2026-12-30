@@ -54,7 +54,7 @@ internal object KotlinIncremental {
     /**
      * Classifies the difference between [oldText] (parsed as [oldFile]) and [newText]. Returns an [Edit] if and only
      * if the entire edit lies strictly inside one non-local [KtNamedFunction]'s `{ ... }` block body or explicitly-typed
-     * `= expr` expression body (no default parameters, no contract); null otherwise.
+     * `= expr` expression body (no contract); null otherwise.
      */
     fun findEdit(oldText: String, oldFile: KtFile, newText: String): Edit? {
         if (oldText == newText || oldText.isEmpty() || newText.isEmpty()) return null
@@ -71,8 +71,6 @@ internal object KotlinIncremental {
             ?: (if (diffStart > 0) oldFile.findElementAt(diffStart - 1)?.let(::enclosingNonLocalFunction) else null)
             ?: return null
         if (function.name == null) return null
-        // Default parameter values live in the function header, which FirBodyResolveTransformer revisits.
-        if (function.valueParameters.any { it.hasDefaultValue() }) return null
 
         val isBlock = function.hasBlockBody()
         val body: KtExpression

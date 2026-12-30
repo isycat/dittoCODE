@@ -22,6 +22,7 @@ import org.jetbrains.kotlin.fir.declarations.FirResolvePhase
 import org.jetbrains.kotlin.fir.declarations.FirScript
 import org.jetbrains.kotlin.fir.declarations.FirTypeAlias
 import org.jetbrains.kotlin.fir.declarations.FirTypeParameter
+import org.jetbrains.kotlin.fir.declarations.FirValueParameter
 import org.jetbrains.kotlin.fir.declarations.utils.isConst
 import org.jetbrains.kotlin.fir.moduleData
 import org.jetbrains.kotlin.fir.resolve.ResolutionMode
@@ -113,7 +114,8 @@ internal class KotlinLazyResolution private constructor(private val session: Fir
     /** Re-resolves a single already-declared block-bodied function [target] in [file] after an in-block body swap, with CFG. */
     fun resolveOne(file: FirFile, ancestors: Set<FirDeclaration>, target: FirNamedFunction) {
         val skipped = membersOf(file).filterTo(identitySet()) { it !== target }
-        val transformer = Bodies(skipped, controlFlow = true, stop = null, allowedClasses = ancestors)
+        val skippedParameters = target.valueParameters.filterTo(identitySet()) { it.defaultValue != null }
+        val transformer = Bodies(skipped, controlFlow = true, stop = null, allowedClasses = ancestors, skippedParameters = skippedParameters)
         withFileAnalysisExceptionWrapping(file) { file.transform<FirFile, ResolutionMode>(transformer, ResolutionMode.ContextIndependent) }
         members += target
     }
@@ -178,6 +180,7 @@ internal class KotlinLazyResolution private constructor(private val session: Fir
         private val controlFlow: Boolean,
         private val stop: (() -> Boolean)?,
         private val allowedClasses: Set<FirDeclaration>? = null,
+        private val skippedParameters: Set<FirValueParameter>? = null,
     ) :
         FirBodyResolveTransformer(session, FirResolvePhase.BODY_RESOLVE, implicitTypeOnly = false, scopeSession, calculator) {
         override val buildCfgForFiles: Boolean get() = controlFlow
@@ -190,6 +193,10 @@ internal class KotlinLazyResolution private constructor(private val session: Fir
         override fun transformRegularClass(regularClass: FirRegularClass, data: ResolutionMode) =
             if (depth == 0 && allowedClasses != null && regularClass !in allowedClasses) regularClass
             else super.transformRegularClass(regularClass, data)
+
+        override fun transformValueParameter(valueParameter: FirValueParameter, data: ResolutionMode) =
+            if (skippedParameters != null && valueParameter in skippedParameters) valueParameter
+            else super.transformValueParameter(valueParameter, data)
 
         private inline fun <T : FirDeclaration> member(member: T, resolve: () -> T): T {
             if (member in skipped) return member

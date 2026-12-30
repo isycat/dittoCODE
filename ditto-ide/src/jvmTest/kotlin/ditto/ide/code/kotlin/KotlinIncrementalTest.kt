@@ -230,10 +230,10 @@ class KotlinIncrementalTest {
             assertEquals(0, analysis.incrementalHits, "signature change must fall back")
             assertEquals(sigEdit, rSig.file.text)
 
-            // Default-value function body edit -> fallback
-            val defEdit = sigEdit.replace("return x + 2", "return x + 3")
+            // Default-value expression edit in header -> fallback
+            val defEdit = sigEdit.replace("fun withDefault(x: Int = 1): Int", "fun withDefault(x: Int = 99): Int")
             assertNotNull(analysis.analyse(KotlinAnalysis.Source(name, defEdit), incremental = true))
-            assertEquals(0, analysis.incrementalHits, "function with default parameter must fall back")
+            assertEquals(0, analysis.incrementalHits, "editing default parameter value in header must fall back")
 
             // Unbalanced brace edit inside body -> fallback
             val unbalanced = defEdit.replace("return x + 1", "if (x > 0) { return x + 1")
@@ -306,6 +306,83 @@ class KotlinIncrementalTest {
                 val f4 = assertNotNull(fullAnalysis.analyse(KotlinAnalysis.Source(name, edit4), incremental = false))
                 assertEquals(3, incAnalysis.incrementalHits, "implicit return-type expression body must fall back to full analysis")
                 assertParity("expr4-implicitFallback", r4, f4)
+            }
+        }
+    }
+
+    @Test
+    fun functionsWithDefaultParametersMatchFullAnalysisExactly() {
+        val initial = """
+            package sample
+
+            import kotlin.math.max
+            import kotlin.math.min
+
+            fun helper(n: Int): Int = n * 2
+
+            fun render(
+                a: Int,
+                b: Int = a + max(1, 2),
+                unused: Int = 7,
+                onClick: () -> Int = { helper(a) },
+            ): Int {
+                val base = a + b + onClick()
+                return base
+            }
+
+            class Widget(private val scale: Int) {
+                fun badDefault(x: Int = "wrong"): Int {
+                    return x + scale
+                }
+
+                fun exprDefault(x: Int, step: Int = 1): Int = x + step * scale
+            }
+        """.trimIndent()
+
+        KotlinAnalysis(stdlib).use { incAnalysis ->
+            KotlinAnalysis(stdlib).use { fullAnalysis ->
+                val name = "Defaults.kt"
+                val r0 = assertNotNull(incAnalysis.analyse(KotlinAnalysis.Source(name, initial), incremental = true))
+                val f0 = assertNotNull(fullAnalysis.analyse(KotlinAnalysis.Source(name, initial), incremental = false))
+                assertEquals(0, incAnalysis.incrementalHits)
+                assertParity("def0-initial", r0, f0)
+
+                // Edit 1: edit body of function with earlier-param, import, unused, and lambda default parameters + local default function.
+                val edit1 = initial.replace(
+                    "val base = a + b + onClick()\n    return base",
+                    "fun local(k: Int = 3): Int = k + a\n    val extra = min(b, local())\n    return extra + onClick()",
+                )
+                assertTrue(edit1 != initial)
+                val r1 = assertNotNull(incAnalysis.analyse(KotlinAnalysis.Source(name, edit1), incremental = true))
+                val f1 = assertNotNull(fullAnalysis.analyse(KotlinAnalysis.Source(name, edit1), incremental = false))
+                assertEquals(1, incAnalysis.incrementalHits, "in-block edit on function with default parameters must hit incremental path")
+                assertParity(
+                    "def1-blockWithDefaults",
+                    r1,
+                    f1,
+                    listOf(
+                        edit1.indexOf("a + max(1, 2)"),
+                        edit1.indexOf("helper(a)"),
+                        edit1.indexOf("extra + onClick()"),
+                        edit1.indexOf("x + scale"),
+                    ),
+                )
+
+                // Edit 2: edit body of function that ALREADY has a type error in its default parameter (error must stay reported at exact offset!).
+                val edit2 = edit1.replace("return x + scale", "val doubled = x * 2\n        return doubled + scale")
+                assertTrue(edit2 != edit1)
+                val r2 = assertNotNull(incAnalysis.analyse(KotlinAnalysis.Source(name, edit2), incremental = true))
+                val f2 = assertNotNull(fullAnalysis.analyse(KotlinAnalysis.Source(name, edit2), incremental = false))
+                assertEquals(2, incAnalysis.incrementalHits, "in-block edit on member with errored default parameter must hit incremental path")
+                assertParity("def2-erroredDefault", r2, f2)
+
+                // Edit 3: edit expression-bodied function with default parameter and explicit return type.
+                val edit3 = edit2.replace("= x + step * scale", "= x * 2 + step * scale")
+                assertTrue(edit3 != edit2)
+                val r3 = assertNotNull(incAnalysis.analyse(KotlinAnalysis.Source(name, edit3), incremental = true))
+                val f3 = assertNotNull(fullAnalysis.analyse(KotlinAnalysis.Source(name, edit3), incremental = false))
+                assertEquals(3, incAnalysis.incrementalHits, "expression-bodied edit with default parameter must hit incremental path")
+                assertParity("def3-exprDefault", r3, f3)
             }
         }
     }
