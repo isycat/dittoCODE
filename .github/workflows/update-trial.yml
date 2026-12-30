@@ -42,11 +42,11 @@ jobs:
                   mkdir -p build/trial/0.19.9; mv ditto-ide-app/build/package-native/ditto-ide* build/trial/0.19.9/
             - name: Update
               run: |
-                  cd "$GITHUB_WORKSPACE"
-                  py=python3; [ "$RUNNER_OS" = Windows ] && py=python
-                  if [ "$RUNNER_OS" = Linux ]; then
-                      xvfb-run -a -s "-screen 0 1400x900x24" bash -c "openbox & sleep 1; $py .github/update-trial/trial.py build/trial 0.19.9 0.20.0 ${{ matrix.steps }}"
-                  else $py .github/update-trial/trial.py build/trial 0.19.9 0.20.0 ${{ matrix.steps }}; fi
+                  case "$RUNNER_OS" in
+                      Windows) python .github/scripts/update-check.py build/trial/0.19.9/ditto-ide.exe 0.20.0 build/trial/shots ;;
+                      macOS) python3 .github/scripts/update-check.py build/trial/0.19.9/ditto-ide.app 0.20.0 build/trial/shots ;;
+                      Linux) xvfb-run -a -s "-screen 0 1400x900x24" bash -c 'openbox & sleep 1; python3 .github/scripts/update-check.py build/trial/0.19.9/ditto-ide 0.20.0 build/trial/shots' ;;
+                  esac
             - name: Pictures
               if: always()
               run: |

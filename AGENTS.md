@@ -57,8 +57,9 @@ These rules apply to every change, by people and agents alike. Read this file be
 - A release is the tag `release-<x.y.z>` on a commit of `main`; on any other commit it is refused. It publishes the
   modules as that version, whatever the file says, and CI then moves the file past it. The same tag starts
   `release.yml`: the signed programs for Windows, macOS and Linux on a GitHub release, public only with all three, which
-  installed programs update themselves from, and the page for browsers, which no push to `dev` changes. A version typed
-  into `publish.yml` publishes the modules alone.
+  installed programs update themselves from, and the page for browsers, which no push to `dev` changes. Then the release
+  before it updates itself to it, off GitHub, on all three systems (`update.yml`, which can be run by hand too). A version
+  typed into `publish.yml` publishes the modules alone.
 - The secret `RELEASE_KEY` signs the programs and is given to that one step only. The updater has its public half and the next
   key's built in, so a key is changed by a new version of the host. Never delete an old release: a copy that missed a
   change of keys comes to the newest version through it.
