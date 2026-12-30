@@ -24,6 +24,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.withContext
 import toolkit.text.loc
 import ditto.ide.code.CodeEditor
@@ -343,9 +344,9 @@ class FindState(private val editor: CodeEditor) {
 @Composable
 fun BoxScope.EditorFindPanel(state: FindState, editor: CodeEditor, backToEditor: () -> Unit) {
     if (!state.visible) return
-    // Searched again as the query or the text changes; a new query moves the selection to its first match.
+    // Searched again as the query or the text changes; collectLatest cancels stale huge-file searches immediately.
     LaunchedEffect(state) {
-        snapshotFlow { Triple(state.query, editor.revision, state.shown) }.collect { state.search() }
+        snapshotFlow { Triple(state.query, editor.revision, state.shown) }.collectLatest { state.search() }
     }
     val found = state.found
     val count = when {

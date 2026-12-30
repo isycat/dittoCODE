@@ -1895,9 +1895,9 @@ object KotlinColouring {
         lastMillis = (System.nanoTime() - started) / 1_000_000
         // Read here, off the interface's thread, with the rest of the analysis, so drawing only draws.
         val hints = KotlinParameterHints.all(resolved)
-        // In the analysis, which a closing IDE may not wait past. Not while its build's model is awaited: what is kept is an
-        // analysis with the build's libraries.
-        if (!awaits) runCatching {
+        // In the analysis, which a closing IDE may not wait past. Not while its build's model is awaited or text is unsaved:
+        // check disk match before computing calm error-free marks so unsaved keystrokes skip the extra full-file mark pass.
+        if (!awaits && fileText(target) == text) runCatching {
             val errors = resolved.diagnostics.any { it.severity == org.jetbrains.kotlin.diagnostics.Severity.ERROR }
             val calm = if (!errors) lines else KotlinColours.byLine(text, KotlinColours.marks(resolved, unused = unused, problems = { it.severity != org.jetbrains.kotlin.diagnostics.Severity.ERROR }))
             keep(target, text) { kept -> KotlinStored(KotlinLines(calm), hints.map { KotlinHint(it.offset, it.text) }, kept?.counts) }

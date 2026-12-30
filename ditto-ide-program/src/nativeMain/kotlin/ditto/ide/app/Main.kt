@@ -41,6 +41,8 @@ fun main(args: Array<String>) {
     }
     // Warm the chosen code theme and the opened file's (or directory README's) language off the UI thread while the window opens.
     CodeThemes.ensureLoaded(openingLanguages(args))
+    // Pre-warm the native Kotlin analysis library (never Java) in parallel with window startup when opening Kotlin or a Gradle build.
+    if (opensKotlinOrGradle(args)) ditto.ide.warmEditorAnalysis()
     // A person started this: what it opens for them outside itself, their browser for a link, it may; a test never does.
     toolkit.shell.Outside.forPerson = true
     val windowIcon = com.isycat.editormodule.frame.iconBeside("dittocode.png")

@@ -8,7 +8,9 @@ import com.isycat.editormodule.services.ServiceCodec
 import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.IO
+import kotlinx.coroutines.launch
 import kotlin.concurrent.Volatile
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -50,6 +52,12 @@ internal class JvmPart(
 
     /** Whether the analysis library answers, not Java. */
     val libraryAnswers: Boolean get() = library?.gone == false
+
+    /** Starts loading the native analysis library (if present) off the UI thread; never starts Java. */
+    @OptIn(kotlinx.coroutines.DelicateCoroutinesApi::class)
+    fun warmLibrary() {
+        GlobalScope.launch(Dispatchers.IO) { library?.warm() }
+    }
 
     val carried: Boolean get() = beside.carried
     val launcherOptions: List<String> get() = beside.launcherOptions
@@ -121,3 +129,8 @@ private fun configureEditorRuntime(part: JvmPart) {
 
 fun <S : Any> editorService(codec: ServiceCodec<S>, implementation: String): S =
     checkNotNull(jvmPart.service(codec, implementation)) { "This installation has no JVM runtime" }
+
+/** Pre-warms the native Kotlin analysis library (if carried) in parallel with window startup; never starts Java. */
+fun warmEditorAnalysis() {
+    jvmPart.warmLibrary()
+}

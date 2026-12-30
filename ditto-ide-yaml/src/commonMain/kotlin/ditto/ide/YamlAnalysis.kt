@@ -57,11 +57,12 @@ internal class YamlAnalysis(
     }
 }
 
-/** YAML's: after `*`, the anchors before it in its document. */
-private fun yamlAliases(editor: CodeEditor): WordCompletion = WordCompletion(
+/** YAML's: after `*`, the anchors before it in its document (skipped on giant files to keep typing off the UI thread). */
+private fun yamlAliases(editor: CodeEditor): WordCompletion = WordCompletion.overLines(
     editor, opens = { it == '*' }, part = ditto.ide.yaml.YamlAnchors::isNamePart,
 ) { text, offset ->
-    ditto.ide.yaml.YamlAnchors.offers(text, offset)?.let { (start, names) -> start to names.map { CompletionItem(it, "a", ANCHOR, "anchor") } }
+    if (!CheckMemory.fits(text.length, CheckMemory.YAML)) null
+    else ditto.ide.yaml.YamlAnchors.offers(text, offset)?.let { (start, names) -> start to names.map { CompletionItem(it, "a", ANCHOR, "anchor") } }
 }
 
 private val ANCHOR = Color(0xFF8AB4FF)

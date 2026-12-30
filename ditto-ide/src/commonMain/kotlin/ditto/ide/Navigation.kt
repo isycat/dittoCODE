@@ -16,8 +16,8 @@ import toolkit.ui.BackForward
  * none left there is no step to take, so the host goes on to its tabs ([BackForward]).
  */
 class Navigation(private val documents: CodeDocuments) : BackForward {
-    /** A place in a file: where its caret stood. */
-    class Spot(val file: FilePath, val caret: Place)
+    /** A place in a file: where its caret stood, and which view when split side by side. */
+    class Spot(val file: FilePath, val caret: Place, val document: CodeDocument? = null)
 
     private val back = ArrayDeque<Spot>()
     private val forward = ArrayDeque<Spot>()
@@ -26,7 +26,7 @@ class Navigation(private val documents: CodeDocuments) : BackForward {
     private var travelling = false
 
     /** Where the caret of the file in front stands. */
-    fun here(): Spot? = documents.front?.let { Spot(it.file, it.editor.primary.caret) }
+    fun here(): Spot? = documents.front?.let { Spot(it.file, it.editor.primary.caret, it) }
 
     /** Runs [jump], which moves the caret here or to another file, keeping where it started if it moved. */
     fun jump(jump: () -> Unit) {
@@ -74,8 +74,11 @@ class Navigation(private val documents: CodeDocuments) : BackForward {
         return true
     }
 
-    /** The open document [spot] is in; null once its file is closed. */
-    private fun documentAt(spot: Spot): CodeDocument? = documents.documents.firstOrNull { it.file == spot.file }
+    /** The open document [spot] is in, preferring its originating split view when still open; null once its file is closed. */
+    private fun documentAt(spot: Spot): CodeDocument? =
+        spot.document?.takeIf { view -> view in view.shared.views && documents.documents.any { it.shared === view.shared } }
+            ?: documents.front?.takeIf { it.file == spot.file }
+            ?: documents.documents.firstOrNull { it.file == spot.file }
 
     /** [spot] put last in [list], in place of the last where they are the same place; the oldest let go past [LIMIT]. */
     private fun keep(list: ArrayDeque<Spot>, spot: Spot) {

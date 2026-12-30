@@ -12,7 +12,10 @@ import org.jetbrains.kotlin.fir.FirSession
 import org.jetbrains.kotlin.fir.builder.PsiRawFirBuilder
 import org.jetbrains.kotlin.fir.declarations.FirDeclaration
 import org.jetbrains.kotlin.fir.declarations.FirFile
+import org.jetbrains.kotlin.fir.declarations.FirFunction
 import org.jetbrains.kotlin.fir.declarations.FirNamedFunction
+import org.jetbrains.kotlin.fir.declarations.FirProperty
+import org.jetbrains.kotlin.fir.declarations.FirPropertyAccessor
 import org.jetbrains.kotlin.fir.declarations.FirRegularClass
 import org.jetbrains.kotlin.fir.expressions.FirReturnExpression
 import org.jetbrains.kotlin.fir.references.FirResolvedNamedReference
@@ -26,24 +29,29 @@ import org.jetbrains.kotlin.lexer.KtTokens
 import org.jetbrains.kotlin.name.CallableId
 import org.jetbrains.kotlin.psi.KtClassBody
 import org.jetbrains.kotlin.psi.KtClassOrObject
+import org.jetbrains.kotlin.psi.KtDeclaration
 import org.jetbrains.kotlin.psi.KtExpression
 import org.jetbrains.kotlin.psi.KtFile
 import org.jetbrains.kotlin.psi.KtNamedFunction
 import org.jetbrains.kotlin.psi.KtObjectDeclaration
+import org.jetbrains.kotlin.psi.KtProperty
+import org.jetbrains.kotlin.psi.KtPropertyAccessor
 import java.util.IdentityHashMap
 
 /**
  * In-block incremental analysis helpers for [KotlinAnalysis]: detects edits strictly inside a single non-local
- * block-bodied or explicitly-typed expression-bodied [KtNamedFunction], builds lockstep PSI remapping outside the
- * edited body, constructs and rebinds only the edited [FirNamedFunction] body, and merges outside/inside
- * [KotlinAnalysis.Resolved] tables and diagnostics.
+ * block-bodied or explicitly-typed expression-bodied [KtNamedFunction] or [KtPropertyAccessor], builds lockstep PSI
+ * remapping outside the edited body, constructs and rebinds only the edited [FirFunction] body, and merges
+ * outside/inside [KotlinAnalysis.Resolved] tables and diagnostics.
  */
 internal object KotlinIncremental {
-    /** A candidate edit strictly inside a single non-local function's `{ ... }` or `= expr` (with explicit return type). */
+    /** A candidate edit strictly inside a single non-local function or explicitly-typed property accessor body. */
     class Edit(
-        val oldFunction: KtNamedFunction,
+        val oldDeclaration: KtDeclaration,
         val oldBody: KtExpression,
         val isBlock: Boolean,
+        val isAccessor: Boolean,
+        val isGetter: Boolean,
         val oldDeclStart: Int,
         val oldBodyStart: Int,
         val oldBodyEnd: Int,
@@ -54,7 +62,8 @@ internal object KotlinIncremental {
     /**
      * Classifies the difference between [oldText] (parsed as [oldFile]) and [newText]. Returns an [Edit] if and only
      * if the entire edit lies strictly inside one non-local [KtNamedFunction]'s `{ ... }` block body or explicitly-typed
-     * `= expr` expression body (no contract); null otherwise.
+     * `= expr` expression body, or one non-local explicitly-typed [KtPropertyAccessor] (no initializer/delegate/backing
+     * `field`/contract); null otherwise.
      */
     fun findEdit(oldText: String, oldFile: KtFile, newText: String): Edit? {
         if (oldText == newText || oldText.isEmpty() || newText.isEmpty()) return null
@@ -67,20 +76,49 @@ internal object KotlinIncremental {
         val oldDiffEnd = oldText.length - suffix
         val delta = newText.length - oldText.length
 
-        val function = (if (diffStart < oldText.length) oldFile.findElementAt(diffStart)?.let(::enclosingNonLocalFunction) else null)
-            ?: (if (diffStart > 0) oldFile.findElementAt(diffStart - 1)?.let(::enclosingNonLocalFunction) else null)
+        val target = (if (diffStart < oldText.length) oldFile.findElementAt(diffStart)?.let(::enclosingNonLocalTarget) else null)
+            ?: (if (diffStart > 0) oldFile.findElementAt(diffStart - 1)?.let(::enclosingNonLocalTarget) else null)
             ?: return null
-        if (function.name == null) return null
 
-        val isBlock = function.hasBlockBody()
+        val isBlock: Boolean
+        val isAccessor: Boolean
+        val isGetter: Boolean
         val body: KtExpression
-        if (isBlock) {
-            body = function.bodyBlockExpression ?: return null
-        } else {
-            // Expression-bodied functions without an explicit return type can change their inferred signature.
-            if (!function.hasDeclaredReturnType()) return null
-            body = function.bodyExpression ?: return null
+        val equalsEnd: Int?
+        when (target) {
+            is KtNamedFunction -> {
+                if (target.name == null) return null
+                isAccessor = false
+                isGetter = false
+                isBlock = target.hasBlockBody()
+                if (isBlock) {
+                    body = target.bodyBlockExpression ?: return null
+                    equalsEnd = null
+                } else {
+                    // Expression-bodied functions without an explicit return type can change their inferred signature.
+                    if (!target.hasDeclaredReturnType()) return null
+                    body = target.bodyExpression ?: return null
+                    equalsEnd = target.equalsToken?.textRange?.endOffset ?: return null
+                }
+            }
+            is KtPropertyAccessor -> {
+                val property = target.parent as? KtProperty ?: return null
+                // Require explicit property type and no initializer/delegate so the property signature & backing field cannot change.
+                if (property.name == null || property.typeReference == null || property.hasInitializer() || property.hasDelegate() || property.hasModifier(KtTokens.CONST_KEYWORD)) return null
+                isAccessor = true
+                isGetter = target.isGetter
+                isBlock = target.hasBlockBody()
+                if (isBlock) {
+                    body = target.bodyBlockExpression ?: return null
+                    equalsEnd = null
+                } else {
+                    body = target.bodyExpression ?: return null
+                    equalsEnd = target.equalsToken?.textRange?.endOffset ?: return null
+                }
+            }
+            else -> return null
         }
+
         val bodyRange = body.textRange
         val oldBodyStart = bodyRange.startOffset
         val oldBodyEnd = bodyRange.endOffset
@@ -91,32 +129,35 @@ internal object KotlinIncremental {
             if (oldBodyEnd - oldBodyStart < 2 || newBodyEnd - oldBodyStart < 2) return null
             if (diffStart <= oldBodyStart || oldDiffEnd >= oldBodyEnd) return null
         } else {
-            val equalsEnd = function.equalsToken?.textRange?.endOffset ?: return null
-            if (oldBodyStart <= equalsEnd || newBodyEnd <= oldBodyStart) return null
+            val eqEnd = equalsEnd ?: return null
+            if (oldBodyStart <= eqEnd || newBodyEnd <= oldBodyStart) return null
             if (diffStart < oldBodyStart || oldDiffEnd > oldBodyEnd) return null
             if (newText.subSequence(oldBodyStart, newBodyEnd).isBlank()) return null
         }
 
-        // Contracts affect callers outside the function body.
-        val oldContract = oldText.indexOf("contract", oldBodyStart)
-        if (oldContract in oldBodyStart until oldBodyEnd) return null
-        val newContract = newText.indexOf("contract", oldBodyStart)
-        if (newContract in oldBodyStart until newBodyEnd) return null
+        // Contracts affect callers outside the body; `field` in an accessor can flip backing-field generation.
+        if (oldText.indexOf("contract", oldBodyStart) in oldBodyStart until oldBodyEnd) return null
+        if (newText.indexOf("contract", oldBodyStart) in oldBodyStart until newBodyEnd) return null
+        if (isAccessor) {
+            if (oldText.indexOf("field", oldBodyStart) in oldBodyStart until oldBodyEnd) return null
+            if (newText.indexOf("field", oldBodyStart) in oldBodyStart until newBodyEnd) return null
+        }
 
         if (isBlock && !isBalancedBlock(newText, oldBodyStart, newBodyEnd)) return null
-        return Edit(function, body, isBlock, function.textRange.startOffset, oldBodyStart, oldBodyEnd, newBodyEnd, delta)
+        return Edit(target, body, isBlock, isAccessor, isGetter, target.textRange.startOffset, oldBodyStart, oldBodyEnd, newBodyEnd, delta)
     }
 
-    /** The outermost non-local [KtNamedFunction] containing [element] (parent chain is classes/file only), or null. */
-    private fun enclosingNonLocalFunction(element: PsiElement): KtNamedFunction? {
-        var found: KtNamedFunction? = null
+    /** The outermost non-local [KtNamedFunction] or [KtPropertyAccessor] containing [element], or null. */
+    private fun enclosingNonLocalTarget(element: PsiElement): KtDeclaration? {
+        var found: KtDeclaration? = null
         var cur: PsiElement? = element
         while (cur != null && cur !is KtFile) {
-            if (cur is KtNamedFunction) found = cur
+            if (cur is KtNamedFunction || cur is KtPropertyAccessor) found = cur
             cur = cur.parent
         }
-        val fn = found ?: return null
-        var p: PsiElement? = fn.parent
+        val decl = found ?: return null
+        val owner = if (decl is KtPropertyAccessor) (decl.parent as? KtProperty)?.parent else decl.parent
+        var p: PsiElement? = owner
         while (p != null && p !is KtFile) {
             when (p) {
                 is KtClassBody -> p = p.parent
@@ -127,7 +168,7 @@ internal object KotlinIncremental {
                 else -> return null
             }
         }
-        return if (p is KtFile) fn else null
+        return if (p is KtFile) decl else null
     }
 
     /** Whether `text[start until end]` lexes as a single balanced `{ ... }` block whose closing `}` is at `end - 1`. */
@@ -175,10 +216,10 @@ internal object KotlinIncremental {
         return if (walk(oldFile, newFile)) map else null
     }
 
-    /** Collects every non-local [FirNamedFunction] in [fir] along with its ordered ancestor declaration chain (`[fir, class...]`). */
-    fun indexFunctions(fir: FirFile): Pair<IdentityHashMap<PsiElement, FirNamedFunction>, IdentityHashMap<FirNamedFunction, List<FirDeclaration>>> {
-        val byPsi = IdentityHashMap<PsiElement, FirNamedFunction>()
-        val ancestors = IdentityHashMap<FirNamedFunction, List<FirDeclaration>>()
+    /** Collects every non-local [FirNamedFunction] and custom [FirPropertyAccessor] in [fir] with its ordered ancestor chain. */
+    fun indexFunctions(fir: FirFile): Pair<IdentityHashMap<PsiElement, FirFunction>, IdentityHashMap<FirFunction, List<FirDeclaration>>> {
+        val byPsi = IdentityHashMap<PsiElement, FirFunction>()
+        val ancestors = IdentityHashMap<FirFunction, List<FirDeclaration>>()
         val chain = ArrayList<FirDeclaration>()
         fun visit(decls: List<FirDeclaration>) {
             for (d in decls) when (d) {
@@ -188,6 +229,24 @@ internal object KotlinIncremental {
                         byPsi[psi] = d
                         ancestors[d] = ArrayList(chain)
                     }
+                }
+                is FirProperty -> if (d.initializer == null && d.delegate == null) {
+                    chain += d
+                    d.getter?.let { g ->
+                        val psi = (g.source as? KtPsiSourceElement)?.psi
+                        if (psi is KtPropertyAccessor) {
+                            byPsi[psi] = g
+                            ancestors[g] = ArrayList(chain)
+                        }
+                    }
+                    d.setter?.let { s ->
+                        val psi = (s.source as? KtPsiSourceElement)?.psi
+                        if (psi is KtPropertyAccessor) {
+                            byPsi[psi] = s
+                            ancestors[s] = ArrayList(chain)
+                        }
+                    }
+                    chain.removeAt(chain.lastIndex)
                 }
                 is FirRegularClass -> {
                     chain += d
@@ -203,20 +262,30 @@ internal object KotlinIncremental {
     }
 
     /**
-     * Builds raw FIR for [newDecl] alone (without touching the rest of [newFile]), seeding [PsiRawFirBuilder.context]
-     * from [ancestors] (`[firFile, outerClass, ...]`).
+     * Builds raw FIR for [newDecl] alone (a [KtNamedFunction] or [KtPropertyAccessor], without touching the rest of
+     * [newFile]), seeding [PsiRawFirBuilder.context] from [ancestors] (`[firFile, outerClass...]`).
      */
     fun buildSingleFunction(
         session: FirSession,
         scopeProvider: FirScopeProvider,
         newFile: KtFile,
         ancestors: List<FirDeclaration>,
-        newDecl: KtNamedFunction,
-    ): FirNamedFunction? = object : PsiRawFirBuilder(session, scopeProvider) {
-        fun build(): FirNamedFunction? {
+        newDecl: KtDeclaration,
+    ): FirFunction? = object : PsiRawFirBuilder(session, scopeProvider) {
+        fun build(): FirFunction? {
             context.packageFqName = newFile.packageFqName
-            fun descend(index: Int): FirNamedFunction? {
-                if (index >= ancestors.size) return Visitor().visitNamedFunction(newDecl, null) as? FirNamedFunction
+            fun descend(index: Int): FirFunction? {
+                if (index >= ancestors.size) {
+                    return when (newDecl) {
+                        is KtNamedFunction -> Visitor().visitNamedFunction(newDecl, null) as? FirNamedFunction
+                        is KtPropertyAccessor -> {
+                            val prop = newDecl.parent as? KtProperty ?: return null
+                            val built = Visitor().visitProperty(prop, null) as? FirProperty ?: return null
+                            if (newDecl.isGetter) built.getter else built.setter
+                        }
+                        else -> null
+                    }
+                }
                 val decl = ancestors[index]
                 if (decl is FirFile) {
                     context.pushContainerSymbol(decl.symbol)
@@ -247,7 +316,7 @@ internal object KotlinIncremental {
     }.build()
 
     /** Rebinds every `return` inside [body] targeting [fromFunction] so it targets [toFunction] instead. */
-    fun rebindReturns(body: FirElement, fromFunction: FirNamedFunction, toFunction: FirNamedFunction) {
+    fun rebindReturns(body: FirElement, fromFunction: FirFunction, toFunction: FirFunction) {
         body.accept(object : FirVisitorVoid() {
             override fun visitElement(element: FirElement) {
                 if (element is FirReturnExpression && element.target.labeledElement === fromFunction) {

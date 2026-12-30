@@ -770,21 +770,22 @@ private class TextEdit(
         val later = next as TextEdit
         changes += later.changes
         after = later.after
-        // [next] is made already, so the editor's text is as it left it.
-        net = net?.let { first -> later.net?.let { first.then(it, editor.text) } }
+        // [next] is made already, so the editor's buffer is as it left it.
+        net = net?.let { first -> later.net?.let { first.then(it, editor.buffer) } }
         return true
     }
 }
 
 /** A change of the whole text as one stretch of it: [was], which began [start] characters in, is now [now]. */
 private class NetChange(val start: Int, val was: String, val now: String) {
-    /** This change and then [next], made to the text this one left, as one; [text] is the text after both. */
-    fun then(next: NetChange, text: String): NetChange {
+    /** This change and then [next], made to the text this one left, as one; [buffer] holds the text after both. */
+    fun then(next: NetChange, buffer: TextBuffer): NetChange {
+        val total = buffer.length
         val from = minOf(start, next.start)
         // How much of the end neither touched, counted in the text between the two and in the one after both.
-        val between = text.length - next.now.length + next.was.length
-        val end = minOf(between - start - now.length, text.length - next.start - next.now.length)
-        val joined = text.substring(from, text.length - end)
+        val between = total - next.now.length + next.was.length
+        val end = minOf(between - start - now.length, total - next.start - next.now.length)
+        val joined = buffer.text(buffer.placeOf(from), buffer.placeOf(total - end))
         // Taken back, the later change first, to the stretch as it was before either.
         val halfway = joined.replaceRange(next.start - from, next.start - from + next.now.length, next.was)
         val before = halfway.replaceRange(start - from, start - from + now.length, was)

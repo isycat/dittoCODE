@@ -216,20 +216,46 @@ object KotlinColours {
      * [unused]: the imports painted as unused.
      */
     fun marks(resolved: KotlinAnalysis.Resolved, lambdaBraces: Boolean = true, unused: List<KtImportDirective> = emptyList(), problems: (KotlinAnalysis.Diagnostic) -> Boolean = { true }): List<Mark> {
-        val out = ArrayList<Mark>()
-        val rules = Rules(resolved, out, lambdaBraces)
-        // Children before their parents, as IntelliJ's highlighting passes visit them: first the before-resolve pass
-        // (syntax: keywords, declarations, annotations), then the semantic one (what analysis resolved).
-        for (pass in listOf(rules::beforeResolvePass, rules::semanticPass)) resolved.file.accept(object : PsiRecursiveElementWalkingVisitor() {
-            override fun elementFinished(element: PsiElement) = pass(element)
+        // Visit the PSI tree once (children before parents) into separate before-resolve and semantic lists,
+        // preserving exact before-resolve-then-semantic creation order without walking the tree twice.
+        val beforeOut = ArrayList<Mark>()
+        val semanticOut = ArrayList<Mark>()
+        val beforeRules = Rules(resolved, beforeOut, lambdaBraces)
+        val semanticRules = Rules(resolved, semanticOut, lambdaBraces)
+        resolved.file.accept(object : PsiRecursiveElementWalkingVisitor() {
+            override fun elementFinished(element: PsiElement) {
+                beforeRules.beforeResolvePass(element)
+                semanticRules.semanticPass(element)
+            }
         })
+        val extra = ArrayList<Mark>(resolved.diagnostics.size + unused.size)
         for (diagnostic in resolved.diagnostics) if (problems(diagnostic)) {
             val key = diagnosticKey(diagnostic)
-            for (range in diagnostic.ranges) if (!range.isEmpty) out += Mark(range.startOffset, range.endOffset, key)
+            for (range in diagnostic.ranges) if (!range.isEmpty) extra += Mark(range.startOffset, range.endOffset, key)
         }
-        for (directive in unused) out += Mark(directive.textRange.startOffset, directive.textRange.endOffset, UNUSED_IMPORT)
-        // Painted bottom to top: by layer, and within a layer the first made on top.
-        return out.withIndex().sortedWith(compareBy<IndexedValue<Mark>> { layer(it.value.key) }.thenByDescending { it.index }).map { it.value }
+        for (directive in unused) extra += Mark(directive.textRange.startOffset, directive.textRange.endOffset, UNUSED_IMPORT)
+        // Painted bottom to top: by layer (0, 1, 2), and within a layer the first made on top (reverse creation order).
+        val layer0 = ArrayList<Mark>(beforeOut.size + semanticOut.size)
+        val layer1 = ArrayList<Mark>()
+        val layer2 = ArrayList<Mark>()
+        fun addReverse(list: List<Mark>) {
+            for (i in list.size - 1 downTo 0) {
+                val mark = list[i]
+                when (layer(mark.key)) {
+                    0 -> layer0 += mark
+                    1 -> layer1 += mark
+                    else -> layer2 += mark
+                }
+            }
+        }
+        addReverse(extra)
+        addReverse(semanticOut)
+        addReverse(beforeOut)
+        if (layer1.isEmpty() && layer2.isEmpty()) return layer0
+        layer0.ensureCapacity(layer0.size + layer1.size + layer2.size)
+        layer0.addAll(layer1)
+        layer0.addAll(layer2)
+        return layer0
     }
 
     /** `KotlinDiagnosticHighlightVisitor.getHighlightInfoType`. */
@@ -246,25 +272,35 @@ object KotlinColours {
 
     /** [marks] over [text], split by line, as [ditto.ide.code.Highlighter.mark] takes them: columns of each line. */
     fun byLine(text: String, marks: List<Mark>): List<IntArray?> {
-        val starts = ArrayList<Int>()
-        starts += 0
-        for (i in text.indices) if (text[i] == '\n') starts += i + 1
-        val lines = Array(starts.size) { ditto.ide.code.LineTokens() }
+        var lineCount = 1
+        for (i in text.indices) if (text[i] == '\n') lineCount++
+        val starts = IntArray(lineCount)
+        var s = 1
+        for (i in text.indices) if (text[i] == '\n') starts[s++] = i + 1
+        val lines = Array(lineCount) { ditto.ide.code.LineTokens() }
         fun lineOf(offset: Int): Int {
-            val found = starts.binarySearch(offset)
-            return if (found >= 0) found else -found - 2
+            var low = 0
+            var high = lineCount - 1
+            while (low <= high) {
+                val mid = (low + high) ushr 1
+                val v = starts[mid]
+                if (v < offset) low = mid + 1
+                else if (v > offset) high = mid - 1
+                else return mid
+            }
+            return (low - 1).coerceAtLeast(0)
         }
         for (mark in marks) {
             var line = lineOf(mark.start)
-            while (line < starts.size && starts[line] < mark.end) {
-                val lineEnd = if (line + 1 < starts.size) starts[line + 1] - 1 else text.length
+            while (line < lineCount && starts[line] < mark.end) {
+                val lineEnd = if (line + 1 < lineCount) starts[line + 1] - 1 else text.length
                 val from = maxOf(mark.start, starts[line]) - starts[line]
                 val to = minOf(mark.end, lineEnd) - starts[line]
                 lines[line].add(from, to, mark.key)
                 line++
             }
         }
-        return lines.map { it.toArray().takeIf { array -> array.isNotEmpty() } }
+        return List(lineCount) { lines[it].toArray().takeIf { array -> array.isNotEmpty() } }
     }
 
     private class Rules(val resolved: KotlinAnalysis.Resolved, val out: MutableList<Mark>, val lambdaBraces: Boolean) {
