@@ -72,8 +72,14 @@ import org.jetbrains.kotlin.fir.analysis.checkers.MppCheckerKind
 import org.jetbrains.kotlin.fir.analysis.checkers.declaration.DeclarationCheckersDiagnosticComponent
 import org.jetbrains.kotlin.fir.analysis.checkers.expression.ExpressionCheckersDiagnosticComponent
 import org.jetbrains.kotlin.fir.analysis.checkers.type.TypeCheckersDiagnosticComponent
+import org.jetbrains.kotlin.fir.analysis.collectors.AbstractDiagnosticCollector
+import org.jetbrains.kotlin.fir.analysis.collectors.CheckerRunningDiagnosticCollectorVisitor
 import org.jetbrains.kotlin.fir.analysis.collectors.CliDiagnosticsCollector
 import org.jetbrains.kotlin.fir.analysis.collectors.DiagnosticCollectorComponents
+import org.jetbrains.kotlin.fir.analysis.checkers.context.MutableCheckerContext
+import org.jetbrains.kotlin.fir.declarations.FirNamedFunction
+import org.jetbrains.kotlin.fir.declarations.asResolveState
+import org.jetbrains.kotlin.fir.resolve.transformers.ReturnTypeCalculatorForFullBodyResolve
 import org.jetbrains.kotlin.fir.analysis.collectors.components.AbstractDiagnosticCollectorComponent
 import org.jetbrains.kotlin.fir.analysis.collectors.components.ControlFlowAnalysisDiagnosticComponent
 import org.jetbrains.kotlin.fir.analysis.collectors.components.ErrorNodeDiagnosticCollectorComponent
@@ -354,7 +360,7 @@ class KotlinAnalysis(
     /** Whether [lastOwn] already holds every own-module source of [sources] parsed whole, so [analyse] can reuse it without rebuilding. */
     private fun reusesWholeOwn(sources: List<Source>): Boolean {
         val kept = lastOwn ?: return false
-        if (!kept.whole) return false
+        if (!kept.whole || kept.bodyMutated) return false
         val trees = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<KtFile, Boolean>()).apply { addAll(kept.files) }
         var ownCount = 0
         for (source in sources) {
@@ -664,6 +670,12 @@ class KotlinAnalysis(
 
         /** The compiler's errors and warnings in the file, each on the ranges it marks. */
         val diagnostics = ArrayList<Diagnostic>()
+
+        /** Maps original FIR PSI nodes to the current [file]'s PSI after in-block incremental edits. */
+        internal var psiRemap: java.util.IdentityHashMap<PsiElement, PsiElement>? = null
+
+        /** Returns [psi] mapped into the current [file], or [psi] itself when unchanged. */
+        internal fun psiOf(psi: PsiElement): PsiElement = psiRemap?.get(psi) ?: psi
     }
 
     /** A compiler diagnostic: its factory's name (`UNRESOLVED_REFERENCE`), its severity and the ranges it marks. */
@@ -695,9 +707,19 @@ class KotlinAnalysis(
      * for [passing] text, not a file's as it stands (completion's placeholder in it), what was kept stays. With [at],
      * only the function, property or initializer that offset is in has its body resolved; where it is in none, all have.
      */
+    /** Count of analyses answered by the in-block incremental fast path, for tests. */
+    internal var incrementalHits = 0
+        private set
+
     @Synchronized
-    fun analyse(target: Source, others: List<Source> = emptyList(), checkDialects: Boolean = true, checks: Boolean = true, passing: Boolean = false, at: Int? = null, stop: () -> Boolean = { false }): Resolved? {
+    fun analyse(
+        target: Source, others: List<Source> = emptyList(), checkDialects: Boolean = true, checks: Boolean = true,
+        passing: Boolean = false, at: Int? = null, incremental: Boolean = false, stop: () -> Boolean = { false },
+    ): Resolved? {
         val started = System.nanoTime()
+        if (incremental && checks && at == null && !passing && target.name.endsWith(".kt")) {
+            tryIncremental(target, others, stop, started)?.let { return it }
+        }
         val sources = listOf(target) + others
         val whole = wholeModules(sources) { false }
         val ownWhole = reusesWholeOwn(sources)
@@ -717,6 +739,7 @@ class KotlinAnalysis(
         val needsWhole = checks && !own.whole && dialects().isNotEmpty()
         if (needsWhole || checks && own.isInParts() && (own.resolution.isInParts(own.firOf(file)) || dialects().isNotEmpty())) {
             lastOwn = null
+            inBlock = null
             if (needsWhole) {
                 all = parsedAll(sources, whole, ownWhole = true, keep = !passing)
                 file = all[0]
@@ -753,8 +776,175 @@ class KotlinAnalysis(
                 val inKotlin = KotlinDialects.of(target.name) == null
                 for (dialect in dialects) dialect.problems(configuration, session, scopeSession, checked, fir, inKotlin)?.let { resolved.diagnostics += it }
             }
+            if (incremental && checks && at == null && !passing && target.name.endsWith(".kt") && dialects.isEmpty() && own === lastOwn && !own.bodyMutated) {
+                val (firByKt, ancestors) = KotlinIncremental.indexFunctions(fir)
+                val otherKeys = others.map { Triple(it.module?.name, it.name, it.text) }
+                inBlock = InBlock(target.name, target.text, file, file, own, fir, otherKeys, resolved, firByKt, ancestors, null, null, null, 0)
+            } else if (!passing) {
+                inBlock = null
+            }
             timings = Timings((sessionsMade - started) / 1e6, (resolvedAt - sessionsMade) / 1e6, (checkedAt - resolvedAt) / 1e6, (System.nanoTime() - checkedAt) / 1e6)
         }
+    }
+
+    /** State kept for in-block incremental re-analysis of the last target file ([tryIncremental]). */
+    private class InBlock(
+        val name: String,
+        val text: String,
+        val file: KtFile,
+        val rootFile: KtFile,
+        val own: Made,
+        val fir: FirFile,
+        val others: List<Triple<String?, String, String>>,
+        val resolved: Resolved,
+        val firByKt: java.util.IdentityHashMap<PsiElement, FirNamedFunction>,
+        val ancestors: java.util.IdentityHashMap<FirNamedFunction, List<org.jetbrains.kotlin.fir.declarations.FirDeclaration>>,
+        val rootToCurrent: java.util.IdentityHashMap<PsiElement, PsiElement>?,
+        val editedFunction: FirNamedFunction?,
+        val outsideCalled: HashSet<org.jetbrains.kotlin.name.CallableId>?,
+        val switches: Int,
+    )
+
+    private var inBlock: InBlock? = null
+
+    /**
+     * Fast path for edits strictly inside a single non-local block-bodied function: swaps only that function's FIR
+     * body inside [lastOwn], re-resolves and re-checks that single function, remaps outside PSI, and merges tables.
+     * Falls back (returning null) on any structural, out-of-block, or peer change.
+     */
+    @OptIn(org.jetbrains.kotlin.fir.declarations.ResolveStateAccess::class)
+    private fun tryIncremental(target: Source, others: List<Source>, stop: () -> Boolean, started: Long): Resolved? {
+        val prev = inBlock ?: return null
+        if (prev.name != target.name || prev.text == target.text || prev.own !== lastOwn || prev.own.isInParts()) return null
+        if (others.size != prev.others.size) return null
+        for (i in others.indices) {
+            val o = others[i]
+            val k = prev.others[i]
+            if (o.module?.name != k.first || o.name != k.second || o.text != k.third) return null
+        }
+        val edit = KotlinIncremental.findEdit(prev.text, prev.file, target.text) ?: return null
+        val oldFirDecl = prev.firByKt[edit.oldFunction] ?: return null
+        val ancestors = prev.ancestors[oldFirDecl] ?: return null
+        val switched = prev.editedFunction != null && prev.editedFunction !== oldFirDecl
+        if (switched && prev.switches >= MAX_INCREMENTAL_SWITCHES) return null
+        if (stop()) throw java.util.concurrent.CancellationException("the analysis was stopped")
+
+        val newFile = parse(target.name, target.text)
+        val newDecl = org.jetbrains.kotlin.com.intellij.psi.util.PsiTreeUtil.findElementOfClassAtOffset(newFile, edit.oldDeclStart, org.jetbrains.kotlin.psi.KtNamedFunction::class.java, true)
+            ?: return null
+        if (newDecl.textRange.startOffset != edit.oldDeclStart || !newDecl.hasBlockBody()) return null
+        val newBody = newDecl.bodyBlockExpression ?: return null
+        if (newBody.textRange.startOffset != edit.oldBodyStart || newBody.textRange.endOffset != edit.newBodyEnd) return null
+
+        val oldToNew = KotlinIncremental.mapOutsidePsi(prev.file, newFile, edit.oldBody, newBody) ?: return null
+        if (oldToNew[edit.oldFunction] !== newDecl) return null
+
+        val session = prev.own.session
+        val scopeSession = prev.own.scope
+        val provider = session.firProvider as FirProviderImpl
+        val newFirDecl = KotlinIncremental.buildSingleFunction(session, provider.kotlinScopeProvider, newFile, ancestors, newDecl) ?: return null
+        val newFirBlock = newFirDecl.body ?: return null
+        val ancestorSet = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<org.jetbrains.kotlin.fir.declarations.FirDeclaration, Boolean>()).apply { addAll(ancestors) }
+        if (stop()) throw java.util.concurrent.CancellationException("the analysis was stopped")
+
+        // Collect outside CallableIds before mutating oldFirDecl (reused across consecutive edits in the same function).
+        val outsideCalled = if (prev.editedFunction === oldFirDecl && prev.outsideCalled != null) prev.outsideCalled
+        else KotlinIncremental.collectCalledOutside(prev.fir, oldFirDecl.body)
+
+        val prepAt = System.nanoTime()
+        try {
+            KotlinIncremental.rebindReturns(newFirBlock, newFirDecl, oldFirDecl)
+            prev.own.bodyMutated = true
+            oldFirDecl.replaceBody(newFirBlock)
+            oldFirDecl.replaceControlFlowGraphReference(null)
+            oldFirDecl.resolveState = FirResolvePhase.ANNOTATION_ARGUMENTS.asResolveState()
+            prev.own.resolution.resolveOne(prev.fir, ancestorSet, oldFirDecl)
+        } catch (cancelled: java.util.concurrent.CancellationException) {
+            inBlock = null
+            lastOwn = null
+            throw cancelled
+        } catch (_: Throwable) {
+            inBlock = null
+            lastOwn = null
+            return null
+        }
+        val resolvedAt = System.nanoTime()
+        if (stop()) throw java.util.concurrent.CancellationException("the analysis was stopped")
+
+        val reporter = DiagnosticsCollectorImpl()
+        try {
+            runCheckersFor(session, scopeSession, prev.fir, ancestorSet, oldFirDecl, reporter)
+        } catch (cancelled: java.util.concurrent.CancellationException) {
+            inBlock = null
+            lastOwn = null
+            throw cancelled
+        } catch (_: Throwable) {
+            inBlock = null
+            lastOwn = null
+            return null
+        }
+        val checkedAt = System.nanoTime()
+
+        // Update root/previous -> current PSI remap so symbol.source.psi resolves into newFile.
+        val nextRemap = java.util.IdentityHashMap<PsiElement, PsiElement>(oldToNew.size + 64)
+        val prevRemap = prev.rootToCurrent
+        if (prevRemap == null) {
+            nextRemap.putAll(oldToNew)
+        } else {
+            for ((k, v) in prevRemap) oldToNew[v]?.let { nextRemap[k] = it }
+            if (switched) {
+                for ((k, v) in oldToNew) nextRemap.putIfAbsent(k, v)
+            }
+        }
+        val nextFirByKt = java.util.IdentityHashMap<PsiElement, FirNamedFunction>(prev.firByKt.size)
+        for ((k, v) in prev.firByKt) oldToNew[k]?.let { nextFirByKt[it] = v }
+
+        val resolved = Resolved(newFile, session, prev.fir, prev.resolved.others, scopeSession, classpath)
+        resolved.jdkNames = prev.resolved.jdkNames
+        resolved.psiRemap = nextRemap
+        KotlinIncremental.copyOutsideMaps(prev.resolved, resolved, oldToNew)
+        indexElement(resolved, newFirBlock, emptySet())
+        resolved.called.addAll(outsideCalled)
+        KotlinIncremental.copyOutsideDiagnostics(prev.resolved.diagnostics, edit, resolved.diagnostics)
+
+        val rootDeclPsi = (oldFirDecl.source as? KtPsiSourceElement)?.psi as? org.jetbrains.kotlin.psi.KtNamedFunction
+        val rootDeclRange = rootDeclPsi?.textRange
+        val rootBodyEnd = rootDeclPsi?.bodyBlockExpression?.textRange?.endOffset ?: rootDeclRange?.endOffset ?: 0
+        val headerShift = if (rootDeclRange != null) newDecl.textRange.startOffset - rootDeclRange.startOffset else 0
+        val tailShift = if (rootDeclRange != null) newDecl.textRange.endOffset - rootDeclRange.endOffset else 0
+        for (diagnostic in reporter.diagnostics) {
+            val at = diagnostic as? KtDiagnosticWithSource ?: continue
+            val psiFile = at.psiFile
+            val ranges = when {
+                psiFile === newFile -> at.textRanges
+                psiFile === prev.rootFile -> {
+                    val rawPsi = (at.element as? KtPsiSourceElement)?.psi
+                    val mapped = rawPsi?.let(nextRemap::get)
+                    if (mapped != null && mapped.containingFile === newFile && at.textRanges.size == 1 && at.textRanges[0] == rawPsi.textRange) {
+                        listOf(mapped.textRange)
+                    } else if (rootDeclRange != null) {
+                        at.textRanges.map { r ->
+                            val s = if (r.startOffset >= rootBodyEnd - 1) r.startOffset + tailShift else r.startOffset + headerShift
+                            val e = if (r.endOffset >= rootBodyEnd - 1) r.endOffset + tailShift else r.endOffset + headerShift
+                            org.jetbrains.kotlin.com.intellij.openapi.util.TextRange(s, maxOf(s, e))
+                        }
+                    } else continue
+                }
+                else -> continue
+            }
+            val message = runCatching { diagnostic.renderMessage() }.getOrDefault(diagnostic.factoryName)
+            resolved.diagnostics += Diagnostic(diagnostic.factoryName, diagnostic.severity, ranges, message)
+        }
+
+        // Keep parsedLast fresh for target so usageCounts / parsed(source) sees newFile.
+        parsedLast[Parsed(null, target.name, target.text, whole = true)] = newFile
+        inBlock = InBlock(
+            target.name, target.text, newFile, prev.rootFile, prev.own, prev.fir, prev.others, resolved,
+            nextFirByKt, prev.ancestors, nextRemap, oldFirDecl, outsideCalled, if (switched) prev.switches + 1 else prev.switches,
+        )
+        incrementalHits++
+        timings = Timings((prepAt - started) / 1e6, (resolvedAt - prepAt) / 1e6, (checkedAt - resolvedAt) / 1e6, (System.nanoTime() - checkedAt) / 1e6)
+        return resolved
     }
 
     /**
@@ -769,6 +959,9 @@ class KotlinAnalysis(
         val files: List<KtFile>, val fir: List<FirFile>, val session: FirSession, val scope: ScopeSession, val resolution: KotlinLazyResolution,
         val plugins: Plugins?,
     ) {
+        /** True once an in-block edit mutated a function body in [fir]; full-module/usage callers rebuild fresh. */
+        var bodyMutated: Boolean = false
+
         fun firOf(file: KtFile): FirFile = fir[files.indexOfFirst { it === file }]
 
         /** Whether a file of it was resolved in parts ([KotlinLazyResolution.isInParts]). */
@@ -792,6 +985,7 @@ class KotlinAnalysis(
     @Synchronized
     fun releaseModules(own: Boolean = false) {
         lastOwn = null
+        inBlock = null
         lastMade.clear()
         parsedLast.keys.removeIf { own || it.module != null }
     }
@@ -897,31 +1091,65 @@ class KotlinAnalysis(
         return Sessions(Module.Use.entries.associateWith(::used), ofFile, made)
     }
 
+    private fun diagnosticComponents(session: FirSession, pending: org.jetbrains.kotlin.diagnostics.PendingDiagnosticReporter): DiagnosticCollectorComponents {
+        val header = session.languageVersionSettings.getFlag(AnalysisFlags.headerMode)
+        val components = ArrayList<AbstractDiagnosticCollectorComponent>(if (header) 6 else 10)
+        components += DeclarationCheckersDiagnosticComponent(session, pending, MppCheckerKind.Common)
+        components += ExpressionCheckersDiagnosticComponent(session, pending, MppCheckerKind.Common)
+        components += TypeCheckersDiagnosticComponent(session, pending, MppCheckerKind.Common)
+        components += ControlFlowAnalysisDiagnosticComponent(session, pending, MppCheckerKind.Common)
+        components += ErrorNodeDiagnosticCollectorComponent(session, pending)
+        components += LanguageVersionSettingsDiagnosticComponent(session, pending)
+        if (!header) {
+            components += DeclarationCheckersDiagnosticComponent(session, pending, MppCheckerKind.Platform)
+            components += ExpressionCheckersDiagnosticComponent(session, pending, MppCheckerKind.Platform)
+            components += TypeCheckersDiagnosticComponent(session, pending, MppCheckerKind.Platform)
+            components += ControlFlowAnalysisDiagnosticComponent(session, pending, MppCheckerKind.Platform)
+        }
+        return DiagnosticCollectorComponents(components.toTypedArray(), ReportCommitterDiagnosticComponent(session, pending))
+    }
+
     /**
      * Runs the common and platform diagnostic checkers over [fir] in a single tree pass: same components as
      * `runCheckers(Common)` followed by `runPlatformCheckers`, without walking [fir] and building contexts twice.
      */
     private fun runAllCheckers(session: FirSession, scopeSession: ScopeSession, fir: FirFile, reporter: DiagnosticsCollectorImpl) {
-        val header = session.languageVersionSettings.getFlag(AnalysisFlags.headerMode)
-        val collector = CliDiagnosticsCollector(session, scopeSession) { pending ->
-            val components = ArrayList<AbstractDiagnosticCollectorComponent>(if (header) 6 else 10)
-            components += DeclarationCheckersDiagnosticComponent(session, pending, MppCheckerKind.Common)
-            components += ExpressionCheckersDiagnosticComponent(session, pending, MppCheckerKind.Common)
-            components += TypeCheckersDiagnosticComponent(session, pending, MppCheckerKind.Common)
-            components += ControlFlowAnalysisDiagnosticComponent(session, pending, MppCheckerKind.Common)
-            components += ErrorNodeDiagnosticCollectorComponent(session, pending)
-            components += LanguageVersionSettingsDiagnosticComponent(session, pending)
-            if (!header) {
-                components += DeclarationCheckersDiagnosticComponent(session, pending, MppCheckerKind.Platform)
-                components += ExpressionCheckersDiagnosticComponent(session, pending, MppCheckerKind.Platform)
-                components += TypeCheckersDiagnosticComponent(session, pending, MppCheckerKind.Platform)
-                components += ControlFlowAnalysisDiagnosticComponent(session, pending, MppCheckerKind.Platform)
-            }
-            DiagnosticCollectorComponents(components.toTypedArray(), ReportCommitterDiagnosticComponent(session, pending))
-        }
+        val collector = CliDiagnosticsCollector(session, scopeSession) { pending -> diagnosticComponents(session, pending) }
         val pending = PendingDiagnosticsReporterImpl(reporter)
         withFileAnalysisExceptionWrapping(fir) { collector.collectDiagnostics(fir, pending) }
         collector.collectDiagnosticsInSettings(pending)
+    }
+
+    /** Runs the full diagnostic checker set over only [target] within its enclosing [ancestors] in [fir]. */
+    private fun runCheckersFor(
+        session: FirSession, scopeSession: ScopeSession, fir: FirFile,
+        ancestors: Set<org.jetbrains.kotlin.fir.declarations.FirDeclaration>, target: FirNamedFunction, reporter: DiagnosticsCollectorImpl,
+    ) {
+        val collector = object : AbstractDiagnosticCollector(session, scopeSession, { pending -> diagnosticComponents(session, pending) }) {
+            override fun createVisitor(components: DiagnosticCollectorComponents): CheckerRunningDiagnosticCollectorVisitor =
+                object : CheckerRunningDiagnosticCollectorVisitor(MutableCheckerContext(this, ReturnTypeCalculatorForFullBodyResolve.Default), components) {
+                    private var inside = 0
+
+                    override fun shouldVisitDeclaration(declaration: org.jetbrains.kotlin.fir.declarations.FirDeclaration): Boolean =
+                        inside > 0 || declaration === target || declaration in ancestors
+
+                    override fun visitNamedFunction(namedFunction: FirNamedFunction, data: Nothing?) {
+                        val entering = namedFunction === target
+                        if (entering) inside++
+                        try {
+                            super.visitNamedFunction(namedFunction, data)
+                        } finally {
+                            if (entering) inside--
+                        }
+                    }
+
+                    override fun checkElement(element: FirElement) {
+                        if (inside > 0) super.checkElement(element)
+                    }
+                }
+        }
+        val pending = PendingDiagnosticsReporterImpl(reporter)
+        withFileAnalysisExceptionWrapping(fir) { collector.collectDiagnostics(fir, pending) }
     }
 
     /**
@@ -936,7 +1164,7 @@ class KotlinAnalysis(
         val over = Module.Use.entries.flatMap(used::getValue)
         lastOwn?.takeIf { kept ->
             val trees = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<KtFile, Boolean>()).apply { addAll(kept.files) }
-            (kept.whole || !ownWhole) &&
+            !kept.bodyMutated && (kept.whole || !ownWhole) &&
                 files.size == kept.files.size && files.all { it in trees } && kept.over.size == over.size && over.indices.all { kept.over[it] === over[it] } &&
                 (files.isEmpty() || kept.files.first() === files.first() || !declaredTwice(files.first(), files))
         }?.let { return it }
@@ -946,6 +1174,7 @@ class KotlinAnalysis(
             lastOwn?.let { freed += it.session }
             while (lastMade.values.removeIf { it.use == Module.Use.DEPENDENT && it.over.any(freed::contains) && freed.add(it.session) }) Unit
             lastOwn = null
+            inBlock = null
         }
         val session = sourceSession(
             used.getValue(Module.Use.DEPENDENCY), rootName, used.getValue(Module.Use.FRIEND), used.getValue(Module.Use.DEPENDS_ON), moduleLibraries,
@@ -1248,16 +1477,19 @@ class KotlinAnalysis(
     private val KtDiagnosticWithSource.psiFile get() = (element as? KtPsiSourceElement)?.psi?.containingFile
 
     // Bodies the analysis skipped have no types: reading them as unresolved is the case being handled, not hidden.
-    @OptIn(org.jetbrains.kotlin.fir.expressions.UnresolvedExpressionTypeAccess::class)
     private fun index(resolved: Resolved, resolution: KotlinLazyResolution) {
-        // Of a member whose body is not resolved, only what is declared outside it: a class in it has no supertypes yet.
-        val unresolved = resolution.unresolved(resolved.fir)
-        var within = false
         // A klib platform's code calls no JDK.
         resolved.jdkNames = if (platform.jvm) jdkNames else null
+        indexElement(resolved, resolved.fir, resolution.unresolved(resolved.fir))
+    }
+
+    @OptIn(org.jetbrains.kotlin.fir.expressions.UnresolvedExpressionTypeAccess::class)
+    private fun indexElement(resolved: Resolved, root: FirElement, unresolved: Set<org.jetbrains.kotlin.fir.declarations.FirDeclaration>) {
+        // Of a member whose body is not resolved, only what is declared outside it: a class in it has no supertypes yet.
+        var within = false
         // An implicit `invoke`'s reference has the callee's name as its source: the name refers to the variable.
         val invokes = HashSet<FirElement>()
-        resolved.fir.accept(object : FirVisitorVoid() {
+        root.accept(object : FirVisitorVoid() {
             override fun visitElement(element: FirElement) {
                 if (within && element is org.jetbrains.kotlin.fir.expressions.FirExpression) return
                 val source = element.source as? KtPsiSourceElement
@@ -1428,6 +1660,9 @@ class KotlinAnalysis(
         const val FAILED = "ANALYSIS_FAILED"
 
         private const val MODULE = "ditto-editor"
+
+        /** How many distinct functions may be edited incrementally before a full pass refreshes PSI remapping. */
+        private const val MAX_INCREMENTAL_SWITCHES = 16
 
         /** How many klibs are kept open at most, those last read. */
         private const val KLIBS_OPEN = 64

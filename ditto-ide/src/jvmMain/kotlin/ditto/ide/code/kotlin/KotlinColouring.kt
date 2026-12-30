@@ -1855,7 +1855,7 @@ object KotlinColouring {
         val analysis = analysisFor(environment)
         // A library's source, read only, is none of the module's: its dialects' code is not checked.
         val resolved = try {
-            analysis.analyse(KotlinAnalysis.Source(target.fileName.toString(), text), sources, checkDialects = !LibrarySources.isLibrarySource(target), stop = stop)
+            analysis.analyse(KotlinAnalysis.Source(target.fileName.toString(), text), sources, checkDialects = !LibrarySources.isLibrarySource(target), incremental = true, stop = stop)
         } catch (failure: Throwable) {
             if (!analysis.leaveOutFailed(failure)) throw failure
             return colour(document, file, text, sourceDirectory, open, stop)

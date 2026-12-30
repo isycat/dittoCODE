@@ -177,7 +177,7 @@ object KotlinColours {
      * parameter, as its colour was found; null where the name resolves to none, or to one declared in no source.
      */
     fun declarationAt(resolved: KotlinAnalysis.Resolved, offset: Int): PsiElement? {
-        val psi = (symbolAt(resolved, offset)?.source as? org.jetbrains.kotlin.KtPsiSourceElement)?.psi ?: return null
+        val psi = (symbolAt(resolved, offset)?.source as? org.jetbrains.kotlin.KtPsiSourceElement)?.psi?.let(resolved::psiOf) ?: return null
         return (psi as? KtNamedDeclaration)?.nameIdentifier ?: psi
     }
 

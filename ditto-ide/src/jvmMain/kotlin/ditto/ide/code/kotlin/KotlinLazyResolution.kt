@@ -104,10 +104,18 @@ internal class KotlinLazyResolution private constructor(private val session: Fir
     /** The members of [file] whose bodies are not resolved: the classes and types in those are as written. */
     fun unresolved(file: FirFile): Set<FirDeclaration> = membersOf(file).filterTo(identitySet()) { it !in members }
 
-    /** Resolves every body of [file] not yet resolved, its own types first, as the compiler's body phase does. */
+    /** Resolves every body of [file] not yet resolved, as the compiler's body phase does. */
     fun resolveBodies(file: FirFile) {
         if (file in resolved) return
         resolveBodies(file, null)
+    }
+
+    /** Re-resolves a single already-declared block-bodied function [target] in [file] after an in-block body swap, with CFG. */
+    fun resolveOne(file: FirFile, ancestors: Set<FirDeclaration>, target: FirNamedFunction) {
+        val skipped = membersOf(file).filterTo(identitySet()) { it !== target }
+        val transformer = Bodies(skipped, controlFlow = true, stop = null, allowedClasses = ancestors)
+        withFileAnalysisExceptionWrapping(file) { file.transform<FirFile, ResolutionMode>(transformer, ResolutionMode.ContextIndependent) }
+        members += target
     }
 
     /**
@@ -165,7 +173,12 @@ internal class KotlinLazyResolution private constructor(private val session: Fir
     }
 
     /** Resolves a file's bodies but those of the members [skipped], as the compiler's body phase resolves a file; once [stop] says so, no further one of its members: those are [left]. */
-    private inner class Bodies(private val skipped: Set<FirDeclaration>, private val controlFlow: Boolean, private val stop: (() -> Boolean)?) :
+    private inner class Bodies(
+        private val skipped: Set<FirDeclaration>,
+        private val controlFlow: Boolean,
+        private val stop: (() -> Boolean)?,
+        private val allowedClasses: Set<FirDeclaration>? = null,
+    ) :
         FirBodyResolveTransformer(session, FirResolvePhase.BODY_RESOLVE, implicitTypeOnly = false, scopeSession, calculator) {
         override val buildCfgForFiles: Boolean get() = controlFlow
 
@@ -173,6 +186,10 @@ internal class KotlinLazyResolution private constructor(private val session: Fir
 
         // How many of the members' bodies it is in: what is declared in one is resolved with it.
         private var depth = 0
+
+        override fun transformRegularClass(regularClass: FirRegularClass, data: ResolutionMode) =
+            if (depth == 0 && allowedClasses != null && regularClass !in allowedClasses) regularClass
+            else super.transformRegularClass(regularClass, data)
 
         private inline fun <T : FirDeclaration> member(member: T, resolve: () -> T): T {
             if (member in skipped) return member
