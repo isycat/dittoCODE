@@ -143,7 +143,11 @@ jobs:
                   mkdir -p build/release
                   cd ditto-ide-app/build/package-native
                   case "$RUNNER_OS" in
-                      macOS) ditto -c -k --keepParent ditto-ide.app "$GITHUB_WORKSPACE/build/release/ditto-ide-mac.zip" ;;
+                      macOS)
+                          ditto -c -k --keepParent ditto-ide.app "$GITHUB_WORKSPACE/build/release/ditto-ide-mac.zip"
+                          # Unpacked and looked at as an installed dittoCODE does, which refuses a bundle that fails this.
+                          ditto -x -k "$GITHUB_WORKSPACE/build/release/ditto-ide-mac.zip" "$RUNNER_TEMP/released"
+                          codesign --verify --deep --strict --verbose=2 "$RUNNER_TEMP/released/ditto-ide.app" ;;
                       Windows) cp ditto-ide.exe "$GITHUB_WORKSPACE/build/release/" ;;
                       Linux) cp ditto-ide "$GITHUB_WORKSPACE/build/release/" ;;
                   esac
