@@ -352,6 +352,11 @@ internal class KotlinMentions private constructor(private val groups: List<Group
 
         private val COMPONENT = Regex("""component\d+""")
 
+        private val ASCII_START = BooleanArray(128) { Character.isJavaIdentifierStart(it) }
+        private val ASCII_PART = BooleanArray(128) { Character.isJavaIdentifierPart(it) }
+        private fun isIdentStart(c: Char): Boolean = if (c.code < 128) ASCII_START[c.code] else Character.isJavaIdentifierStart(c)
+        private fun isIdentPart(c: Char): Boolean = if (c.code < 128) ASCII_PART[c.code] else Character.isJavaIdentifierPart(c)
+
         // What the code that calls an operator by its convention is written with, one character of it at least.
         // Not `equals`: the compiler resolves `==` to no function, so it is no use of one ([KotlinAnalysis.Resolved.operatorUses]).
         private val SIGNS = mapOf(
@@ -367,25 +372,36 @@ internal class KotlinMentions private constructor(private val groups: List<Group
 
     /** Where each word of [text] is, in order, and each sign asked for. */
     private class Words(private val text: String) {
-        private val words = ArrayList<String>()
+        private val words: ArrayList<String>
         private val starts: IntArray
         private val signs = HashMap<String, IntArray>()
 
         init {
-            val once = HashMap<String, String>()
-            var at = IntArray(256)
+            val cap = (text.length ushr 4).coerceAtLeast(32)
+            words = ArrayList(cap)
+            val once = HashMap<String, String>(cap)
+            var at = IntArray(cap)
             fun add(from: Int, start: Int, end: Int) {
                 if (words.size == at.size) at = at.copyOf(at.size * 2)
                 at[words.size] = from
-                words += text.substring(start, end).let { once.getOrPut(it) { it } }
+                val word = text.substring(start, end)
+                words += once.putIfAbsent(word, word) ?: word
             }
             var i = 0
-            while (i < text.length) {
-                // A name written in backticks may hold any other character.
-                if (text[i] == '`') { val end = text.indexOf('`', i + 1); if (end > i + 1) add(i, i + 1, end) }
-                if (!Character.isJavaIdentifierStart(text[i])) { i++; continue }
-                val start = i
-                while (i < text.length && Character.isJavaIdentifierPart(text[i])) i++
+            val length = text.length
+            while (i < length) {
+                val c = text[i]
+                if (!isIdentStart(c)) {
+                    // A name written in backticks may hold any other character.
+                    if (c == '`') {
+                        val end = text.indexOf('`', i + 1)
+                        if (end > i + 1) add(i, i + 1, end)
+                    }
+                    i++
+                    continue
+                }
+                val start = i++
+                while (i < length && isIdentPart(text[i])) i++
                 add(start, start, i)
             }
             starts = at.copyOf(words.size)

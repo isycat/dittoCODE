@@ -11,6 +11,7 @@ internal class TextSourceSets(
     private val build: TextBuild, included: List<TextBuild>, private val platform: GradleModel.Platform, private val classpath: List<String>,
 ) {
     private val builds = listOf(build) + included
+    private val buildLibraries = CachedBuildLibraries(GradleText.libraries)
     private val accessors = HashMap<TextBuild, Map<String, TextProject>>()
     private val projects: Map<TextProject, Sets> = builds.flatMap { it.projects.values }.associateWith(::Sets)
 
@@ -321,7 +322,7 @@ internal class TextSourceSets(
             val with = listOf(name) + closure(name) + friendsOf(name)
             val named = LinkedHashSet<String>()
             val sees = seen(with, kinds, named)
-            val classpath = LaterClasspath(classpath, named, GradleText.libraries)
+            val classpath = LaterClasspath(classpath, named, buildLibraries)
             val java = kinds.isNotEmpty() && kinds.all { it == "jvm" || it == "android" }
             val all = scripts.map { it.text }
             return GradleModel.SourceSet(
