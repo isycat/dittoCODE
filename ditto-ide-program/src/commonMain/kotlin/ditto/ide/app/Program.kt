@@ -26,6 +26,7 @@ import toolkit.ui.Icons
 import toolkit.ui.MenuItem
 import toolkit.ui.Theme
 import toolkit.ui.keyCaps
+import toolkit.updates.UpdaterConfig
 
 /** Gives the editor every language module dittoCODE ships with, including its optional in-process kotl support. */
 fun installDittoCodeLanguages() = LanguageModule.install(DittoLanguages.modules + KotlModule)
@@ -81,7 +82,7 @@ private val GRADLE_MARKERS = arrayOf("settings.gradle.kts", "build.gradle.kts", 
  * The standalone IDE as a program on the editor-module host, the same on the JVM and natively: [name], working in a
  * directory (its files at the left, from the IDE module), Find in Files in its menu, [pages] in Preferences, and with no
  * directory open the host's start page, with [mark] (its icon where null), [name], as [wordmark] writes it, and [tagline];
- * in the host's colours, the ditto design's.
+ * in the host's colours, the ditto design's. It updates itself from [updates], from nowhere where null.
  */
 fun ideProgram(
     name: String,
@@ -89,6 +90,7 @@ fun ideProgram(
     mark: (@Composable () -> Painter)? = null,
     wordmark: (@Composable () -> Unit)? = null,
     pages: (HostDocuments) -> List<PreferencesPage> = { emptyList() },
+    updates: UpdaterConfig? = null,
 ): EditorProgram {
     IdeCode.findInMenu = true
     lateinit var program: EditorProgram
@@ -110,6 +112,7 @@ fun ideProgram(
         // No view of the IDE's fits a selection in.
         without = setOf(Command.FRAME),
         about = ProgramAbout(tagline(), DITTO_CODE_VERSION, mark, wordmark),
+        updates = updates,
         start = { state -> if (state.workspace == null) Start(state, program) else Empty() },
     )
     return program
