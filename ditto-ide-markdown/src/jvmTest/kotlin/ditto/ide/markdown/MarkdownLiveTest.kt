@@ -1348,6 +1348,14 @@ class MarkdownLiveTest {
             scene.frames(3)
             assertEquals(beforeGapIndex, view.list.firstVisibleItemIndex, "entering a visible blank line must not jump-scroll")
             assertEquals(beforeGapOffset, view.list.firstVisibleItemScrollOffset, "entering a visible blank line must not jump-scroll offset")
+            // Reveal coroutine must still be alive after Page Down (no re-entrant scroll crash): jumping to EOF must scroll there.
+            editor.selectOne(editor.buffer.end)
+            editor.reveal()
+            scene.frames(4)
+            assertTrue(
+                view.list.firstVisibleItemIndex > beforeGapIndex,
+                "caret reveal must stay active after Page Down (was index=$beforeGapIndex, after EOF index=${view.list.firstVisibleItemIndex})",
+            )
         }
     }
 

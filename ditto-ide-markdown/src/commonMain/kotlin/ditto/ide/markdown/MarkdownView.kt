@@ -241,13 +241,29 @@ fun MarkdownView(
         androidx.compose.runtime.CompositionLocalProvider(LocalMarkdownTextMeasurer provides measurer) {
             SelectableText {
                 LazyColumn(Modifier.fillMaxSize().middleButtonAutoScroll(list), state = list, contentPadding = pagePadding(ran)) {
-                    itemsIndexed(blocks) { index, block ->
+                    itemsIndexed(blocks, contentType = { _, block -> blockContentType(block) }) { index, block ->
                         TopBlock(index, starts, context.gapAbove(seenBefore(index) { blocks.getOrNull(it) }, block), 0f) { exact -> Block(block, context, Nest(), exact) }
                     }
                 }
             }
         }
     }
+}
+
+/** Stable composition slot type for [LazyColumn] reuse across blocks of matching structure. */
+internal fun blockContentType(node: Node): Int = when (node) {
+    is Paragraph -> 0
+    is Heading -> if (node.level <= 2) 1 else 2
+    is FencedCodeBlock, is IndentedCodeBlock -> 3
+    is BulletList, is OrderedList -> 4
+    is BlockQuote -> 5
+    is TableBlock -> 6
+    is HtmlTable -> 7
+    is HtmlDetails -> 8
+    is ThematicBreak -> 9
+    is Gap -> 10
+    is Pending -> 11
+    else -> 12
 }
 
 /**
