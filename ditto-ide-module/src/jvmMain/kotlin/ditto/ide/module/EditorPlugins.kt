@@ -1,6 +1,7 @@
 package ditto.ide.module
 
 import com.isycat.editormodule.extension.EditorExtension
+import com.isycat.editormodule.extension.EditorExtensionHost
 import com.isycat.editormodule.extension.EditorModuleApi
 import ditto.ide.plugins.Plugin
 import ditto.ide.plugins.Plugins
@@ -12,10 +13,14 @@ import java.util.ServiceConfigurationError
 import java.util.ServiceLoader
 import toolkit.files.path
 
-/** Editor extensions for a JVM host. Each trusted plugin has its own dependencies and shares the host's API. */
+/**
+ * Editor extensions for a JVM host. Each trusted plugin has its own dependencies and shares the host's API. One that this
+ * program cannot run, as one built for another version of the host may be, is left out and [leftOut] told why; the others run.
+ */
 fun editorExtensions(
     installed: List<EditorExtension> = ServiceLoader.load(EditorExtension::class.java).toList(),
     plugins: List<Plugin> = Plugins.all,
+    leftOut: (Plugin, Throwable) -> Unit = ::sayLeftOut,
 ): List<EditorExtension> = buildList {
     addAll(installed)
     val ids = installed.mapTo(mutableSetOf()) { it.id }
@@ -40,15 +45,31 @@ fun editorExtensions(
                 require(EditorModuleApi.runs(module.apiVersion)) { "Incompatible editor API ${module.apiVersion}" }
             }
             ids.addAll(added)
-            addAll(modules)
+            modules.mapTo(this) { InstalledPlugin(it) { failure -> leftOut(plugin, failure) } }
             // Documents may load classes and resources for the lifetime of the program.
             loader = null
         } catch (failure: Throwable) {
-            if (failure !is Exception && failure !is ServiceConfigurationError && failure !is LinkageError) throw failure
-            println("dittoCODE: editor extensions from $plugin left out (${failure.message})")
+            if (!failure.isThePlugins) throw failure
+            leftOut(plugin, failure)
         } finally {
             loader?.close()
         }
+    }
+}
+
+/** Says that [plugin]'s editors are left out, and why. */
+fun sayLeftOut(plugin: Plugin, failure: Throwable) = println("dittoCODE: editor extensions from $plugin left out (${failure.message ?: failure})")
+
+/** What a plugin's own code or jar is at fault for: an error of the JVM's own, as no memory left, is not. */
+private val Throwable.isThePlugins get() = this is Exception || this is ServiceConfigurationError || this is LinkageError
+
+/** [module], a plugin's, whose failure to install is [failed]'s to hear and keeps no other module from its place. */
+private class InstalledPlugin(private val module: EditorExtension, private val failed: (Throwable) -> Unit) : EditorExtension by module {
+    override fun install(host: EditorExtensionHost) = try {
+        module.install(host)
+    } catch (failure: Throwable) {
+        if (!failure.isThePlugins) throw failure
+        failed(failure)
     }
 }
 

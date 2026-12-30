@@ -8,6 +8,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.swing.Swing
 import com.isycat.editormodule.Command
 import ditto.ide.module.editorExtensions
+import ditto.ide.module.sayLeftOut
+import ditto.ide.plugins.Plugin
 import com.isycat.editormodule.host.EditorProgram
 import com.isycat.editormodule.host.EditorSession
 import com.isycat.editormodule.host.HostDocuments
@@ -263,10 +265,11 @@ internal fun startCrashReports(args: Array<String>) {
  */
 internal class IdeParts(val settings: HostSettings<Command>, val extensions: HostExtensions) {
     companion object {
-        fun of(program: EditorProgram, shared: Preferences? = if (OffScreen.running) null else Preferences.shared()) = IdeParts(
-            ideSettings(program, shared),
-            HostExtensions.of(editorExtensions()),
-        )
+        /** [leftOut] is told of each plugin whose editors this program cannot run, and why. */
+        fun of(
+            program: EditorProgram, shared: Preferences? = if (OffScreen.running) null else Preferences.shared(),
+            leftOut: (Plugin, Throwable) -> Unit = ::sayLeftOut,
+        ) = IdeParts(ideSettings(program, shared), HostExtensions.of(editorExtensions(leftOut = leftOut)))
     }
 }
 
