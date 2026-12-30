@@ -400,6 +400,7 @@ class Highlighter(private val buffer: TextBuffer, val lexer: Lexer) : AutoClosea
         if (last < clean) return true
         // The line reading goes on from may have let go of its end state ([letGo]): read again.
         if (clean > 0 && ends[clean - 1] == null) read(clean - 1)
+        val keepFrom = if (lexer.documentWide) 0 else maxOf(0, last - KEEP_NEAR)
         var state: Any = if (clean == 0) lexer.start else ends[clean - 1]!!
         var i = clean
         while (i <= last) {
@@ -422,28 +423,52 @@ class Highlighter(private val buffer: TextBuffer, val lexer: Lexer) : AutoClosea
                 val k = if (run == null) -1 else i - run.first
                 if (run != null && k >= 0 && k < run.lines.size && run.lines[k] == buffer.line(i) && (if (k == 0) run.begin else run.ends[k - 1]) == state) {
                     if (k >= run.done) {
+                        if (i > 0 && ends[i - 1] == null) ends[i - 1] = state
                         clean = i
                         return false
                     }
                     run.thrown?.let { failure = it }
-                    tokens[i] = run.tokens[k]
-                    stale[i] = null
-                    begins[i] = state
-                    ends[i] = run.ends[k]
-                    state = run.ends[k]!!
+                    val was = ends[i]
+                    val end = run.ends[k]!!
+                    val runTokens = run.tokens[k]
+                    if (runTokens != null) {
+                        tokens[i] = runTokens
+                        stale[i] = null
+                        begins[i] = state
+                        ends[i] = end
+                    } else {
+                        if (kept != null) {
+                            tokens[i] = null
+                            begins[i] = null
+                            merged[i] = null
+                            mergedFrom[i] = null
+                        }
+                        stale[i] = null
+                        if ((i + 1) % KEPT_EVERY == 0 || i == last || i == stableTo - 1) ends[i] = end else ends[i] = null
+                    }
+                    state = end
                     i++
+                    if (was != null && was == end && i >= stableFrom && i < stableTo && stableTo - 1 <= last && ends[stableTo - 1] != null) {
+                        i = stableTo
+                        state = ends[i - 1]!!
+                        continue
+                    }
                     if (i and LET_GO_EVERY.toInt() == 0) letGo()
                     continue
                 }
                 if (last - i >= RUN_LINES) {
                     run?.stopped = true
-                    this.run = Run(i, Array(minOf(last - i + 1, RUN_MOST)) { buffer.line(i + it) }, state).also { job -> LongLines.reader.execute { job.read(lexer) } }
+                    val count = minOf(last - i + 1, RUN_MOST)
+                    val runKeepFrom = maxOf(0, keepFrom - i)
+                    this.run = Run(i, Array(count) { buffer.line(i + it) }, state, runKeepFrom).also { job -> LongLines.reader.execute { job.read(lexer) } }
+                    if (i > 0 && ends[i - 1] == null) ends[i - 1] = state
                     clean = i
                     return false
                 }
             }
             // A slow lexer stops at its deadline, the lines read so far kept.
             if ((i - clean) and 7 == 7 && nanoTime() > deadline) {
+                if (i > 0 && ends[i - 1] == null) ends[i - 1] = state
                 clean = i
                 return false
             }
@@ -466,6 +491,7 @@ class Highlighter(private val buffer: TextBuffer, val lexer: Lexer) : AutoClosea
                 }
             if (read != null) {
                 if (!read.done && deadline != Long.MAX_VALUE) {
+                    if (i > 0 && ends[i - 1] == null) ends[i - 1] = state
                     clean = i
                     return false
                 }
@@ -486,13 +512,21 @@ class Highlighter(private val buffer: TextBuffer, val lexer: Lexer) : AutoClosea
             }
             linesRead++
             val was = ends[i]
-            tokens[i] = read?.tokens ?: scratch.toArray()
-            stale[i] = null
-            begins[i] = state
-            ends[i] = end
+            val keepLine = i >= keepFrom || long || kept != null
+            if (keepLine) {
+                tokens[i] = read?.tokens ?: scratch.toArray()
+                stale[i] = null
+                begins[i] = state
+                ends[i] = end
+                if (linesRead and LET_GO_EVERY == 0L) letGo()
+            } else {
+                // Catching up far behind the requested line: keep only periodic end-state checkpoints instead of
+                // allocating per-line token arrays and LineTable chunks that letGo() would immediately discard.
+                stale[i] = null
+                if ((i + 1) % KEPT_EVERY == 0 || i == stableTo - 1) ends[i] = end else ends[i] = null
+            }
             state = end
             i++
-            if (linesRead and LET_GO_EVERY == 0L) letGo()
             // A line read again that ends as it did before, where the lines after it stood: they stand still, though
             // their spans were let go of (kept only near where lines were asked for).
             if (was != null && was == end && i >= stableFrom && i < stableTo && stableTo - 1 <= last && ends[stableTo - 1] != null) {
@@ -500,6 +534,7 @@ class Highlighter(private val buffer: TextBuffer, val lexer: Lexer) : AutoClosea
                 state = ends[i - 1]!!
             }
         }
+        if (last >= 0 && ends[last] == null) ends[last] = state
         clean = last + 1
         return true
     }
@@ -553,7 +588,7 @@ class Highlighter(private val buffer: TextBuffer, val lexer: Lexer) : AutoClosea
             val end = first + table.chunkSize(oldest)
             var long = false
             for (line in first until end) {
-                if (buffer.line(line).length > LaidLine.LONG_LINE) {
+                if (buffer.lineLength(line) > LaidLine.LONG_LINE) {
                     long = true
                     continue
                 }
@@ -608,7 +643,7 @@ class Highlighter(private val buffer: TextBuffer, val lexer: Lexer) : AutoClosea
      * Lines from [first] on, as they stood ([lines]), read on [LongLines.reader] from the state [begin]: each line's
      * spans and end state, [done] of them so far; [stopped] where an edit or a later run made it of no more use.
      */
-    private class Run(var first: Int, val lines: Array<String>, val begin: Any) {
+    private class Run(var first: Int, val lines: Array<String>, val begin: Any, private val keepTokensFrom: Int = 0) {
         val tokens = arrayOfNulls<IntArray>(lines.size)
         val ends = arrayOfNulls<Any>(lines.size)
         @Volatile var thrown: Throwable? = null
@@ -633,7 +668,7 @@ class Highlighter(private val buffer: TextBuffer, val lexer: Lexer) : AutoClosea
                     out.clear()
                     state
                 }
-                tokens[k] = out.toArray()
+                if (k >= keepTokensFrom || lines[k].length > LaidLine.LONG_LINE) tokens[k] = out.toArray()
                 ends[k] = end
                 state = end
                 done = k + 1
@@ -839,6 +874,9 @@ class Highlighter(private val buffer: TextBuffer, val lexer: Lexer) : AutoClosea
 
         /** How far up a guess looks for a line less indented: about a millisecond's reading. */
         private const val GUESS_LOOK_BACK = 50_000
+
+        /** How many lines before the requested line keep their token arrays during a long catch-up pass. */
+        const val KEEP_NEAR = 4 * LineTable.CHUNK
 
         /** How many chunks of lines keep their spans ([letGo]), how often an end state is kept past them, and how often reading lets go. */
         const val KEPT_CHUNKS = 32

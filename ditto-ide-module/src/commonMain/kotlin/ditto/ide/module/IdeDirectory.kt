@@ -112,9 +112,11 @@ class IdeDirectory internal constructor(private val context: DocumentContext, pr
             Disk.move(path, to)
             // The languages its files were set to follow them.
             ditto.ide.code.FileLanguages.shared.moved(path, to)
+            val replaced = HashMap<FilePath, com.isycat.editormodule.extension.EditorDocument>()
             for (tab in under) {
                 val moved = to.resolve(tab.file.relativeTo(path))
-                code.open(moved)?.let { context.replace(tab, it) } ?: context.close(tab)
+                val next = replaced[moved]?.anotherView?.invoke() ?: code.open(moved)?.also { replaced[moved] = it }
+                next?.let { context.replace(tab, it) } ?: context.close(tab)
             }
             to
         } catch (failure: DiskFailure) {
@@ -156,7 +158,7 @@ class IdeDirectory internal constructor(private val context: DocumentContext, pr
     var deleting: List<FilePath> by androidx.compose.runtime.mutableStateOf(emptyList())
 
     /** The code documents open under [path] with unsaved changes, which deleting it loses. */
-    fun unsavedUnder(paths: List<FilePath>): List<IdeTab> = code.tabs.filter { tab -> tab.dirty && paths.any { tab.file.startsWith(it) } }
+    fun unsavedUnder(paths: List<FilePath>): List<IdeTab> = code.tabs.filter { tab -> tab.dirty && paths.any { tab.file.startsWith(it) } }.distinctBy { it.file }
 
     /** Deletes [path], to the system's recycle bin where it has one; its tabs close. */
     fun delete(path: FilePath) {

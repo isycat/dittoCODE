@@ -111,7 +111,10 @@ internal fun IdeLayer(place: PanelPlace) {
     // The code taken outside the composition: a host's opening of a file, off the interface's thread, may make it while a
     // composition runs, and state made then is newer than that composition's snapshot (IDE-124).
     val code = androidx.compose.runtime.produceState<IdeCode?>(null, place.documents) { value = IdeCode.of(place.documents) }.value
-    if (code != null) ditto.ide.ProjectFindPopup(code.projectFind)
+    if (code != null) {
+        ditto.ide.ProjectFindPopup(code.projectFind)
+        ditto.ide.FindUsagesPopup(code.documents.usages)
+    }
     val directory = IdeDirectory.of(place.documents) ?: return
     LaunchedEffect(directory) { directory.opened() }
     LaunchedEffect(directory) {

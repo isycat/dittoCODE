@@ -110,13 +110,20 @@ class Folds(private val buffer: TextBuffer) {
         val sorted = regions.filter { it.start in 0..length && it.end in it.start..length && it.end > it.start }.sortedWith(BY_START_OUTER_FIRST)
         val out = ArrayList<Placed>(sorted.size)
         val offsets = IntArray(sorted.size * 2)
+        // Large files (e.g. 100 MB YAML) repeat the same fold placeholders millions of times; deduplicating keeps one String each.
+        val shared = if (sorted.size > 256) HashMap<String, String>(256) else null
         var previous: FoldRegion? = null
         for (region in sorted) {
             if (previous != null && previous.start == region.start && previous.end == region.end) continue
             previous = region
             offsets[out.size * 2] = region.start
             offsets[out.size * 2 + 1] = region.end
-            out += Placed(Fold(region.placeholder, false), placeOf(region.start), placeOf(region.end), region.collapsedByDefault)
+            val placeholder = if (shared != null) {
+                shared[region.placeholder] ?: region.placeholder.also { if (shared.size < 8192) shared[it] = it }
+            } else {
+                region.placeholder
+            }
+            out += Placed(Fold(placeholder, false), placeOf(region.start), placeOf(region.end), region.collapsedByDefault)
         }
         // The ends in order of where they stand, an end before a start at one offset: sorted as offset, then that, then which.
         val keys = LongArray(out.size * 2) { i -> (offsets[i].toLong() shl 32) or ((i % 2 xor 1).toLong() shl 31) or i.toLong() }

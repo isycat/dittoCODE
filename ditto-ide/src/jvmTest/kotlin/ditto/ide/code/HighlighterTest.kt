@@ -431,4 +431,82 @@ class HighlighterTest {
         val jClose = json.line("}", jProp, out)
         assertSame(json.start, jClose, "JSON returns to start singleton when root closes")
     }
+
+    @Test
+    fun longCatchUpSkipsOffScreenTokenAllocationsWhileKeepingExactCheckpointsAcrossEdits() {
+        // 80,000 lines (> KEEP_NEAR) with a stateful block-comment lexer, plus a long line far behind the jump target.
+        val lines = Array(80_000) { i ->
+            when {
+                i == 5_000 -> "/* block comment start"
+                i == 5_010 -> "block comment end */"
+                i == 12_345 -> "float x = 1.0; " + "a ".repeat(LaidLine.LONG_LINE)
+                else -> "float v$i = $i.0;"
+            }
+        }
+        val buffer = TextBuffer(lines.joinToString("\n"))
+        val highlighter = Highlighter(buffer, SlangLanguage.lexer())
+        val exact = Highlighter(TextBuffer(buffer.text), SlangLanguage.lexer())
+
+        // Jump straight to the end: off-screen lines keep only checkpoints, while the window near the end and long lines keep spans.
+        assertTrue(highlighter.readUpTo(buffer.lineCount - 1))
+        assertTrue(exact.readUpTo(buffer.lineCount - 1))
+        val readsAfterJump = highlighter.linesRead
+        assertEquals(buffer.lineCount.toLong(), readsAfterJump)
+        assertContentEquals(exact.tokens(buffer.lineCount - 1), highlighter.tokens(buffer.lineCount - 1))
+        assertEquals(readsAfterJump, highlighter.linesRead, "target window kept its spans without re-reading")
+
+        // The long line far behind kept its spans so asking for it does not re-read on the UI thread.
+        assertContentEquals(exact.tokens(12_345), highlighter.tokens(12_345))
+        assertEquals(readsAfterJump, highlighter.linesRead, "long line kept its spans during catch-up")
+
+        // A normal off-screen line reads back cleanly from its nearest checkpoint (<= 64 lines back) with exact comment state.
+        assertEquals(listOf("float v5005 = 5005.0;" to "SLANG_BLOCK_COMMENT"), keys(highlighter, buffer, 5_005))
+        assertTrue(highlighter.linesRead - readsAfterJump <= 64, "checkpoint re-read is bounded by KEPT_EVERY")
+
+        // Opening and closing a block comment near the top shifts/invalidates stale checkpoints cleanly (closing at line 5,011's `*/`).
+        buffer.replace(Place(100, 0), Place(100, 0), "/*\n")
+        assertTrue(highlighter.readUpTo(buffer.lineCount - 1))
+        assertEquals(listOf("float v1000 = 1000.0;" to "SLANG_BLOCK_COMMENT"), keys(highlighter, buffer, 1_001))
+        assertTrue(keys(highlighter, buffer, 20_001).first() == "float" to "SLANG_BUILTIN_TYPE")
+
+        // Opening an unclosed block comment after line 5,011 comments out the rest of the file past KEEP_NEAR.
+        buffer.replace(Place(10_000, 0), Place(10_000, 0), "/*\n")
+        assertTrue(highlighter.readUpTo(buffer.lineCount - 1))
+        assertEquals(listOf("float v20000 = 20000.0;" to "SLANG_BLOCK_COMMENT"), keys(highlighter, buffer, 20_002))
+        assertEquals(listOf("float v79999 = 79999.0;" to "SLANG_BLOCK_COMMENT"), keys(highlighter, buffer, buffer.lineCount - 1))
+
+        buffer.replace(Place(10_000, 0), Place(10_001, 0), "")
+        buffer.replace(Place(100, 0), Place(101, 0), "")
+        assertTrue(highlighter.readUpTo(buffer.lineCount - 1))
+        assertTrue(keys(highlighter, buffer, 1_000).first() == "float" to "SLANG_BUILTIN_TYPE")
+        assertEquals(listOf("float v5005 = 5005.0;" to "SLANG_BLOCK_COMMENT"), keys(highlighter, buffer, 5_005))
+        assertTrue(keys(highlighter, buffer, 20_000).first() == "float" to "SLANG_BUILTIN_TYPE")
+        assertTrue(keys(highlighter, buffer, buffer.lineCount - 1).first() == "float" to "SLANG_BUILTIN_TYPE")
+
+        // Concurrent lexer via background Run: long catch-up skips off-screen token arrays while preserving long lines and exact states.
+        val jsonLines = Array(60_000) { i ->
+            when (i) {
+                0 -> "["
+                59_999 -> "0]"
+                5_000 -> "{\"k\": \"" + "x".repeat(LaidLine.LONG_LINE + 32) + "\"},"
+                else -> "{\"id\": $i, \"ok\": true},"
+            }
+        }
+        val jsonBuffer = TextBuffer(jsonLines.joinToString("\n"))
+        val jsonHighlighter = Highlighter(jsonBuffer, JsonLanguage.lexer())
+        val jsonExact = Highlighter(TextBuffer(jsonBuffer.text), JsonLanguage.lexer()).also { it.readUpTo(jsonBuffer.lineCount - 1) }
+        jsonHighlighter.tokens(jsonBuffer.lineCount - 1)
+        readAll(jsonHighlighter)
+        assertContentEquals(jsonExact.tokens(jsonBuffer.lineCount - 1), jsonHighlighter.tokens(jsonBuffer.lineCount - 1))
+        assertContentEquals(jsonExact.tokens(5_000), jsonHighlighter.tokens(5_000))
+        assertContentEquals(jsonExact.tokens(10_000), jsonHighlighter.tokens(10_000))
+        // Edit near top invalidates and re-stabilizes cleanly.
+        jsonBuffer.replace(Place(10, 0), Place(10, 0), "\"unclosed")
+        jsonHighlighter.tokens(jsonBuffer.lineCount - 1)
+        readAll(jsonHighlighter)
+        val afterEdit = Highlighter(TextBuffer(jsonBuffer.text), JsonLanguage.lexer()).also { it.readUpTo(jsonBuffer.lineCount - 1) }
+        assertContentEquals(afterEdit.tokens(10), jsonHighlighter.tokens(10))
+        assertContentEquals(afterEdit.tokens(10_000), jsonHighlighter.tokens(10_000))
+        assertContentEquals(afterEdit.tokens(jsonBuffer.lineCount - 1), jsonHighlighter.tokens(jsonBuffer.lineCount - 1))
+    }
 }
