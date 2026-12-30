@@ -160,4 +160,26 @@ class FileTreeScreenTest {
         assertEquals(null, blocked)
         assertEquals(listOf("Notes.txt", "other.txt"), Disk.list(dir).map { it.name }.sorted())
     }
+
+    @Test
+    fun renamingExpandedDirectoryKeepsItExpandedAndSelected() {
+        write("alpha/child.txt")
+        write("zeta.txt")
+        shown {
+            rowsShow(2)
+            row(0)
+            // alpha opens: child.txt lies under it, followed by zeta.txt.
+            rowsShow(3)
+            tap(KeyEvent.VK_F2)
+            type("beta")
+            tap(KeyEvent.VK_ENTER, '\n')
+            renderUntil("renamed directory stays expanded with child visible") {
+                Disk.exists(dir.resolve("beta/child.txt")) && !Disk.exists(dir.resolve("alpha"))
+            }
+            rowsShow(3)
+            // Delete acts on the still-selected renamed directory beta (not the stale alpha path).
+            renderUntil("Delete targets renamed beta") { tap(KeyEvent.VK_DELETE, '\u007f'); deleting.isNotEmpty() }
+            assertEquals("beta", deleting.first().name)
+        }
+    }
 }
