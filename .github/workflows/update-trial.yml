@@ -36,6 +36,19 @@ jobs:
               run: sudo apt-get update && sudo apt-get install -y xvfb libegl1 libegl-mesa0 libgl1-mesa-dri openbox xdotool imagemagick
             - if: runner.os == 'Windows'
               run: .github/scripts/windows-opengl.sh
+            - name: What a bundle's signature stands on
+              if: runner.os == 'macOS'
+              run: |
+                  set +e; d=$(mktemp -d); cd "$d"; mkdir -p a/T.app/Contents/MacOS/words
+                  cp /bin/echo a/T.app/Contents/MacOS/T; echo word > a/T.app/Contents/MacOS/words/list.txt
+                  printf '<?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleExecutable</key><string>T</string><key>CFBundleIdentifier</key><string>t.t</string></dict></plist>' > a/T.app/Contents/Info.plist
+                  codesign --force --deep --sign - a/T.app; xattr -lr a/T.app | cut -c1-80 | head
+                  v() { echo "== $1"; codesign --verify --deep --strict --verbose=4 "$2"; echo "says $?"; }
+                  v signed a/T.app
+                  mkdir b; cp -RX a/T.app b/; v "copied without attributes" b/T.app
+                  ditto a c; v "copied by ditto" c/T.app
+                  ditto -c -k --keepParent c/T.app t.zip; ditto -x -k t.zip e; v "zipped and unpacked by ditto" e/T.app
+                  true
             - name: A key of this run's own
               run: |
                   ./gradlew $FLAGS -I .github/update-trial/tool.init.gradle.kts :ditto-ide-app:trialTool :ditto-ide-app:smokePluginJar
@@ -73,4 +86,4 @@ jobs:
               if: always()
               run: |
                   cd build/trial/shots
-                  for f in *.png; do echo "PICTURE $f"; base64 "$f" | tr -d '\r\n' | fold -w 4000; echo; echo "END $f"; done
+                  for f in *.png; do echo "PICTURE $f"; base64 < "$f" | tr -d '\r\n' | fold -w 4000; echo; echo "END $f"; done

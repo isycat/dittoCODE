@@ -763,18 +763,27 @@ val nativeImage by tasks.registering(Sync::class) {
  * makes is one program already, build/package-native/ditto-ide.app.
  */
 val singleIdeNative = if (System.getProperty("os.name").startsWith("Mac")) {
-    tasks.register<Sync>("singleIdeNative") {
+    tasks.register("singleIdeNative") {
         description = "Writes the native dittoCODE's bundle as the program that ships."
         group = "distribution"
-        from(nativeImage)
-        into(layout.buildDirectory.dir("package-native"))
-        // The class cache is refused over a jar's modified time here too (nativeImage).
         val image = nativeImage.map { it.destinationDir }
+        val shipped = layout.buildDirectory.dir("package-native").map { it.asFile }
+        inputs.files(nativeImage)
+        outputs.dir(shipped)
         doLast {
-            val from = image.get()
-            from.walkTopDown().filter { it.isFile }.forEach { source ->
-                Files.setLastModifiedTime(destinationDir.resolve(source.relativeTo(from).path).toPath(), Files.getLastModifiedTime(source.toPath()))
+            fun run(vararg command: String) {
+                val process = ProcessBuilder(*command).redirectErrorStream(true).start()
+                val log = process.inputStream.bufferedReader().readText()
+                check(process.waitFor() == 0) { "${command.joinToString(" ")} failed:\n$log" }
             }
+            // By Apple's own tool, not Gradle's copy: the signatures of what is no program in Contents/MacOS (fonts, pictures,
+            // word lists) are in the files' attributes, which Gradle leaves behind. It keeps the files' times too, over
+            // which the class cache is refused (nativeImage).
+            val to = shipped.get()
+            check(to.deleteRecursively()) { "$to could not be emptied" }
+            run("/usr/bin/ditto", image.get().path, to.path)
+            // As a dittoCODE checks its next version before it takes it (toolkit.updates): one that fails here would never be updated to.
+            for (bundle in to.listFiles { file -> file.extension == "app" }.orEmpty()) run("/usr/bin/codesign", "--verify", "--deep", "--strict", "--verbose=4", bundle.path)
         }
     }
 } else {
