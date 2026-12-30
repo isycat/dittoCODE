@@ -100,6 +100,11 @@ internal class AnalysisLibrary(private val file: FilePath, private val propertie
     private val lock = SynchronizedObject()
     private val followed = LinkedHashSet<Pair<ServiceCodec<*>, List<Byte>>>()
 
+    /** Preloads the native analysis library and its GraalVM isolate off the UI thread so first Kotlin analysis starts sooner. */
+    fun warm() {
+        if (!gone && loaded == null) GlobalScope.launch { started() }
+    }
+
     /** Method [method] of [codec]'s service: its reply, or null where Java is to be asked. */
     suspend fun call(codec: ServiceCodec<*>, method: Int, request: ByteArray): ByteArray? {
         if (gone) return null

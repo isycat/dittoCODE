@@ -30,8 +30,7 @@ import toolkit.ui.keyCaps
 /** Gives the editor every language module dittoCODE ships with, including its optional in-process kotl support. */
 fun installDittoCodeLanguages() = LanguageModule.install(DittoLanguages.modules + KotlModule)
 
-/** Languages of the file(s) [args] open (or the opened directory's README), to warm beside window start. */
-internal fun openingLanguages(args: Array<String>): List<ditto.ide.code.Language> {
+private fun openingPaths(args: Array<String>): List<toolkit.files.FilePath> {
     val paths = ArrayList<toolkit.files.FilePath>(2)
     var skipNext = false
     for (arg in args) {
@@ -47,6 +46,12 @@ internal fun openingLanguages(args: Array<String>): List<ditto.ide.code.Language
         val path = toolkit.files.FilePath.of(arg)
         if (ditto.ide.Disk.exists(path)) paths += path
     }
+    return paths
+}
+
+/** Languages of the file(s) [args] open (or the opened directory's README), to warm beside window start. */
+internal fun openingLanguages(args: Array<String>): List<ditto.ide.code.Language> {
+    val paths = openingPaths(args)
     val given = paths.firstOrNull() ?: return emptyList()
     val file = given.takeIf { ditto.ide.Disk.isFile(it) }
     val dir = if (ditto.ide.Disk.isDirectory(given)) given else null
@@ -54,6 +59,23 @@ internal fun openingLanguages(args: Array<String>): List<ditto.ide.code.Language
     val target = file ?: then ?: dir?.let { ditto.ide.module.IdeDirectory.readmeOf(it) } ?: return emptyList()
     return listOf(ditto.ide.code.Language.forFile(target.name))
 }
+
+/** Whether [args] opens a Kotlin file or a Gradle directory, so native Kotlin analysis can pre-warm beside window startup. */
+internal fun opensKotlinOrGradle(args: Array<String>): Boolean {
+    val paths = openingPaths(args)
+    val given = paths.firstOrNull() ?: return false
+    val file = given.takeIf { ditto.ide.Disk.isFile(it) }
+    val dir = if (ditto.ide.Disk.isDirectory(given)) given else null
+    val then = paths.getOrNull(1)?.takeIf { file == null && ditto.ide.Disk.isFile(it) }
+    val targetFile = file ?: then
+    if (targetFile != null && (targetFile.name.endsWith(".kt", ignoreCase = true) || targetFile.name.endsWith(".kts", ignoreCase = true))) return true
+    if (dir != null) {
+        for (marker in GRADLE_MARKERS) if (ditto.ide.Disk.isFile(dir.resolve(marker))) return true
+    }
+    return false
+}
+
+private val GRADLE_MARKERS = arrayOf("settings.gradle.kts", "build.gradle.kts", "settings.gradle", "build.gradle")
 
 /**
  * The standalone IDE as a program on the editor-module host, the same on the JVM and natively: [name], working in a
