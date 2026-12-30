@@ -67,6 +67,21 @@ internal class CodeShaper : AutoCloseable {
     /** The font standing in for a face lacking a character, by the face and the fallback's typeface. */
     private val fallbacks = HashMap<Pair<Font, Int>, Font>()
 
+    /** Cached ASCII (0..127) glyph coverage per [Font], avoiding per-character native glyph lookups on ASCII code lines. */
+    private class AsciiCoverage(val covered: BooleanArray, val allCovered: Boolean)
+    private val asciiCoverage = HashMap<Font, AsciiCoverage>()
+
+    private fun asciiCoverageOf(font: Font): AsciiCoverage = asciiCoverage.getOrPut(font) {
+        val table = BooleanArray(128)
+        var all = true
+        for (cp in 0 until 128) {
+            val ok = Unicode.isSpaceOrControl(cp) || font.getUTF32Glyph(cp) != 0.toShort()
+            table[cp] = ok
+            if (!ok) all = false
+        }
+        AsciiCoverage(table, all)
+    }
+
     /** One thread at a time, in the order they asked: the view never waits behind a long line's thread for more than a span. */
     private val lock = fairLock()
 
@@ -85,20 +100,39 @@ internal class CodeShaper : AutoCloseable {
 
     private fun shapeAlone(text: String, font: Font, options: ShapingOptions, cuts: IntArray? = null): ShapedText {
         if (text.isEmpty()) return ShapedText(null, 0f, FloatArray(1))
-        val fonts = fontRuns(text, font)
-        val levels = bidiLevels(text)
-        val utf8 = if (shaperUsesUtf8 && hasNonAscii(text)) Utf8Map(text) else null
+        val nonAscii = hasNonAscii(text)
+        val fonts = if (!nonAscii) asciiFontRuns(text, font) else fontRuns(text, font)
+        val levels = if (!nonAscii) null else bidiLevels(text)
+        val utf8 = if (shaperUsesUtf8 && nonAscii) Utf8Map(text) else null
         val handler = Collector(text, fonts, cuts, utf8)
-        val fontRuns = fonts.map { FontRun(it.first, it.second) }
+        val fontRuns = if (fonts.size == 1) listOf(FontRun(fonts[0].first, fonts[0].second)) else fonts.map { FontRun(it.first, it.second) }
         val bidiRuns = bidiRuns(text, levels)
-        val scriptRuns = scriptRuns(text)
+        val scriptRuns = if (!nonAscii) listOf(ScriptRun(text.length, "Latn")) else scriptRuns(text)
         val languageRuns = listOf(LanguageRun(text.length, language))
         shaper.shape(text, fontRuns.iterator(), bidiRuns.iterator(), scriptRuns.iterator(), languageRuns.iterator(), options, Float.POSITIVE_INFINITY, handler)
         return handler.finish(levels)
     }
 
+    /** Fast font-run scan for ASCII-only text using cached 128-entry coverage table (zero native glyph queries when covered). */
+    private fun asciiFontRuns(text: String, font: Font): List<Pair<Int, Font>> {
+        val cov = asciiCoverageOf(font)
+        if (cov.allCovered) return listOf(text.length to font)
+        val table = cov.covered
+        val runs = ArrayList<Pair<Int, Font>>(1)
+        var current = font
+        for (i in text.indices) {
+            val cp = text[i].code
+            val chosen = if (table[cp]) font else fallback(font, cp)
+            if (chosen !== current && i > 0) runs += i to current
+            current = chosen
+        }
+        runs += text.length to current
+        return runs
+    }
+
     /** Spans of [text] by the font drawing them: [font], or the system's choice for characters it has no glyph for. */
     private fun fontRuns(text: String, font: Font): List<Pair<Int, Font>> {
+        val ascii = asciiCoverageOf(font).covered
         val runs = ArrayList<Pair<Int, Font>>(1)
         var current = font
         var i = 0
@@ -107,6 +141,7 @@ internal class CodeShaper : AutoCloseable {
             val next = i + (if (cp >= 0x10000) 2 else 1)
             // Marks and joiners stay with what they mark; whitespace and controls draw in the face.
             val chosen = when {
+                cp < 128 -> if (ascii[cp]) font else fallback(font, cp)
                 Unicode.isMark(cp) || cp == 0x200D || cp in 0xFE00..0xFE0F -> current
                 Unicode.isSpaceOrControl(cp) || font.getUTF32Glyph(cp) != 0.toShort() -> font
                 else -> fallback(font, cp)
@@ -162,7 +197,7 @@ internal class CodeShaper : AutoCloseable {
 
     /** Collects what the shaper gives into one blob, keeping each run's glyph positions and characters. */
     private class Collector(private val text: String, private val fonts: List<Pair<Int, Font>>, private val cuts: IntArray?, private val utf8: Utf8Map?) : RunHandler {
-        private val builder = TextBlobBuilder()
+        private val builder = if (cuts == null) TextBlobBuilder() else null
         // Where there are cuts, a builder a part, and whether each was given glyphs.
         private val partBuilders = cuts?.let { Array(it.size + 1) { TextBlobBuilder() } }
         private val partGlyphs = cuts?.let { BooleanArray(it.size + 1) }
@@ -197,7 +232,7 @@ internal class CodeShaper : AutoCloseable {
                     g = h
                 }
             } else if (glyphs.isNotEmpty()) {
-                builder.appendRunPosH(font, glyphs, xs, 0f)
+                builder!!.appendRunPosH(font, glyphs, xs, 0f)
             }
             runs += Placed(start, end, info.bidiLevel, x.toFloat(), (x + advance).toFloat(), xs, charClusters)
             x += advance
@@ -240,18 +275,46 @@ internal class CodeShaper : AutoCloseable {
             return lo
         }
 
+        private fun isStrictlyIncreasing(values: IntArray): Boolean {
+            for (i in 1 until values.size) if (values[i] <= values[i - 1]) return false
+            return true
+        }
+
         fun finish(levels: ByteArray?): ShapedText {
             val edges = FloatArray(text.length + 1) { x.toFloat() }
             for (run in runs) {
                 val rtl = run.level and 1 == 1
+                val clusters = run.clusters
+                if (!rtl && clusters.isNotEmpty() && isStrictlyIncreasing(clusters)) {
+                    // Fast path for LTR runs with distinct ascending clusters (no Int boxing, LinkedHashSet, or sort).
+                    val n = clusters.size
+                    work += n
+                    for (g in 0 until n) {
+                        val cluster = clusters[g]
+                        val end = if (g + 1 < n) clusters[g + 1] else run.end
+                        val left = run.xs[g]
+                        val right = if (g + 1 < n) run.xs[g + 1] else run.right
+                        val limit = minOf(end, text.length)
+                        work += limit - cluster
+                        val count = (end - cluster).coerceAtLeast(1)
+                        if (count == 1) {
+                            if (cluster < text.length) edges[cluster] = left
+                        } else {
+                            for (j in cluster until limit) {
+                                edges[j] = left + (j - cluster).toFloat() / count * (right - left)
+                            }
+                        }
+                    }
+                    continue
+                }
                 // The glyphs of each cluster, from the character it begins at to the next cluster's.
-                val starts = run.clusters.distinct().sorted().toIntArray()
+                val starts = clusters.distinct().sorted().toIntArray()
                 // Each glyph is placed in its cluster once: a line of many clusters takes time in step with its length.
                 val lefts = FloatArray(starts.size) { Float.MAX_VALUE }
                 val rights = FloatArray(starts.size) { -Float.MAX_VALUE }
-                work += run.clusters.size
-                for (g in run.clusters.indices) {
-                    val k = starts.search(run.clusters[g])
+                work += clusters.size
+                for (g in clusters.indices) {
+                    val k = starts.search(clusters[g])
                     lefts[k] = minOf(lefts[k], run.xs[g])
                     // Glyphs lie left to right whichever way the run reads: each reaches the next, the last the run's end.
                     rights[k] = maxOf(rights[k], if (g + 1 < run.xs.size) run.xs[g + 1] else run.right)
@@ -276,10 +339,10 @@ internal class CodeShaper : AutoCloseable {
             if (partBuilders != null) {
                 val parts = Array(partBuilders.size) { if (partGlyphs!![it]) partBuilders[it].build() else null }
                 partBuilders.forEach { it.close() }
-                builder.close()
                 return ShapedText(null, x.toFloat(), edges, parts, work)
             }
-            return ShapedText(if (runs.any { it.xs.isNotEmpty() }) builder.build() else null, x.toFloat(), edges, work = work).also { builder.close() }
+            val single = builder!!
+            return ShapedText(if (runs.any { it.xs.isNotEmpty() }) single.build() else null, x.toFloat(), edges, work = work).also { single.close() }
         }
     }
 
@@ -295,6 +358,7 @@ internal class CodeShaper : AutoCloseable {
         shaper.close()
         for (font in fallbacks.values) font.close()
         fallbacks.clear()
+        asciiCoverage.clear()
         fonts()
     }
 
