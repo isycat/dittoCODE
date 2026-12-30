@@ -57,19 +57,32 @@ internal class TomlAnalysis(
     @Composable
     override fun Popups(layout: CodeLayoutInfo) = completion.Popup(layout)
 
-    /** The catalog read as the text stands, and the offset of [place] in it. */
-    private fun catalogAt(place: Place): Pair<ditto.ide.toml.TomlCatalog, Int> =
-        ditto.ide.toml.TomlCatalog.read(ditto.ide.toml.TomlTables.of(ditto.ide.toml.TomlSyntax.read(editor.text))) to editor.buffer.offsetOf(place)
+    private var cachedCatalogRevision = -1L
+    private var cachedCatalog: ditto.ide.toml.TomlCatalog? = null
+
+    /** The catalog read as the text stands (cached per buffer revision to avoid reparsing on every hover), and the offset of [place] in it. */
+    private fun catalogAt(place: Place): Pair<ditto.ide.toml.TomlCatalog, Int>? {
+        val revision = editor.buffer.revision
+        val parsed = if (cachedCatalogRevision == revision) {
+            cachedCatalog
+        } else {
+            val next = if (!CheckMemory.fits(editor.buffer.length, CheckMemory.TOML)) null
+            else ditto.ide.toml.TomlCatalog.read(ditto.ide.toml.TomlTables.of(ditto.ide.toml.TomlSyntax.read(LinesText(editor.buffer.snapshot(), editor.buffer.length))))
+            cachedCatalogRevision = revision
+            cachedCatalog = next
+            next
+        } ?: return null
+        return parsed to editor.buffer.offsetOf(place)
+    }
 
     /** Goes to the alias the reference at a place names, as IntelliJ goes from a `version.ref` to its version. */
     override val goToDefinition: ((Place) -> Unit)? get() = if (!catalog) null else { place ->
-        val (read, offset) = catalogAt(place)
-        read.definitionAt(offset)?.let { documents.jumpTo(editor, it.start) }
+        catalogAt(place)?.let { (read, offset) -> read.definitionAt(offset)?.let { documents.jumpTo(editor, it.start) } }
     }
 
     /** Lists the references to the catalog's alias at a place; the person is told where there are none. */
     override val findUsages: ((Place, Boolean) -> Unit)? get() = if (!catalog) null else { place, _ ->
-        val (read, offset) = catalogAt(place)
+        val (read, offset) = catalogAt(place) ?: return@get
         val found = read.aliasAt(offset)
         if (found == null) documents.tellAt(editor, "Nothing here to find the usages of".loc, Tone.Quiet) else {
             val (section, alias) = found
@@ -82,12 +95,12 @@ internal class TomlAnalysis(
     }
 
     override val linkable: (suspend (Place) -> Boolean)? get() = if (!catalog) null else { place ->
-        catalogAt(place).let { (read, offset) -> read.definitionAt(offset) != null }
+        catalogAt(place)?.let { (read, offset) -> read.definitionAt(offset) != null } == true
     }
 
     // A reference's name underlined whole under Ctrl, as IntelliJ underlines a version.ref.
     override val linkAt: ((Place) -> Pair<Place, Place>?)? get() = if (!catalog) null else { place ->
-        catalogAt(place).let { (read, offset) ->
+        catalogAt(place)?.let { (read, offset) ->
             read.referenceAt(offset)?.takeIf { read.definitionAt(offset) != null }?.let { editor.buffer.placeOf(it.start + 1) to editor.buffer.placeOf(it.end - 1) }
         }
     }
