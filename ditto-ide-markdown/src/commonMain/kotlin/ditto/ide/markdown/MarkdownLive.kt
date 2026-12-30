@@ -1612,9 +1612,13 @@ internal class LiveState(
     private var scrolling = false
 
     private fun scrollDelta(dy: Float) {
-        if (scrolling || dy == 0f) return
+        scrollDeltaConsumed(dy)
+    }
+
+    private fun scrollDeltaConsumed(dy: Float): Float {
+        if (scrolling || dy == 0f) return 0f
         scrolling = true
-        try {
+        return try {
             list.dispatchRawDelta(dy)
         } finally {
             scrolling = false
@@ -1674,7 +1678,53 @@ internal class LiveState(
         scrollDelta(dy)
     }
 
-    override fun command(editor: CodeEditor, id: String): Boolean = editor === this.editor && LiveKeys.command(this, id)
+    override fun command(editor: CodeEditor, id: String): Boolean {
+        if (editor !== this.editor) return false
+        return when (id) {
+            "page-down" -> page(down = true, extend = false)
+            "page-up" -> page(down = false, extend = false)
+            "select-page-down" -> page(down = true, extend = true)
+            "select-page-up" -> page(down = false, extend = true)
+            else -> LiveKeys.command(this, id)
+        }
+    }
+
+    /**
+     * Scrolls one viewport height first so the target page's leaves are composed and placed, then places the caret at
+     * the corresponding height in the new viewport (avoiding stepping past uncomposed items and avoiding double-scrolls).
+     */
+    private fun page(down: Boolean, extend: Boolean): Boolean {
+        if (editor.selections.size != 1) return false
+        val viewHeight = root?.size?.height?.toFloat()?.takeIf { it > 0f } ?: return false
+        val buffer = editor.buffer
+        val selection = editor.primary
+        val caret = if (!extend && !selection.empty) (if (!down) selection.start else selection.end) else selection.caret
+        val offset = buffer.offsetOf(caret)
+        if (tables.hiding(offset) != null) return false
+        val goal = if (selection.goal >= 0 && selection == pageGoalSelection) selection.goal else xOf(buffer, caret)
+        val caretBox = caretRect(caret)
+        val margin = lineHeight * 0.5f
+        val caretY = if (caretBox.top > -1e5f) (caretBox.top + caretBox.bottom) * 0.5f else if (down) margin else viewHeight - margin
+        val dy = linesInSight * lineHeight * if (down) 1f else -1f
+        val consumed = scrollDeltaConsumed(dy)
+        val target = if (abs(consumed) < 0.5f) {
+            if (down) buffer.end else Place.START
+        } else {
+            val targetY = (caretY + (dy - consumed)).coerceIn(margin, (viewHeight - margin).coerceAtLeast(margin))
+            val hit = placeAt(Offset(goal.toFloat(), targetY))
+            when {
+                hit != null && (if (down) hit > caret else hit < caret) -> hit
+                abs(consumed) < abs(dy) * 0.5f -> if (down) buffer.end else Place.START
+                else -> step(buffer, caret, linesInSight * if (down) 1 else -1, goal)
+            }
+        }
+        val nextSelection = if (extend) Selection(selection.anchor, target, goal) else Selection(target, target, goal)
+        pageGoalSelection = nextSelection
+        editor.select(listOf(nextSelection), 0)
+        return true
+    }
+
+    private var pageGoalSelection: Selection? = null
 
     // RowMoves.
 
