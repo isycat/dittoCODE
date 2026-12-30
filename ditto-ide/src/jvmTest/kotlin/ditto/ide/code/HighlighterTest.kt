@@ -571,4 +571,25 @@ class HighlighterTest {
             "lines strictly above the edit must hit cached guesses without walking backward or re-lexing",
         )
     }
+
+    @Test
+    fun backgroundRunOverSnapshotHandlesEditsBeforeInsideAndAfterCatchUp() {
+        val text = (0 until 40_000).joinToString("\n") { i -> if (i % 100 == 0) "block_$i: |" else "  key_$i: \"val_$i\"" }
+        val buffer = TextBuffer(text)
+        val highlighter = Highlighter(buffer, YamlLanguage.lexer())
+        // Start a background run across > RUN_MOST lines.
+        holdingLongLines(LongLines.reader) {
+            highlighter.tokens(buffer.lineCount - 1)
+            assertTrue(!highlighter.caughtUp)
+            // Edit inside the queued first batch invalidates the run cleanly.
+            buffer.replace(Place(10, 0), Place(10, 0), "# comment\n")
+        }
+        readAll(highlighter)
+        val exact = Highlighter(TextBuffer(buffer.text), YamlLanguage.lexer()).also { it.readUpTo(buffer.lineCount - 1) }
+        for (line in listOf(0, 10, 11, 16_384, 32_768, buffer.lineCount - 1)) {
+            assertContentEquals(exact.tokens(line), highlighter.tokens(line), "line $line after catch-up")
+        }
+        highlighter.close()
+        exact.close()
+    }
 }

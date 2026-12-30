@@ -99,7 +99,13 @@ class FindState(private val editor: CodeEditor) {
     fun open(replace: Boolean) {
         val selection = editor.primary
         if (!selection.empty && selection.start.line == selection.end.line) {
-            val words = shown?.words(editor.text, editor.buffer.offsetOf(selection.start), editor.buffer.offsetOf(selection.end))
+            val words = shown?.let { view ->
+                if (editor.buffer.length <= MAX_SYNC_SHOWN_CHARS) {
+                    view.words(editor.text, editor.buffer.offsetOf(selection.start), editor.buffer.offsetOf(selection.end))
+                } else {
+                    view.words(editor.buffer.line(selection.start.line), selection.start.column, selection.end.column)
+                }
+            }
             query = query.copy(text = words ?: editor.selected(selection))
         }
         from = editor.buffer.offsetOf(selection.start)
@@ -151,8 +157,9 @@ class FindState(private val editor: CodeEditor) {
         val query = query
         val shown = shown
         val matches = if (shown != null) {
-            val text = editor.text
-            withContext(Dispatchers.Default) { shown.search(text, query) }
+            val lines = editor.buffer.snapshot()
+            val length = editor.buffer.length
+            withContext(Dispatchers.Default) { shown.search(ditto.ide.code.joined(lines, length), query) }
         } else {
             // Snapshot lines without joining the whole file on the UI thread (0-copy on huge files).
             val lines = editor.buffer.snapshot()
@@ -334,6 +341,10 @@ class FindState(private val editor: CodeEditor) {
             else -> return false
         }
         return true
+    }
+
+    private companion object {
+        private const val MAX_SYNC_SHOWN_CHARS = 1 shl 18
     }
 }
 

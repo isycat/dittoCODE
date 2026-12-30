@@ -85,4 +85,20 @@ class LanguageServiceEdgesTest {
         assertTrue(found > 20, "$found")
         for ((line, column) in listOf("plain text" to 5, "a: b" to 0, "a: 2 * 3" to 8, "x: *base" to 2)) assertFalse(YamlAnchors.mayBeAt(line, column), line)
     }
+
+    @Test
+    fun yamlAnchorsOnLargeFileOnlyLexThroughQueriedLine() {
+        val head = "a: &base 1\nb: *base\n"
+        val filler = "k: value\n".repeat(40_000) // > 256 KB
+        val tail = "c: *base\n"
+        val text = head + filler + tail
+        val firstAlias = head.indexOf("base", startIndex = head.indexOf('*'))
+        assertEquals(firstAlias until firstAlias + 4, YamlAnchors.aliasRange(text, firstAlias + 1))
+        assertEquals("base", YamlAnchors.definitionAt(text, firstAlias + 1)?.name)
+        assertEquals(listOf("base"), YamlAnchors.offers(head + "d: *\n" + filler, head.length + 4)?.second)
+
+        val tailAlias = head.length + filler.length + 4
+        assertEquals(tailAlias until tailAlias + 4, YamlAnchors.aliasRange(text, tailAlias + 1))
+        assertEquals("base", YamlAnchors.definitionAt(text, tailAlias + 1)?.name)
+    }
 }

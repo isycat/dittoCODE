@@ -37,13 +37,13 @@ fun RunChecks(document: CodeDocument, marks: DocumentMarks, memory: Int, checks:
             snapshotFlow { editor.revision }.collectLatest { revision ->
                 if (!first) delay(CodeViewState.FOLD_PAUSE_MILLIS)
                 first = false
-                val lines = editor.buffer.snapshot()
                 val length = editor.buffer.length
                 if (!CheckMemory.fits(length, memory)) {
                     marks.problems = Anchored.none()
                     document.hasErrors = false
                     return@collectLatest
                 }
+                val lines = editor.buffer.snapshot()
                 val (built, hasErrors) = withContext(Dispatchers.Default) {
                     val text = LinesText(lines, length, coroutineContext[Job])
                     val found = checks(text)

@@ -357,19 +357,34 @@ class KotlinAnalysis(
         return files
     }
 
-    /** Whether [lastOwn] already holds every own-module source of [sources] parsed whole, so [analyse] can reuse it without rebuilding. */
-    private fun reusesWholeOwn(sources: List<Source>): Boolean {
-        val kept = lastOwn ?: return false
-        if (!kept.whole || kept.bodyMutated) return false
-        val trees = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<KtFile, Boolean>()).apply { addAll(kept.files) }
+    /**
+     * If [lastOwn] is unmutated and holds every own-module source of [sources] with the same name and text (and parsed
+     * whole wherever [wholeFiles] asks for bodies), returns the mapping from [sources] index to [lastOwn]'s exact
+     * [KtFile] so [ownModule] reuses [lastOwn] without rebuilding.
+     */
+    private fun matchLastOwn(sources: List<Source>, wholeFiles: BooleanArray): Map<Int, KtFile>? {
+        val kept = lastOwn ?: return null
+        if (kept.bodyMutated || kept.texts.size != kept.files.size) return null
+        val byKey = HashMap<Pair<String, String>, ArrayDeque<KtFile>>(kept.files.size * 2)
+        for (j in kept.files.indices) byKey.getOrPut(kept.texts[j]) { ArrayDeque(1) }.addLast(kept.files[j])
+        val matched = HashMap<Int, KtFile>(kept.files.size * 2)
         var ownCount = 0
-        for (source in sources) {
+        for (i in sources.indices) {
+            val source = sources[i]
             if (source.module != null) continue
             ownCount++
-            val tree = parsedLast[Parsed(null, source.name, source.text, whole = true)] ?: return false
-            if (tree !in trees) return false
+            val queue = byKey[source.name to source.text] ?: return null
+            if (queue.isEmpty()) return null
+            val candidate = if (wholeFiles[i]) {
+                val whole = queue.firstOrNull { it.getUserData(FULL_SOURCE_TEXT) == null } ?: return null
+                queue.remove(whole)
+                whole
+            } else {
+                queue.removeFirst()
+            }
+            matched[i] = candidate
         }
-        return ownCount == kept.files.size
+        return if (ownCount == kept.files.size) matched else null
     }
 
     // The libraries' sessions (the classpath's and the JDK's classes, or the klibs'), made once and kept, so what they
@@ -772,15 +787,20 @@ class KotlinAnalysis(
         }
         val sources = listOf(target) + others
         val whole = wholeModules(sources) { false }
-        val ownWhole = reusesWholeOwn(sources)
-        var all = parsedAll(sources, whole, ownWhole = ownWhole, keep = !passing)
+        val wholeFiles = BooleanArray(sources.size) { i -> sources[i].module.let { if (it == null) i == 0 else it in whole } }
+        val reused = matchLastOwn(sources, wholeFiles)
+        if (reused != null) for ((i, kt) in reused) wholeFiles[i] = kt.getUserData(FULL_SOURCE_TEXT) == null
+        var all = parsedAll(sources, wholeFiles, keep = !passing)
+        if (reused != null) for ((i, kt) in reused) all[i] = kt
         var file = all[0]
         val sessions = moduleSessions(sources, all, whole, stop)
         val sessionsMade = System.nanoTime()
         val reporter = DiagnosticsCollectorImpl()
         // Every file's declarations are resolved, so the target's references to them resolve, but only the target's
         // bodies; only the target is checked, as only its diagnostics show.
-        var own = ownModule(sources, all, sessions, ownWhole = ownWhole, keep = !passing, stop = stop)
+        val ownAllWhole = sources.indices.all { i -> sources[i].module != null || wholeFiles[i] }
+        val ownPeerBodies = sources.indices.any { i -> i > 0 && sources[i].module == null && wholeFiles[i] }
+        var own = ownModule(sources, all, sessions, ownWhole = ownAllWhole, peerBodies = ownPeerBodies, keep = !passing, stop = stop)
         // Code of a dialect with a compiler of its own is checked by that compiler too, over the module's IR, as
         // compiling it would: every file's body is resolved with the target's (its code may use other files'
         // declarations, and abstract classes give theirs to the objects deriving them).
@@ -794,7 +814,7 @@ class KotlinAnalysis(
                 all = parsedAll(sources, whole, ownWhole = true, keep = !passing)
                 file = all[0]
             }
-            own = ownModule(sources, all, sessions, ownWhole = needsWhole || ownWhole, keep = !passing, stop = stop)
+            own = ownModule(sources, all, sessions, ownWhole = needsWhole || ownAllWhole, peerBodies = needsWhole || ownPeerBodies, keep = !passing, stop = stop)
         }
         val session = own.session
         val scopeSession = own.scope
@@ -866,7 +886,7 @@ class KotlinAnalysis(
     @OptIn(org.jetbrains.kotlin.fir.declarations.ResolveStateAccess::class)
     private fun tryIncremental(target: Source, others: List<Source>, stop: () -> Boolean, started: Long): Resolved? {
         val prev = inBlock ?: return null
-        if (prev.name != target.name || prev.text == target.text || (prev.own !== lastOwn && (prev.own.whole || lastOwn?.whole != true)) || prev.own.isInParts()) return null
+        if (prev.name != target.name || prev.text == target.text || (prev.own !== lastOwn && (prev.own.hasPeerBodies || lastOwn?.hasPeerBodies != true)) || prev.own.resolution.isInParts(prev.fir)) return null
         if (others.size != prev.others.size) return null
         for (i in others.indices) {
             val o = others[i]
@@ -1047,7 +1067,7 @@ class KotlinAnalysis(
     @Synchronized
     internal fun cachedResolved(target: Source, others: List<Source>): Resolved? {
         val prev = inBlock ?: return null
-        if (prev.name != target.name || prev.text != target.text || (prev.own !== lastOwn && (prev.own.whole || lastOwn?.whole != true)) || prev.own.isInParts()) return null
+        if (prev.name != target.name || prev.text != target.text || (prev.own !== lastOwn && (prev.own.hasPeerBodies || lastOwn?.hasPeerBodies != true)) || prev.own.resolution.isInParts(prev.fir)) return null
         return if (sameNonDependentOthers(prev.others, others)) prev.resolved else null
     }
 
@@ -1060,7 +1080,7 @@ class KotlinAnalysis(
     @OptIn(org.jetbrains.kotlin.fir.declarations.ResolveStateAccess::class)
     private fun tryIncrementalPassing(target: Source, others: List<Source>, stop: () -> Boolean, started: Long): Resolved? {
         val prev = inBlock ?: return null
-        if (prev.name != target.name || (prev.own !== lastOwn && (prev.own.whole || lastOwn?.whole != true)) || prev.own.isInParts()) return null
+        if (prev.name != target.name || (prev.own !== lastOwn && (prev.own.hasPeerBodies || lastOwn?.hasPeerBodies != true)) || prev.own.resolution.isInParts(prev.fir)) return null
         if (others.size != prev.others.size) return null
         for (i in others.indices) {
             val o = others[i]
@@ -1157,7 +1177,7 @@ class KotlinAnalysis(
     private class Made(
         val use: Module.Use?, val whole: Boolean, val texts: List<Pair<String, String>>, val over: List<FirSession>,
         val files: List<KtFile>, val fir: List<FirFile>, val session: FirSession, val scope: ScopeSession, val resolution: KotlinLazyResolution,
-        val plugins: Plugins?,
+        val plugins: Plugins?, val hasPeerBodies: Boolean = whole,
     ) {
         /** True once an in-block edit mutated a function body in [fir]; full-module/usage callers rebuild fresh. */
         var bodyMutated: Boolean = false
@@ -1368,20 +1388,29 @@ class KotlinAnalysis(
      * [keep]. The first file's declarations stand before others' of the same name and kind, as in a directory of loose
      * files that belong to no one program: where it has such, a module made for another file is not its.
      */
-    private fun ownModule(sources: List<Source>, parsed: List<KtFile>, sessions: Sessions, ownWhole: Boolean = true, keep: Boolean, stop: () -> Boolean): Made {
-        val files = parsed.filterIndexed { i, _ -> !sources[i].dependency }
+    private fun ownModule(
+        sources: List<Source>, parsed: List<KtFile>, sessions: Sessions, ownWhole: Boolean = true, peerBodies: Boolean = ownWhole, keep: Boolean, stop: () -> Boolean,
+    ): Made {
+        val ownTexts = ArrayList<Pair<String, String>>()
+        val files = ArrayList<KtFile>()
+        for (i in sources.indices) {
+            if (!sources[i].dependency) {
+                ownTexts += sources[i].name to sources[i].text
+                files += parsed[i]
+            }
+        }
         val used = sessions.used
         val over = Module.Use.entries.flatMap(used::getValue)
         lastOwn?.takeIf { kept ->
             val trees = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<KtFile, Boolean>()).apply { addAll(kept.files) }
-            !kept.bodyMutated && (kept.whole || !ownWhole) &&
+            !kept.bodyMutated &&
                 files.size == kept.files.size && files.all { it in trees } && kept.over.size == over.size && over.indices.all { kept.over[it] === over[it] } &&
                 (files.isEmpty() || kept.files.first() === files.first() || !declaredTwice(files.first(), files))
         }?.let { return it }
         // Freed before another is made in its place, with the modules made over it.
         if (keep) {
             val keepInBlock = inBlock?.let { kept ->
-                !kept.own.bodyMutated && !kept.own.whole && ownWhole &&
+                !kept.own.bodyMutated && !kept.own.hasPeerBodies && peerBodies &&
                     sources.isNotEmpty() && kept.name == sources[0].name && kept.text == sources[0].text &&
                     kept.own.over.size == over.size && over.indices.all { kept.own.over[it] === over[it] } &&
                     sameNonDependentOthers(kept.others, sources, startIndex = 1)
@@ -1395,7 +1424,7 @@ class KotlinAnalysis(
         val session = sourceSession(
             used.getValue(Module.Use.DEPENDENCY), rootName, used.getValue(Module.Use.FRIEND), used.getValue(Module.Use.DEPENDS_ON), moduleLibraries,
         )
-        return made(null, ownWhole, emptyList(), over, files, session, stop).also { if (keep) lastOwn = it }
+        return made(null, ownWhole, ownTexts, over, files, session, stop, hasPeerBodies = peerBodies).also { if (keep) lastOwn = it }
     }
 
     /** Whether another of [files] declares what [file] does at its top level: a class of the same name, or a function or property that would be called the same. */
@@ -1415,11 +1444,14 @@ class KotlinAnalysis(
     }
 
     /** The module of [files] in [session], over the sessions [over]: its trees built, its declarations resolved. */
-    private fun made(use: Module.Use?, whole: Boolean, texts: List<Pair<String, String>>, over: List<FirSession>, files: List<KtFile>, session: FirSession, stop: () -> Boolean, plugins: Plugins? = null): Made {
+    private fun made(
+        use: Module.Use?, whole: Boolean, texts: List<Pair<String, String>>, over: List<FirSession>, files: List<KtFile>, session: FirSession,
+        stop: () -> Boolean, plugins: Plugins? = null, hasPeerBodies: Boolean = whole,
+    ): Made {
         KotlinFailures.of(session)
         val fir = buildFir(session, files, stop)
         val (scope, resolution) = resolveDeclarations(session, fir, stop)
-        return Made(use, whole, texts, over, files, fir, session, scope, resolution, plugins)
+        return Made(use, whole, texts, over, files, fir, session, scope, resolution, plugins, hasPeerBodies)
     }
 
     /**
@@ -1497,10 +1529,15 @@ class KotlinAnalysis(
     @Synchronized
     fun analyseModule(sources: List<Source>, bodies: (Int) -> Boolean = { true }, stop: () -> Boolean = { false }): List<Resolved> {
         val whole = wholeModules(sources, bodies)
-        val ownWhole = sources.indices.any { it > 0 && sources[it].module == null && bodies(it) } || reusesWholeOwn(sources)
-        val files = parsedAll(sources, whole, ownWhole = ownWhole)
+        val wholeFiles = BooleanArray(sources.size) { i -> sources[i].module.let { if (it == null) (i == 0 || bodies(i)) else it in whole } }
+        val reused = matchLastOwn(sources, wholeFiles)
+        if (reused != null) for ((i, kt) in reused) wholeFiles[i] = kt.getUserData(FULL_SOURCE_TEXT) == null
+        val files = parsedAll(sources, wholeFiles)
+        if (reused != null) for ((i, kt) in reused) files[i] = kt
         val before = moduleSessions(sources, files, whole, stop)
-        val own = ownModule(sources, files, before, ownWhole = ownWhole, keep = true, stop = stop)
+        val ownAllWhole = sources.indices.all { i -> sources[i].module != null || wholeFiles[i] }
+        val ownPeerBodies = sources.indices.any { i -> i > 0 && sources[i].module == null && wholeFiles[i] }
+        val own = ownModule(sources, files, before, ownWhole = ownAllWhole, peerBodies = ownPeerBodies, keep = true, stop = stop)
         for (file in own.files) before.ofFile[file] = own
         val sessions = if (sources.none { it.module?.use == Module.Use.DEPENDENT }) before else moduleSessions(sources, files, whole, stop, before to own.session)
         return files.mapIndexed { i, file ->
@@ -1533,20 +1570,19 @@ class KotlinAnalysis(
         sources: List<Source>, mentions: KotlinMentions?, at: Int? = null, within: (Int) -> Boolean, next: (Int) -> Boolean = within, stop: () -> Boolean = { false },
     ): List<Resolved?> = releasedOnFailure {
         val whole = wholeModules(sources, next)
-        val ownWhole = sources.indices.any { it > 0 && sources[it].module == null && (within(it) || next(it)) } || reusesWholeOwn(sources)
+        val allOwnRequested = mentions == null && sources.indices.any { it > 0 && sources[it].module == null && (within(it) || next(it)) }
         val wholeFiles = BooleanArray(sources.size) { i ->
             val module = sources[i].module
             when {
-                module == null -> i == 0 || ownWhole
-                module.use == Module.Use.DEPENDENT ->
-                    mentions == null || ((within(i) || next(i)) && mentions.mayBeIn(sources[i].name, sources[i].text, seesInternals(module)))
+                module == null -> i == 0 || allOwnRequested
+                module.use == Module.Use.DEPENDENT -> mentions == null
                 else -> module in whole
             }
         }
+        val reusedBefore = if (mentions == null) matchLastOwn(sources, wholeFiles) else null
+        if (reusedBefore != null) for ((i, kt) in reusedBefore) wholeFiles[i] = kt.getUserData(FULL_SOURCE_TEXT) == null
         val files = parsedAll(sources, wholeFiles)
-        val before = moduleSessions(sources, files, wholeFiles, stop)
-        val own = ownModule(sources, files, before, ownWhole = ownWhole, keep = true, stop = stop)
-        for (file in own.files) before.ofFile[file] = own
+        if (reusedBefore != null) for ((i, kt) in reusedBefore) files[i] = kt
         val using = mentions?.let { namesRead(files); if (stop()) throw java.util.concurrent.CancellationException("the analysis was stopped"); it.within(files, others = hasJava) }
         val mentionFiles = files.toList()
         // Of the modules that can use this one, those whose code asked for may: no other gives a use, but as what those are over.
@@ -1559,15 +1595,24 @@ class KotlinAnalysis(
             val module = sources[i].module
             val inFile = using.inFile(mentionFiles[i], seesInternals(module))
             matched[i] = inFile
-            if (inFile && module != null && module.use == Module.Use.DEPENDENT) {
-                may += module
+            if (inFile) {
+                if (module != null && module.use == Module.Use.DEPENDENT) may += module
                 if (!wholeFiles[i]) {
                     wholeFiles[i] = true
                     upgrade += i
                 }
             }
         }
-        // Rare case: a DEPENDENT file matched only through a cross-file typealias or alias; parse its bodies before building FIR.
+        // If lastOwn already holds every matched peer file parsed whole, reuse it directly and skip upgrading own files.
+        val reusedAfter = if (mentions != null) matchLastOwn(sources, wholeFiles) else null
+        if (reusedAfter != null) {
+            for ((i, kt) in reusedAfter) {
+                files[i] = kt
+                wholeFiles[i] = kt.getUserData(FULL_SOURCE_TEXT) == null
+            }
+            upgrade.removeAll { sources[it].module == null }
+        }
+        // Parse full bodies only for files that actually matched mentions (both own peers and dependent modules).
         if (upgrade.isNotEmpty()) {
             val upgraded = if (upgrade.size > 1) upgrade.associateWith { idx ->
                 val src = sources[idx]
@@ -1584,6 +1629,11 @@ class KotlinAnalysis(
                 files[idx] = tree
             }
         }
+        val before = moduleSessions(sources, files, wholeFiles, stop)
+        val ownAllWhole = sources.indices.all { i -> sources[i].module != null || wholeFiles[i] }
+        val ownPeerBodies = sources.indices.any { i -> i > 0 && sources[i].module == null && wholeFiles[i] }
+        val own = ownModule(sources, files, before, ownWhole = ownAllWhole, peerBodies = ownPeerBodies, keep = true, stop = stop)
+        for (file in own.files) before.ofFile[file] = own
         val sessions = if (may.isEmpty()) before else moduleSessions(sources, files, wholeFiles, stop, before to own.session, may::contains)
         files.mapIndexed { i, file ->
             if (i != 0 && (using == null || !matched[i])) return@mapIndexed null
@@ -1627,7 +1677,14 @@ class KotlinAnalysis(
                 ("typealias" in source.text && mentions.mayBeIn(source.name, source.text, internals = true))
         }
         if (!candidate) return false
-        val files = parsedAll(sources, wholeModules(sources, within), keep = false)
+        // KotlinMentions inspects declarations and FULL_SOURCE_TEXT, so blanked trees give identical results
+        // without parsing function bodies of every dependent module.
+        val wholeFiles = BooleanArray(sources.size) { i ->
+            val s = sources[i]
+            !parsedLast.containsKey(Parsed(s.module?.name, s.name, s.text, whole = false)) &&
+                parsedLast.containsKey(Parsed(s.module?.name, s.name, s.text, whole = true))
+        }
+        val files = parsedAll(sources, wholeFiles, keep = false)
         namesRead(files)
         val using = mentions.within(files, others = hasJava)
         return files.indices.any { within(it) && using.inFile(files[it], seesInternals(sources[it].module)) }

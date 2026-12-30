@@ -449,6 +449,7 @@ class Highlighter(private val buffer: TextBuffer, val lexer: Lexer) : AutoClosea
         val keepFrom = if (lexer.documentWide) 0 else maxOf(0, last - KEEP_NEAR)
         var state: Any = if (clean == 0) lexer.start else ends[clean - 1]!!
         var i = clean
+        var drained = 0
         while (i <= last) {
             val kept = tokens[i]
             if (kept != null && begins[i] == state) {
@@ -463,12 +464,17 @@ class Highlighter(private val buffer: TextBuffer, val lexer: Lexer) : AutoClosea
                 continue
             }
             // Many lines to read, by a lexer that may read away from the view: read on the long lines' thread, from
-            // the lines as they stand, each taken as it is read; until then they show what they last had.
+            // a copy-on-write snapshot, each taken as it is read without slicing or comparing buffer lines on the UI thread.
             if (deadline != Long.MAX_VALUE && (lexer.concurrent || lexer.rereadsApart) && !lexer.documentWide) {
                 val run = run
                 val k = if (run == null) -1 else i - run.first
-                if (run != null && k >= 0 && k < run.lines.size && run.lines[k] == buffer.line(i) && (if (k == 0) run.begin else run.ends[k - 1]) == state) {
+                if (run != null && k >= 0 && k < run.count && (if (k == 0) run.begin else run.ends[k - 1]) == state) {
                     if (k >= run.done) {
+                        if (i > 0 && ends[i - 1] == null) ends[i - 1] = state
+                        clean = i
+                        return false
+                    }
+                    if ((++drained and 255) == 0 && nanoTime() > deadline) {
                         if (i > 0 && ends[i - 1] == null) ends[i - 1] = state
                         clean = i
                         return false
@@ -494,6 +500,7 @@ class Highlighter(private val buffer: TextBuffer, val lexer: Lexer) : AutoClosea
                     }
                     state = end
                     i++
+                    if (k + 1 == run.count) this.run = null
                     if (was != null && was == end && i >= stableFrom && i < stableTo && stableTo - 1 <= last && ends[stableTo - 1] != null) {
                         i = stableTo
                         state = ends[i - 1]!!
@@ -507,7 +514,7 @@ class Highlighter(private val buffer: TextBuffer, val lexer: Lexer) : AutoClosea
                     run?.stopped = true
                     val count = minOf(last - i + 1, RUN_MOST)
                     val runKeepFrom = maxOf(0, keepFrom - i)
-                    this.run = Run(i, Array(count) { buffer.line(i + it) }, state, runKeepFrom).also { job -> LongLines.reader.execute { job.read(lexer) } }
+                    this.run = Run(i, i, count, buffer.snapshot(), state, runKeepFrom).also { job -> LongLines.reader.execute { job.read(lexer) } }
                     if (i > 0 && ends[i - 1] == null) ends[i - 1] = state
                     clean = i
                     return false
@@ -687,12 +694,20 @@ class Highlighter(private val buffer: TextBuffer, val lexer: Lexer) : AutoClosea
     private var reading: LongRead? = null
 
     /**
-     * Lines from [first] on, as they stood ([lines]), read on [LongLines.reader] from the state [begin]: each line's
-     * spans and end state, [done] of them so far; [stopped] where an edit or a later run made it of no more use.
+     * [count] lines from [first] on, read from a copy-on-write [snapshot] starting at [snapshotFirst] on
+     * [LongLines.reader] from the state [begin]: each line's spans and end state, [done] of them so far; [stopped]
+     * where an edit or a later run made it of no more use.
      */
-    private class Run(var first: Int, val lines: Array<String>, val begin: Any, private val keepTokensFrom: Int = 0) {
-        val tokens = arrayOfNulls<IntArray>(lines.size)
-        val ends = arrayOfNulls<Any>(lines.size)
+    private class Run(
+        var first: Int,
+        private val snapshotFirst: Int,
+        val count: Int,
+        private val snapshot: List<String>,
+        val begin: Any,
+        private val keepTokensFrom: Int = 0,
+    ) {
+        val tokens = arrayOfNulls<IntArray>(count)
+        val ends = arrayOfNulls<Any>(count)
         @Volatile var thrown: Throwable? = null
 
         @Volatile
@@ -704,18 +719,19 @@ class Highlighter(private val buffer: TextBuffer, val lexer: Lexer) : AutoClosea
         fun read(lexer: Lexer) {
             var state = begin
             val out = LineTokens()
-            for (k in lines.indices) {
+            for (k in 0 until count) {
                 if (stopped) return
+                val line = snapshot[snapshotFirst + k]
                 out.clear()
                 val end = try {
-                    lexer.line(lines[k], state, out)
+                    lexer.line(line, state, out)
                 } catch (failed: Throwable) {
                     // As on the view's thread, a line that will not read shows plain and leaves the state as it was.
                     thrown = failed
                     out.clear()
                     state
                 }
-                if (k >= keepTokensFrom || lines[k].length > LaidLine.LONG_LINE) tokens[k] = out.toArray()
+                if (k >= keepTokensFrom || line.length > LaidLine.LONG_LINE) tokens[k] = out.toArray()
                 ends[k] = end
                 state = end
                 done = k + 1
@@ -839,7 +855,7 @@ class Highlighter(private val buffer: TextBuffer, val lexer: Lexer) : AutoClosea
         // A run reading lines the change touched, or after them, reads what no longer stands; one wholly after them
         // moves with them.
         run?.let { job ->
-            if (first < job.first + job.lines.size) {
+            if (first < job.first + job.count) {
                 if (change.oldEnd.line < job.first) job.first += delta else {
                     job.stopped = true
                     run = null
@@ -938,8 +954,8 @@ class Highlighter(private val buffer: TextBuffer, val lexer: Lexer) : AutoClosea
         /** For [Lexer.rereadsApart] lexers (TextMate), stay synchronous across a first viewport and offload long jumps. */
         const val RUN_APART_LINES = 256
 
-        /** The most lines one run on that thread takes, so the frame that starts it copies only so many. */
-        const val RUN_MOST = 16_384
+        /** The most lines one background run reads per batch from a copy-on-write snapshot. */
+        const val RUN_MOST = 32_768
     }
 
     override fun close() {
