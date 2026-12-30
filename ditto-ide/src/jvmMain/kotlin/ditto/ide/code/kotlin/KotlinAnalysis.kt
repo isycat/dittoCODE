@@ -688,6 +688,26 @@ class KotlinAnalysis(
 
         internal var incrementalHints: IncrementalHints? = null
 
+        /** Base (before-resolve + semantic) colour marks for this analysis, reused on calm passes and incremental edits. */
+        internal class BaseMarks(
+            val lambdaBraces: Boolean,
+            val before: List<KotlinColours.Mark>,
+            val semantic: List<KotlinColours.Mark>,
+        )
+
+        internal var cachedBaseMarks: BaseMarks? = null
+
+        /** Previous base colour marks and the edited body slice for O(edited body) incremental colouring. */
+        internal class IncrementalMarks(
+            val previous: BaseMarks,
+            val oldStart: Int,
+            val oldEnd: Int,
+            val newBody: org.jetbrains.kotlin.psi.KtExpression,
+            val delta: Int,
+        )
+
+        internal var incrementalMarks: IncrementalMarks? = null
+
         /** Returns [psi] mapped into the current [file], or [psi] itself when unchanged. */
         internal fun psiOf(psi: PsiElement): PsiElement = psiRemap?.get(psi) ?: psi
     }
@@ -930,6 +950,9 @@ class KotlinAnalysis(
         resolved.psiRemap = nextRemap
         prev.resolved.cachedHints?.let { prevHints ->
             resolved.incrementalHints = Resolved.IncrementalHints(prevHints, edit.oldBodyStart, edit.oldBodyEnd, newBody, edit.newBodyEnd - edit.oldBodyEnd)
+        }
+        prev.resolved.cachedBaseMarks?.let { prevMarks ->
+            resolved.incrementalMarks = Resolved.IncrementalMarks(prevMarks, edit.oldBodyStart, edit.oldBodyEnd, newBody, edit.newBodyEnd - edit.oldBodyEnd)
         }
         KotlinIncremental.copyOutsideMaps(prev.resolved, resolved, oldToNew)
         indexElement(resolved, newFirBlock, emptySet())

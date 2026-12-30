@@ -651,6 +651,7 @@ class KotlinIncrementalTest {
         KotlinAnalysis(stdlib).use { incAnalysis ->
             KotlinAnalysis(stdlib).use { fullAnalysis ->
                 val hintHitsBefore = KotlinParameterHints.incrementalHintHits
+                val markHitsBefore = KotlinColours.incrementalMarkHits
                 val r0Inc = assertNotNull(incAnalysis.analyse(KotlinAnalysis.Source(name, initial), emptyList(), incremental = true))
                 val r0Full = assertNotNull(fullAnalysis.analyse(KotlinAnalysis.Source(name, initial), emptyList(), incremental = false))
                 assertParity("initial", r0Inc, r0Full)
@@ -662,6 +663,7 @@ class KotlinIncrementalTest {
                 assertEquals(1, incAnalysis.incrementalHits, "block getter edit must hit incremental path")
                 assertParity("blockGetter", r1Inc, r1Full)
                 assertEquals(hintHitsBefore + 1, KotlinParameterHints.incrementalHintHits, "block getter edit must reuse outside hints incrementally")
+                assertEquals(markHitsBefore + 1, KotlinColours.incrementalMarkHits, "block getter edit must reuse outside colour marks incrementally")
 
                 // 2. Edit expression-bodied getter.
                 val e2 = e1.replace("label + \":\" + raw", "label + \"=\" + doubled")
