@@ -149,7 +149,22 @@ actual object Disk {
 
     actual fun createDirectories(directory: FilePath) = disk { Files.createDirectories(directory.path) }
 
-    actual fun move(from: FilePath, to: FilePath) = disk { Files.move(from.path, to.path) }
+    actual fun move(from: FilePath, to: FilePath) = disk {
+        val src = from.path
+        val dst = to.path
+        val caseOnly = from.parent == to.parent &&
+            from.name != to.name &&
+            from.name.equals(to.name, ignoreCase = true) &&
+            Files.exists(src) &&
+            Files.exists(dst) &&
+            Files.isSameFile(src, dst)
+        if (caseOnly) {
+            // Files.move returns without renaming when source and target resolve to the same file on case-insensitive volumes.
+            if (!src.toFile().renameTo(dst.toFile())) throw java.io.IOException("Could not rename $from to $to")
+        } else {
+            Files.move(src, dst)
+        }
+    }
 
     actual fun copyTree(from: FilePath, to: FilePath) = disk { from.path.toFile().copyRecursively(to.path.toFile(), overwrite = false) }
 

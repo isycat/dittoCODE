@@ -143,4 +143,21 @@ class FileTreeScreenTest {
             assertEquals("b.txt", deleting.first().name)
         }
     }
+
+    @Test
+    fun renameAllowsCaseOnlyChangeAndStillRejectsExistingSibling() {
+        val notes = write("notes.txt")
+        write("other.txt")
+        onUi { host.open(notes) }
+        assertEquals("notes.txt", front)
+
+        val renamed = onUi { host.files.rename(notes, "Notes.txt") }
+        assertEquals(dir.resolve("Notes.txt"), renamed)
+        assertEquals(listOf("Notes.txt", "other.txt"), Disk.list(dir).map { it.name }.sorted())
+        assertEquals("Notes.txt", front)
+
+        val blocked = onUi { host.files.rename(dir.resolve("Notes.txt"), "other.txt") }
+        assertEquals(null, blocked)
+        assertEquals(listOf("Notes.txt", "other.txt"), Disk.list(dir).map { it.name }.sorted())
+    }
 }

@@ -102,4 +102,28 @@ class DiskWriteTest {
         assertFalse(Disk.holds(file, modified, "\r\n", encoding))
         assertFalse(Disk.holds(directory.resolve("missing.txt"), lines, "\r\n", encoding))
     }
+
+    @Test
+    fun moveSupportsCaseOnlyRenameOfFileAndDirectory() {
+        val lower = directory.resolve("notes.txt")
+        val upper = directory.resolve("Notes.txt")
+        Disk.write(lower, "hello")
+        Disk.move(lower, upper)
+        assertTrue(Disk.list(directory).any { it.name == "Notes.txt" }, "file rename kept exact case: ${Disk.list(directory)}")
+        assertEquals("hello", Disk.text(upper))
+
+        val lowerDir = directory.resolve("sub")
+        val upperDir = directory.resolve("Sub")
+        Disk.createDirectories(lowerDir)
+        Disk.write(lowerDir.resolve("inside.txt"), "ok")
+        Disk.move(lowerDir, upperDir)
+        assertTrue(Disk.list(directory).any { it.name == "Sub" }, "directory rename kept exact case: ${Disk.list(directory)}")
+        assertEquals("ok", Disk.text(upperDir.resolve("inside.txt")))
+
+        // Moving over a distinct existing file still fails.
+        val other = directory.resolve("other.txt")
+        Disk.write(other, "keep")
+        assertFailsWith<DiskFailure> { Disk.move(upper, other) }
+        assertEquals("keep", Disk.text(other))
+    }
 }

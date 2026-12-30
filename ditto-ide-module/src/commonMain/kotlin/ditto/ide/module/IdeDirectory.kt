@@ -101,8 +101,8 @@ class IdeDirectory internal constructor(private val context: DocumentContext, pr
 
     /** Gives [path] the name [name] beside it; its tabs follow it, each in its place. Null, and why said, where it cannot (a tab under it unsaved). */
     fun rename(path: FilePath, name: String): FilePath? {
-        if (name == path.name) return path
-        val to = checkedName(path.parent ?: return null, name) ?: return null
+        if (name.trim().trim('/', '\\') == path.name) return path
+        val to = checkedName(path.parent ?: return null, name, renaming = path) ?: return null
         val under = code.tabs.filter { it.file.startsWith(path) }
         under.firstOrNull { it.dirty }?.let {
             code.documents.tell("${it.title} has unsaved changes: save it before renaming ${path.name}", Tone.Warning)
@@ -112,6 +112,11 @@ class IdeDirectory internal constructor(private val context: DocumentContext, pr
             Disk.move(path, to)
             // The languages its files were set to follow them.
             ditto.ide.code.FileLanguages.shared.moved(path, to)
+            // Detach open documents whose path only changed case so code.open opens the renamed path rather than reusing the old-case document on case-insensitive FilePath equality.
+            for (tab in under) {
+                val moved = to.resolve(tab.file.relativeTo(path))
+                if (moved == tab.file && moved.text != tab.file.text) tab.document.close()
+            }
             val replaced = HashMap<FilePath, com.isycat.editormodule.extension.EditorDocument>()
             for (tab in under) {
                 val moved = to.resolve(tab.file.relativeTo(path))
@@ -172,13 +177,18 @@ class IdeDirectory internal constructor(private val context: DocumentContext, pr
     }
 
     /** [name] in [dir], where it is a name there that is not taken; null, and why said, where it is not. */
-    private fun checkedName(dir: FilePath, name: String): FilePath? {
+    private fun checkedName(dir: FilePath, name: String, renaming: FilePath? = null): FilePath? {
         val trimmed = name.trim().trim('/', '\\')
         val path = dir.resolve(trimmed)
+        val caseOnlyRename = renaming != null &&
+            renaming.parent == path.parent &&
+            renaming.name != path.name &&
+            renaming.name.equals(path.name, ignoreCase = true) &&
+            Disk.list(dir).none { it.name == path.name }
         return when {
             trimmed.isEmpty() -> null
             path == dir || !path.startsWith(dir) -> null.also { code.documents.tell("$name is not a name for a file there", Tone.Failed) }
-            Disk.exists(path) -> null.also { code.documents.tell("${path.relativeTo(dir)} is there already", Tone.Failed) }
+            !caseOnlyRename && Disk.exists(path) -> null.also { code.documents.tell("${path.relativeTo(dir)} is there already", Tone.Failed) }
             else -> path
         }
     }

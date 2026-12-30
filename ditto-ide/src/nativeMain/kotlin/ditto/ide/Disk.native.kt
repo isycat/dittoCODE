@@ -141,7 +141,11 @@ actual object Disk {
     actual fun createDirectories(directory: FilePath) = disk { systemFiles.makeDirectories(directory) }
 
     actual fun move(from: FilePath, to: FilePath) = disk {
-        if (systemFiles.kind(to) != null) throw DiskFailure("$to is there already")
+        val caseOnly = from.parent == to.parent &&
+            from.name != to.name &&
+            from.name.equals(to.name, ignoreCase = true) &&
+            from.parent?.let { parent -> runCatching { systemFiles.entries(parent).none { it.path.name == to.name } }.getOrDefault(false) } == true
+        if (!caseOnly && systemFiles.kind(to) != null) throw DiskFailure("$to is there already")
         systemFiles.move(from, to)
     }
 
