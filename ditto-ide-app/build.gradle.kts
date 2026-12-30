@@ -14,6 +14,7 @@ import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 import ditto.gradle.linuxFront
 import ditto.gradle.packagingToolJars
+import ditto.gradle.signReleaseTask
 import ditto.gradle.singleFileTask
 import ditto.gradle.thirdPartyNotices
 
@@ -366,6 +367,7 @@ val packageIde by tasks.registering(Exec::class) {
     val javaOptions = ideJavaOptions
     val analyzer = rustAnalyzerProgram
     val shippedSlangd = slangdProgram
+    val version = project.version.toString().removeSuffix("-SNAPSHOT")
     doFirst {
         files.delete(output.get().dir(imageName))
         executable = ditto.gradle.PinnedJava.command(gradleHome, "jpackage").absolutePath
@@ -413,6 +415,14 @@ val packageIde by tasks.registering(Exec::class) {
         // the Kotlin compiler, which a small one leaves cold.
         ditto.gradle.ClassArchive.train(image.asFile, "ditto-ide", temporaryDir.resolve("class-cache"), display.get().display(), ditto.gradle.ClassArchive.desktopProgram(tool.files, temporaryDir.resolve("desktop"))) {
             listOf("--off-screen", "--timed", repository.asFile.absolutePath, trained.asFile.absolutePath)
+        }
+        // A bundle says which version it is, which the program's updates read it by. jpackage takes none that begins with 0.
+        if (mac) {
+            val plist = image.asFile.resolve("Contents/Info.plist")
+            val said = plist.readText()
+            val numbered = Regex("(<key>CFBundle(?:ShortVersionString|Version)</key>\\s*<string>)[^<]*").replace(said) { it.groupValues[1] + version }
+            check(numbered != said) { "the bundle's Info.plist names no version" }
+            plist.writeText(numbered)
         }
         // On macOS, the files it edits declared in its Info.plist, under Open With alone (IdeFiles reads the same table),
         // with the light folded-page document icon wired into CFBundleTypeIconFile, then the bundle sealed again.
@@ -778,6 +788,17 @@ val singleIdeNative = if (System.getProperty("os.name").startsWith("Mac")) {
         icon = dittoCodeIcons.map { layout.buildDirectory.file("icons/dittocode.ico").get() },
     )
 }
+
+/**
+ * Signs a release's programs, one in each of the directories windows-x64, linux-x64 and macos-arm64 of
+ * -Prelease.dir=<directory>, and writes update.json beside them, which the program knows its new version by (release.yml).
+ * The key is in the environment's RELEASE_KEY alone.
+ */
+signReleaseTask(
+    "signRelease", program = "ide", version = providers.gradleProperty("version"),
+    publicKey = providers.gradleProperty("ditto.ide.releaseKey").get(),
+    files = rootProject.layout.projectDirectory.dir(providers.gradleProperty("release.dir")),
+)
 
 /** The plugin the smoke test installs (src/smokePlugin): an editor of its own, compiled as a plugin is, against the program and never part of it. */
 val smokePlugin: SourceSet by sourceSets.creating {

@@ -15,6 +15,9 @@ import com.isycat.editormodule.extension.EditorDocument
 import com.isycat.editormodule.frame.EmbeddedKey
 import com.isycat.editormodule.frame.JvmDocumentService
 import com.isycat.editormodule.host.HOST_COMMANDS
+import ditto.ide.module.sayLeftOut
+import ditto.ide.plugins.Plugin
+import ditto.ide.plugins.Plugins
 import kotlin.reflect.KClass
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CoroutineScope
@@ -27,6 +30,7 @@ import toolkit.appshell.keys.KeyScope
 import toolkit.appshell.keys.chordOf
 import toolkit.appshell.keys.tapOf
 import toolkit.files.FilePath
+import toolkit.text.loc
 import toolkit.ui.EditorTheme
 import toolkit.ui.InterfaceSetup
 import toolkit.ui.host.LocalSceneWindow
@@ -35,6 +39,8 @@ import toolkit.ui.host.LocalSceneWindow
 class JvmPluginDocuments : JvmDocumentService() {
     private val product = DittoCode.product()
     private val program = ideProgram(product)
+    /** The plugins whose editors this program cannot run, and why. */
+    private val leftOut = mutableMapOf<Plugin, Throwable>()
     private val parts = run {
         val thread = Thread.currentThread()
         val previous = thread.contextClassLoader
@@ -43,7 +49,10 @@ class JvmPluginDocuments : JvmDocumentService() {
             toolkit.files.Product.start(product.id, product.company)
             installDittoCodeLanguages()
             InterfaceSetup.prepare()
-            IdeParts.of(program)
+            IdeParts.of(program, leftOut = { plugin, failure ->
+                sayLeftOut(plugin, failure)
+                leftOut.putIfAbsent(plugin, failure)
+            })
         } finally {
             thread.contextClassLoader = previous
         }
@@ -67,11 +76,20 @@ class JvmPluginDocuments : JvmDocumentService() {
         val context = synchronized(workspaces) { workspaces.getOrPut(directory) { Workspace(directory) } }
         for (type in parts.extensions.typesFor(file)) {
             if (type.extensions.any { it.equals(file.extension, ignoreCase = true) }) {
-                type.open(context, file)?.let { return it }
+                try {
+                    type.open(context, file)?.let { return it }
+                } catch (failure: LinkageError) {
+                    throw doesNotRun(Plugins.all.firstOrNull { it.edits(file) }, failure)
+                }
             }
         }
+        leftOut.entries.firstOrNull { (plugin, _) -> plugin.edits(file) }?.let { (plugin, failure) -> throw doesNotRun(plugin, failure) }
         error("No installed editor accepted ${file.name}")
     }
+
+    /** What the person reads where [plugin] was made for another version of dittoCODE, as after an update, which brings no plugin with it. */
+    private fun doesNotRun(plugin: Plugin?, failure: Throwable) =
+        IllegalStateException("the plugin {plugin} does not run in this version of {program}: it needs a newer version of its own".loc("plugin" to plugin?.name, "program" to product.name), failure)
 
     @Composable
     override fun Content(document: EditorDocument) {

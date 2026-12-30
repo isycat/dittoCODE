@@ -49,7 +49,7 @@ fun main(args: Array<String>) {
     val titleBarMark = com.isycat.editormodule.frame.iconBeside("dittocode-mark.png")
     // What the shipped program's smoke test reads: a program that finds neither starts all the same, without its logo.
     if ("--timed" in args) println(if (windowIcon != null && titleBarMark != null) "its icon and its mark are beside it" else "no icon or mark beside it")
-    val program = ideProgram(DittoCodeBrand.NAME, DittoCodeBrand::tagline, (titleBarMark ?: windowIcon)?.let { mark -> { mark } }, { Wordmark() }, generalPages(offer = IdeFileTypesChoice))
+    val program = ideProgram(DittoCodeBrand.NAME, DittoCodeBrand::tagline, (titleBarMark ?: windowIcon)?.let { mark -> { mark } }, { Wordmark() }, generalPages(offer = IdeFileTypesChoice), DittoCodeBrand.updates)
     val fileTypes = ideFileTypesOffer(
         toolkit.appshell.nativeFileTypesSystem(),
         toolkit.appshell.nativeLauncherFile(),

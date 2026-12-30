@@ -264,7 +264,10 @@ and its class cache:
 
 ## Publishing
 
-The Publish workflow publishes every module to https://repo.isycat.com. Pushing a tag `release-<version>` starts it,
-and so does running it by hand with a version, a commit and public or private. It builds the native library on Linux,
+The Publish workflow publishes every module to https://repo.isycat.com. Pushing a tag `release-<version>` on a
+commit of `main` starts it, and so does running it by hand with a version, a commit and public or private. It builds the native library on Linux,
 Windows and macOS (Apple silicon and Intel) and publishes one jar that carries all of them. It needs the repository
 secret `ISYCAT_REPO_MASTER_TOKEN`.
+
+The same tag starts the Release workflow, which puts the signed programs for Windows, macOS and Linux on a GitHub
+release, where installed ones find their updates, and the page for browsers on its site.

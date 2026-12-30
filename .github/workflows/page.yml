@@ -1,17 +1,21 @@
 name: Page
 
-# Publishes https://dittocode.isy.cat: dittoCODE in the browser (ditto-ide-program's webApp), on Firebase Hosting.
-# Signed in to Google with the run's own token, no key stored (scripts/page-ci-setup.py).
+# Builds dittoCODE in the browser (ditto-ide-program's webApp) and checks it, on every push to dev, and keeps it as the
+# artifact "page". Only a release publishes it, at https://dittocode.isy.cat (release.yml).
 
 on:
     push:
         branches: [ dev ]
         paths-ignore: [ "**.md", "LICENSE" ]
     workflow_dispatch:
+    workflow_call:
+        inputs:
+            # The release's; the version of gradle.properties where none is given.
+            version: { required: false, type: string, default: '' }
 
-# A deploy is never cut short: while one runs, only the newest push waits.
+# While one is built, only the newest push waits.
 concurrency:
-    group: page
+    group: page-build-${{ github.ref }}
     cancel-in-progress: false
 
 jobs:
@@ -91,7 +95,6 @@ jobs:
         timeout-minutes: 90
         permissions:
             contents: read
-            id-token: write
         steps:
             - uses: actions/checkout@v4
 
@@ -123,26 +126,16 @@ jobs:
 
             - name: The page
               if: steps.target.outputs.there
+              env:
+                  VERSION: ${{ inputs.version }}
               run: |
-                  ./gradlew :ditto-ide-program:webApp -Pditto.ide.web.analysis=build/analysis-page
+                  ./gradlew :ditto-ide-program:webApp -Pditto.ide.web.analysis=build/analysis-page ${VERSION:+"-Pversion=$VERSION"}
                   test -s ditto-ide-program/build/web/kotlin/kotlin.wasm
 
-            - uses: google-github-actions/auth@v2
+            - uses: actions/upload-artifact@v4
               if: steps.target.outputs.there
               with:
-                  workload_identity_provider: projects/945233556024/locations/global/workloadIdentityPools/github/providers/dittocode
-                  service_account: page-deploy@dittocode.iam.gserviceaccount.com
-
-            - uses: google-github-actions/setup-gcloud@v2
-              if: steps.target.outputs.there
-
-            - name: Deploy, and check the site serves what was built
-              if: steps.target.outputs.there
-              run: |
-                  python3 scripts/page-deploy.py ditto-ide-program/build/web dittocode dittocode-da113
-                  # Hosting can serve the page before for some seconds yet.
-                  for wait in 0 5 10 20 40; do
-                      sleep $wait
-                      if curl -fsS --retry 5 --retry-all-errors https://dittocode-da113.web.app/loads.json | diff - ditto-ide-program/build/web/loads.json; then exit 0; fi
-                  done
-                  exit 1
+                  name: page
+                  path: ditto-ide-program/build/web
+                  if-no-files-found: error
+                  retention-days: 1

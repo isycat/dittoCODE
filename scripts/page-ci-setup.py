@@ -1,5 +1,5 @@
 """Makes dittocode.isy.cat's own Google Cloud project: a Firebase Hosting site, and a sign-in that lets this
-repository's runs on dev deploy to it with no key stored. Nothing else is made. Run once by the account that will own
+repository's releases deploy to it with no key stored. Nothing else is made. Run once by the account that will own
 the project, signed in to gcloud; running it again changes nothing.
 
     python scripts/page-ci-setup.py <new project> <a project whose organisation or folder it goes under>
@@ -13,8 +13,8 @@ import time
 import urllib.error
 import urllib.request
 
-# The repository by its number, which no other can take over, and the one branch.
-REPOSITORY_ID, REF = "1487116543", "refs/heads/dev"
+# The repository by its number, which no other can take over.
+REPOSITORY_ID = "1487116543"
 POOL, PROVIDER, ACCOUNT = "github", "dittocode", "page-deploy"
 
 
@@ -70,7 +70,9 @@ def main(project, beside):
     if gcloud("iam", "workload-identity-pools", "describe", POOL, "--location=global", f"--project={project}",
               check=False) is None:
         gcloud("iam", "workload-identity-pools", "create", POOL, "--location=global", f"--project={project}")
-    condition = f"assertion.repository_id == '{REPOSITORY_ID}' && assertion.ref == '{REF}'"
+    # A release tag's run of the release workflow, and nothing else.
+    condition = (f"assertion.repository_id == '{REPOSITORY_ID}' && assertion.ref_type == 'tag' && "
+                 "assertion.ref.startsWith('refs/tags/release-') && assertion.workflow_ref.contains('/.github/workflows/release.yml@')")
     if gcloud("iam", "workload-identity-pools", "providers", "describe", PROVIDER, *pool, check=False) is None:
         gcloud("iam", "workload-identity-pools", "providers", "create-oidc", PROVIDER, *pool,
                "--issuer-uri=https://token.actions.githubusercontent.com",

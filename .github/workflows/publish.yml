@@ -4,7 +4,7 @@ name: Publish
 #
 # Automatic:
 #   - push to dev             -> <version= of gradle.properties>-SNAPSHOT, over the last one
-#   - push tag release-<ver>  -> <ver>, whatever the file says
+#   - push tag release-<ver>  -> <ver>, whatever the file says, of a commit on main; the program goes out with it (release.yml)
 # Manual: run the workflow with a version, optionally a commit, and public or private.
 # After a release, gradle.properties on dev is moved past it (the "next" job).
 #
@@ -62,6 +62,12 @@ jobs:
             - uses: actions/checkout@v4
               with:
                   ref: ${{ inputs.commit || github.sha }}
+
+            - name: A release is of a commit on main
+              if: github.ref_type == 'tag' || (inputs.version && !endsWith(inputs.version, '-SNAPSHOT') && !inputs.dry_run)
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: .github/scripts/on-main.sh "$(git rev-parse HEAD)"
 
             - name: What the library is made of
               id: key
