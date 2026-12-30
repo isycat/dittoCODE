@@ -211,23 +211,18 @@ object KotlinColours {
     /** The class, object, alias or type parameter [name] stands for, as its colour was found. */
     fun classifierAt(resolved: KotlinAnalysis.Resolved, name: KtSimpleNameExpression): FirBasedSymbol<*>? = Rules(resolved, ArrayList(), lambdaBraces = false).classifierOf(name)
 
+    /** Count of `marks()` calls answered by the O(edited body) incremental mark reuse path, for tests. */
+    internal var incrementalMarkHits: Int = 0
+        private set
+
     /**
      * [problems]: which of the compiler's problems are painted too (none where the file's libraries are still unknown);
      * [unused]: the imports painted as unused.
      */
     fun marks(resolved: KotlinAnalysis.Resolved, lambdaBraces: Boolean = true, unused: List<KtImportDirective> = emptyList(), problems: (KotlinAnalysis.Diagnostic) -> Boolean = { true }): List<Mark> {
-        // Visit the PSI tree once (children before parents) into separate before-resolve and semantic lists,
-        // preserving exact before-resolve-then-semantic creation order without walking the tree twice.
-        val beforeOut = ArrayList<Mark>()
-        val semanticOut = ArrayList<Mark>()
-        val beforeRules = Rules(resolved, beforeOut, lambdaBraces)
-        val semanticRules = Rules(resolved, semanticOut, lambdaBraces)
-        resolved.file.accept(object : PsiRecursiveElementWalkingVisitor() {
-            override fun elementFinished(element: PsiElement) {
-                beforeRules.beforeResolvePass(element)
-                semanticRules.semanticPass(element)
-            }
-        })
+        val base = baseMarks(resolved, lambdaBraces)
+        val beforeOut = base.before
+        val semanticOut = base.semantic
         val extra = ArrayList<Mark>(resolved.diagnostics.size + unused.size)
         for (diagnostic in resolved.diagnostics) if (problems(diagnostic)) {
             val key = diagnosticKey(diagnostic)
@@ -256,6 +251,70 @@ object KotlinColours {
         layer0.addAll(layer1)
         layer0.addAll(layer2)
         return layer0
+    }
+
+    private fun baseMarks(resolved: KotlinAnalysis.Resolved, lambdaBraces: Boolean): KotlinAnalysis.Resolved.BaseMarks {
+        resolved.cachedBaseMarks?.takeIf { it.lambdaBraces == lambdaBraces }?.let { return it }
+        val inc = resolved.incrementalMarks?.takeIf { it.previous.lambdaBraces == lambdaBraces }
+        if (inc != null) {
+            val innerBefore = ArrayList<Mark>()
+            val innerSemantic = ArrayList<Mark>()
+            walkBaseMarks(resolved, inc.newBody, lambdaBraces, innerBefore, innerSemantic)
+            val splicedBefore = spliceMarks(inc.previous.before, innerBefore, inc.oldStart, inc.oldEnd, inc.delta)
+            val splicedSemantic = if (splicedBefore != null) spliceMarks(inc.previous.semantic, innerSemantic, inc.oldStart, inc.oldEnd, inc.delta) else null
+            if (splicedBefore != null && splicedSemantic != null) {
+                incrementalMarkHits++
+                val built = KotlinAnalysis.Resolved.BaseMarks(lambdaBraces, splicedBefore, splicedSemantic)
+                resolved.cachedBaseMarks = built
+                resolved.incrementalMarks = null
+                return built
+            }
+        }
+        // Visit the PSI tree once (children before parents) into separate before-resolve and semantic lists,
+        // preserving exact before-resolve-then-semantic creation order without walking the tree twice.
+        val beforeOut = ArrayList<Mark>()
+        val semanticOut = ArrayList<Mark>()
+        walkBaseMarks(resolved, resolved.file, lambdaBraces, beforeOut, semanticOut)
+        val built = KotlinAnalysis.Resolved.BaseMarks(lambdaBraces, beforeOut, semanticOut)
+        resolved.cachedBaseMarks = built
+        resolved.incrementalMarks = null
+        return built
+    }
+
+    private fun walkBaseMarks(
+        resolved: KotlinAnalysis.Resolved,
+        root: PsiElement,
+        lambdaBraces: Boolean,
+        beforeOut: MutableList<Mark>,
+        semanticOut: MutableList<Mark>,
+    ) {
+        val beforeRules = Rules(resolved, beforeOut, lambdaBraces)
+        val semanticRules = Rules(resolved, semanticOut, lambdaBraces)
+        root.accept(object : PsiRecursiveElementWalkingVisitor() {
+            override fun elementFinished(element: PsiElement) {
+                beforeRules.beforeResolvePass(element)
+                semanticRules.semanticPass(element)
+            }
+        })
+    }
+
+    /** Reuses marks strictly outside `[oldStart, oldEnd)` and inserts [inner] for the edited body; returns null if any mark straddles the boundary. */
+    private fun spliceMarks(prev: List<Mark>, inner: List<Mark>, oldStart: Int, oldEnd: Int, delta: Int): List<Mark>? {
+        val out = ArrayList<Mark>(prev.size + inner.size)
+        for (mark in prev) {
+            if (mark.end <= oldStart) {
+                out += mark
+            } else if (mark.start < oldStart || (mark.start < oldEnd && mark.end > oldEnd)) {
+                return null
+            }
+        }
+        out.addAll(inner)
+        for (mark in prev) {
+            if (mark.start >= oldEnd) {
+                out += if (delta == 0) mark else Mark(mark.start + delta, mark.end + delta, mark.key)
+            }
+        }
+        return out
     }
 
     /** `KotlinDiagnosticHighlightVisitor.getHighlightInfoType`. */

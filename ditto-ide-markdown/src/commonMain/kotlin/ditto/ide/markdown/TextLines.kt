@@ -21,6 +21,7 @@ import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.Placeholder
@@ -142,6 +143,7 @@ internal fun TextLines(
         }
     }
     val shown = (if (leaf == null) modifier else modifier
+        .onPlaced { leaf.coordinates = it }
         .onGloballyPositioned { leaf.coordinates = it }
         .let { if (leaf.node is ditto.commonmark.ext.gfm.tables.TableCell) it.bringIntoViewRequester(leaf.bringer) else it }
         .drawWithContent {

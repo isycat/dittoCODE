@@ -26,14 +26,44 @@ internal object KotlinParameterHints {
     /** [text] to draw before the argument at [offset] of the analysed text. */
     class Hint(val offset: Int, val text: String)
 
-    /** Parameter-name and type hints of [resolved] in one tree walk, sorted by offset. */
+    /** Count of `all()` calls answered by the O(edited body) incremental hint reuse path, for tests. */
+    internal var incrementalHintHits: Int = 0
+        private set
+
+    /** Parameter-name and type hints of [resolved] in one tree walk (or only the edited body after an incremental edit), sorted by offset. */
     fun all(resolved: KotlinAnalysis.Resolved): List<Hint> {
+        resolved.cachedHints?.let { return it }
+        val inc = resolved.incrementalHints
+        val result = if (inc != null) {
+            val out = ArrayList<Hint>(inc.previous.size + 8)
+            for (hint in inc.previous) if (hint.offset < inc.oldStart) out += hint
+            val inner = ArrayList<Hint>()
+            collectIn(resolved, inc.newBody, inner)
+            if (inner.size > 1) inner.sortBy { it.offset }
+            out.addAll(inner)
+            val delta = inc.delta
+            for (hint in inc.previous) if (hint.offset >= inc.oldEnd) {
+                out += if (delta == 0) hint else Hint(hint.offset + delta, hint.text)
+            }
+            incrementalHintHits++
+            out
+        } else {
+            val out = ArrayList<Hint>()
+            collectIn(resolved, resolved.file, out)
+            if (out.size > 1) out.sortBy { it.offset }
+            out
+        }
+        resolved.cachedHints = result
+        resolved.incrementalHints = null
+        return result
+    }
+
+    private fun collectIn(resolved: KotlinAnalysis.Resolved, root: PsiElement, out: MutableList<Hint>) {
         val analysis = KotlinIntentions.Analysis(resolved)
         val typeText = KotlinTypeText(resolved)
-        val out = ArrayList<Hint>()
         var saidCall = false
         var saidType = false
-        resolved.file.accept(object : PsiRecursiveElementWalkingVisitor() {
+        root.accept(object : PsiRecursiveElementWalkingVisitor() {
             override fun visitElement(element: PsiElement) {
                 when (element) {
                     is KtCallExpression -> try {
@@ -52,7 +82,6 @@ internal object KotlinParameterHints {
                 super.visitElement(element)
             }
         })
-        return out.sortedBy { it.offset }
     }
 
     fun of(resolved: KotlinAnalysis.Resolved): List<Hint> {

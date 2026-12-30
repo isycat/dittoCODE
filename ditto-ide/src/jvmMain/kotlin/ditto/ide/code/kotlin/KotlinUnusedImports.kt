@@ -53,6 +53,24 @@ import toolkit.text.loc
 internal object KotlinUnusedImports {
     const val MESSAGE = "Unused import directive"
 
+    /** Import usage sets collected strictly outside an edited function/accessor body, reused across consecutive edits in it. */
+    internal class OutsideUses(
+        val written: Set<String>,
+        val unknown: Set<String>,
+        val named: Set<FqName>,
+        val members: Set<String>,
+        val owners: Set<ClassId>,
+    )
+
+    /** Mutable holder shared across consecutive incremental edits inside the same function/accessor body. */
+    internal class OutsideUsesBox {
+        var uses: OutsideUses? = null
+    }
+
+    /** Count of `of()` calls answered by reusing cached outside import uses, for tests. */
+    internal var incrementalImportHits: Int = 0
+        private set
+
     fun of(resolved: KotlinAnalysis.Resolved): List<KtImportDirective> {
         val directives = resolved.file.importDirectives
         if (directives.isEmpty() || suppressed(resolved.file)) return emptyList()
@@ -116,24 +134,49 @@ internal object KotlinUnusedImports {
         /** The functions and properties used, by name or by convention, and the classes whose members they are. */
         private val called: Set<CallableId> get() = resolved.called
         private val calledNames = called.mapTo(HashSet<FqName>()) { it.asSingleFqName() }
+        private val psiOwners = HashSet<ClassId>()
         private val owners = called.mapNotNullTo(HashSet<ClassId>()) { it.classId }
 
         init {
             val symbolOf = KotlinColours.symbols(resolved)
-            resolved.file.accept(object : PsiRecursiveElementWalkingVisitor() {
-                override fun visitElement(element: PsiElement) {
-                    if (element is KtImportList || element is KtPackageDirective || element is KtValueArgumentName) return
-                    when (element) {
-                        is KDocName -> element.text.split('.').forEach { unknown(it.trim('`')) }
-                        is KtLabelReferenceExpression -> {}
-                        is KtSimpleNameExpression -> name(element, symbolOf(element))
-                        // Code that does not parse: its names are no expressions.
-                        is PsiErrorElement -> element.children.ifEmpty { arrayOf(element) }.forEach { unknown(it.text.trim('`')) }
-                        else -> if (element.node.elementType == KtTokens.IDENTIFIER && element.parent is PsiErrorElement) unknown(element.text.trim('`'))
+            val inc = resolved.incrementalImports
+            resolved.incrementalImports = null
+            fun walk(root: PsiElement, skip: PsiElement?) {
+                root.accept(object : PsiRecursiveElementWalkingVisitor() {
+                    override fun visitElement(element: PsiElement) {
+                        if (element === skip || element is KtImportList || element is KtPackageDirective || element is KtValueArgumentName) return
+                        when (element) {
+                            is KDocName -> element.text.split('.').forEach { unknown(it.trim('`')) }
+                            is KtLabelReferenceExpression -> {}
+                            is KtSimpleNameExpression -> name(element, symbolOf(element))
+                            // Code that does not parse: its names are no expressions.
+                            is PsiErrorElement -> element.children.ifEmpty { arrayOf(element) }.forEach { unknown(it.text.trim('`')) }
+                            else -> if (element.node.elementType == KtTokens.IDENTIFIER && element.parent is PsiErrorElement) unknown(element.text.trim('`'))
+                        }
+                        super.visitElement(element)
                     }
-                    super.visitElement(element)
+                })
+            }
+            if (inc != null) {
+                val cached = inc.outside.uses
+                if (cached != null) {
+                    written.addAll(cached.written)
+                    unknown.addAll(cached.unknown)
+                    named.addAll(cached.named)
+                    members.addAll(cached.members)
+                    owners.addAll(cached.owners)
+                    walk(inc.newBody, skip = null)
+                    incrementalImportHits++
+                } else {
+                    walk(resolved.file, skip = inc.newBody)
+                    inc.outside.uses = OutsideUses(
+                        HashSet(written), HashSet(unknown), HashSet(named), HashSet(members), HashSet(psiOwners),
+                    )
+                    walk(inc.newBody, skip = null)
                 }
-            })
+            } else {
+                walk(resolved.file, skip = null)
+            }
         }
 
         private fun unknown(name: String) {
@@ -155,8 +198,8 @@ internal object KotlinUnusedImports {
             if (shared && after && symbol is FirCallableSymbol<*> && symbol !is FirConstructorSymbol && symbol.receiverParameterSymbol == null) members += name
             if (after && (symbol is FirClassLikeSymbol<*> || symbol is FirConstructorSymbol || symbol is FirCallableSymbol<*> && symbol.receiverParameterSymbol == null)) return
             val fqName = when (symbol) {
-                is FirClassLikeSymbol<*> -> symbol.classId.takeIf { !it.isLocal }?.also { owner -> owner.outerClassId?.let(owners::add) }?.asSingleFqName()
-                is FirConstructorSymbol -> symbol.callableId?.classId?.takeIf { !it.isLocal }?.also { owner -> owner.outerClassId?.let(owners::add) }?.asSingleFqName()
+                is FirClassLikeSymbol<*> -> symbol.classId.takeIf { !it.isLocal }?.also { owner -> owner.outerClassId?.let { psiOwners += it; owners += it } }?.asSingleFqName()
+                is FirConstructorSymbol -> symbol.callableId?.classId?.takeIf { !it.isLocal }?.also { owner -> owner.outerClassId?.let { psiOwners += it; owners += it } }?.asSingleFqName()
                 is FirCallableSymbol<*> -> symbol.callableId?.takeIf { !it.isLocal }?.asSingleFqName()
                 // A type parameter.
                 else -> null

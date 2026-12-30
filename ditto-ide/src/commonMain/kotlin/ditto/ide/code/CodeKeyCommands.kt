@@ -65,6 +65,13 @@ object CodeKeyCommands {
 
     /** [lines] down (up where less than 0) by a view's height, the view scrolled with them. */
     private fun page(editor: CodeEditor, view: KeyView?, down: Boolean, extend: Boolean): Boolean {
+        val id = when {
+            down && extend -> "select-page-down"
+            down -> "page-down"
+            extend -> "select-page-up"
+            else -> "page-up"
+        }
+        if (view?.command(editor, id) == true) return true
         val lines = (view?.linesInSight ?: return false) * if (down) 1 else -1
         CodeActions.moveVertical(editor, lines, extend = extend)
         view.scrollBy(0f, lines * view.lineHeight)

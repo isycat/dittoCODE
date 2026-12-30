@@ -73,6 +73,7 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.ParentDataModifier
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.node.requireDensity
 import androidx.compose.ui.node.requireLayoutCoordinates
 import androidx.compose.ui.platform.LocalDensity
@@ -1234,7 +1235,7 @@ private fun FencedBlock(node: FencedCodeBlock, context: RenderContext, exact: Ex
                 leaf?.hits?.bottoms?.set(0, placeable.height.toFloat())
                 layout(placeable.width, placeable.height) { placeable.place(0, 0) }
             }
-            .let { if (leaf == null) it else it.onGloballyPositioned { coordinates -> leaf.coordinates = coordinates } }
+            .let { if (leaf == null) it else it.onPlaced { coordinates -> leaf.coordinates = coordinates }.onGloballyPositioned { coordinates -> leaf.coordinates = coordinates } }
             .drawWithContent {
                 drawContent()
                 if (leaf != null && leaf.selected) drawRect(leaf.block.state.theme.palette.selection.copy(alpha = 0.4f))

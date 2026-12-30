@@ -1405,6 +1405,52 @@ class MarkdownLiveTest {
             state.close()
         }
     }
+
+    @Test
+    fun pageDownAndPageUpMoveByAWholePageKeepingCaretHeightAndExtendingSelection() {
+        val text = (0 until 80).joinToString("\n\n") { "Paragraph number $it with enough text to test page scrolling cleanly." }
+        val editor = CodeEditor(text, MarkdownLanguage)
+        CodeScene(editor, green, 700, 320, content = { focus: FocusRequester -> MarkdownLive(editor, green, Modifier, focusRequester = focus) }).use { scene ->
+            editor.selectOne(Place(0, 5))
+            scene.frames(4)
+            val state = editor.rows as LiveState
+            val initialY = state.caretRect(editor.primary.caret).top
+            val initialVisibleLast = state.list.layoutInfo.visibleItemsInfo.last().index
+
+            // Page Down scrolls a whole page and moves the caret well past the old viewport, keeping visual height close.
+            scene.press(java.awt.event.KeyEvent.VK_PAGE_DOWN)
+            scene.frames(3)
+            val afterPage1 = editor.primary.caret
+            assertTrue(afterPage1.line > initialVisibleLast, "expected caret past old viewport ($initialVisibleLast), got line ${afterPage1.line}")
+            val yAfterPage1 = state.caretRect(afterPage1).top
+            assertTrue(kotlin.math.abs(yAfterPage1 - initialY) < state.lineHeight * 3f, "expected caret Y near $initialY, got $yAfterPage1")
+
+            // Shift+Page Down extends selection another whole page.
+            scene.press(java.awt.event.KeyEvent.VK_PAGE_DOWN, SHIFT_DOWN_MASK)
+            scene.frames(3)
+            assertEquals(afterPage1, editor.primary.anchor, "Shift+PageDown keeps anchor")
+            assertTrue(editor.primary.caret.line > afterPage1.line + 4, "Shift+PageDown extends a full page")
+
+            // Page Up moves back up, and repeated Page Up reaches start cleanly.
+            scene.press(java.awt.event.KeyEvent.VK_PAGE_UP)
+            scene.frames(3)
+            assertTrue(editor.primary.empty)
+            assertTrue(editor.primary.caret.line < editor.buffer.lineCount - 1)
+            repeat(5) {
+                scene.press(java.awt.event.KeyEvent.VK_PAGE_UP)
+                scene.frames(2)
+            }
+            assertEquals(Place.START, editor.primary.caret)
+
+            // Repeated Page Down reaches end cleanly.
+            repeat(20) {
+                scene.press(java.awt.event.KeyEvent.VK_PAGE_DOWN)
+                scene.frames(1)
+            }
+            scene.frames(3)
+            assertEquals(editor.buffer.end, editor.primary.caret)
+        }
+    }
 }
 
 /** The colour the test picture is cleared to, which no text or background here draws. */
