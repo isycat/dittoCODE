@@ -65,7 +65,8 @@ object MarkdownTables {
         val bounds = ArrayList<Int>()
         if (pipes.isEmpty() || pipes.first() != lead) bounds += lead.coerceAtLeast(0) - 1
         bounds += pipes
-        if (line.trimEnd().lastOrNull() != '|' || pipes.isEmpty()) bounds += line.trimEnd().length
+        val trimmedEnd = line.trimEnd().length
+        if (pipes.isEmpty() || pipes.last() != trimmedEnd - 1) bounds += trimmedEnd
         return bounds.zipWithNext { a, b -> (a + 1) until b }
     }
 
