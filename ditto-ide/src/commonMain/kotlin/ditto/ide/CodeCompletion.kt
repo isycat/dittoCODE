@@ -96,8 +96,11 @@ internal fun CompletionList(items: List<CompletionItem>, chosen: Int, typed: Str
     val word = rememberUpdatedState(typed)
     val under = rememberUpdatedState(foot)
     val accept = rememberUpdatedState(onAccept)
-    DittoParts { SuggestionList(offers.value, lit.value, { accept.value(it) }, width = width, most = rows, typed = word.value, code = true, foot = under.value) }
+    DittoParts { SuggestionList(offers.value, lit.value, { accept.value(it) }, width = width, most = rows, typed = word.value, code = true, foot = under.value, footKeys = FOOT_KEYS) }
 }
+
+/** What of a completion list's foot is drawn as keycaps. */
+private val FOOT_KEYS = listOf("↑↓", "Enter", "Tab", "Esc")
 
 /** [items] as the shared list has them, each made as it is first shown, as a letter typed may bring thousands, and then kept: the list draws only a row whose offer is another one again. */
 internal class Offers(private val items: List<CompletionItem>) : AbstractList<Suggestion>() {
