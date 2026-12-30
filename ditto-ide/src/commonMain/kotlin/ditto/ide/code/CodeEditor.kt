@@ -355,6 +355,10 @@ class CodeEditor(val buffer: TextBuffer, language: Language, val readOnly: Boole
     private val bufferSubscription = buffer.listen { change ->
         revision = buffer.revision
         hint = null
+        if (textRevision != -1L) {
+            joined = ""
+            textRevision = -1L
+        }
         // Another view editing the shared buffer moves this view's carets without pulling its scroll.
         if (!changing) {
             endRun()
@@ -363,16 +367,23 @@ class CodeEditor(val buffer: TextBuffer, language: Language, val readOnly: Boole
         }
     }
 
-    /** The whole text, as it stands; joined anew only after a change. */
+    /** The whole text, as it stands; joined anew only after a change (uncached past [MAX_CACHED_TEXT_CHARS] to avoid pinning giant files). */
     val text: String
         get() {
+            if (buffer.length > MAX_CACHED_TEXT_CHARS) {
+                if (textRevision != -1L) {
+                    joined = ""
+                    textRevision = -1L
+                }
+                return buffer.text
+            }
             if (textRevision != buffer.revision) {
                 joined = buffer.text
                 textRevision = buffer.revision
             }
             return joined
         }
-    private var joined = text
+    private var joined = ""
     private var textRevision = -1L
 
     // Typing runs fold into one undo step while nothing else happens between them.
@@ -600,13 +611,13 @@ class CodeEditor(val buffer: TextBuffer, language: Language, val readOnly: Boole
     fun setText(text: String, kind: EditKind) {
         if (readOnly) return
         // Read anew from its file, the text saves with the line breaks the file has now, and indents as it does.
-        if (kind == EditKind.RELOAD) {
-            buffer.lineSeparator = TextBuffer.separatorOf(text)
-            indent = CodeActions.guessIndent(TextBuffer(text), language.indent)
-        }
+        if (kind == EditKind.RELOAD) buffer.lineSeparator = TextBuffer.separatorOf(text)
         val clean = if ('\r' in text) text.replace("\r\n", "\n").replace('\r', '\n') else text
         val old = this.text
-        if (old == clean) return
+        if (old == clean) {
+            if (kind == EditKind.RELOAD) indent = CodeActions.guessIndent(buffer, language.indent)
+            return
+        }
         val prefix = old.commonPrefixWith(clean).length
         var suffix = 0
         val most = minOf(old.length, clean.length) - prefix
@@ -617,6 +628,7 @@ class CodeEditor(val buffer: TextBuffer, language: Language, val readOnly: Boole
         val change = TextChange(from, buffer.text(from, to), inserted)
         val after = selections.map { Selection(change.map(it.anchor), change.map(it.caret)) }
         change(kind, listOf(Replacement(from, to, inserted)), after)
+        if (kind == EditKind.RELOAD) indent = CodeActions.guessIndent(buffer, language.indent)
     }
 
     /**
@@ -687,11 +699,16 @@ class CodeEditor(val buffer: TextBuffer, language: Language, val readOnly: Boole
     override fun close() {
         closed = true
         bufferSubscription.close()
+        joined = ""
+        textRevision = -1L
         highlighter.close()
         folds.close()
     }
 
     companion object {
+        /** Upper bound on caching a flat joined copy of [buffer] in [text]. */
+        private const val MAX_CACHED_TEXT_CHARS = 1 shl 18
+
         /** The kinds of change a run of keys folds into one undo step. */
         private val FOLDING = setOf(EditKind.TYPING, EditKind.DELETE)
 

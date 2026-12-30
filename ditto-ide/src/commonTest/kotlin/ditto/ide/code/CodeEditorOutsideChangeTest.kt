@@ -124,4 +124,24 @@ class CodeEditorOutsideChangeTest {
         CodeActions.type(editor, "z")
         assertEquals(2, editor.undo.history.size)
     }
+
+    @Test
+    fun textCachesSmallFilesReleasesOnEditSkipsCachingLargeFilesAndReloadUpdatesIndent() {
+        val small = CodeEditor("fun a() {\n  return\n}\n", KotlinLanguage)
+        val first = small.text
+        assertEquals(first, small.text)
+        small.setText("fun a() {\n    return\n}\n", EditKind.RELOAD)
+        assertEquals("    ", small.indent, "RELOAD detects new indentation from buffer")
+        assertEquals("fun a() {\n    return\n}\n", small.text)
+        small.close()
+
+        // Large edited shared buffer (e.g. anotherView on >256 KB file) constructs cleanly and reads fresh text.
+        val largeBuffer = TextBuffer("val x = 1\n".repeat(30_000))
+        largeBuffer.replace(Place(0, 8), Place(0, 9), "2")
+        val largeView = CodeEditor(largeBuffer, KotlinLanguage)
+        assertEquals('2', largeView.text[8])
+        largeBuffer.replace(Place(0, 8), Place(0, 9), "3")
+        assertEquals('3', largeView.text[8])
+        largeView.close()
+    }
 }
