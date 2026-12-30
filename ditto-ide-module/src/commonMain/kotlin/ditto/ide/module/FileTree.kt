@@ -14,6 +14,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -90,13 +93,25 @@ fun FileTree(workspace: IdeDirectory, modifier: Modifier = Modifier, onDelete: (
     }
     // A name typed that is made or left: its row goes with the rows read after it, so what it made takes its place at once.
     var named by remember { mutableStateOf<Naming?>(null) }
+    val treeFocus = remember { FocusRequester() }
+    var treeFocused by remember { mutableStateOf(false) }
+    // Whether the keys were the tree's (or its name field's) as a name was made: its field goes, and the keys come back to the tree.
+    var refocus by remember { mutableStateOf(false) }
     LaunchedEffect(tree) {
         // Read again as the build's model comes, which says where its source roots are, and as a file is set to another language.
         tree.follow({ TreeRows.Ask(open.toList(), listOf(refresh, ditto.ide.gradle.ProjectBuilds.revision, visibility.choice, named, FileLanguages.shared.choices)) }) {
             if (named != null && naming === named) naming = null
         }
     }
+    // Once the name field has left the composition (its leaving takes focus with it), the keys go back to the tree.
+    LaunchedEffect(naming) {
+        if (naming == null && refocus) {
+            refocus = false
+            treeFocus.requestFocus()
+        }
+    }
     fun done(typed: Naming) {
+        refocus = treeFocused
         named = typed
         refresh++
     }
@@ -200,12 +215,36 @@ fun FileTree(workspace: IdeDirectory, modifier: Modifier = Modifier, onDelete: (
                             val paths = chosen.filterIsInstance<FilePath>()
                             selected = selected.filter { it in paths } + paths.filter { it !in selected }
                         },
-                        Modifier.fillMaxSize().padding(horizontal = 4.dp),
+                        Modifier.fillMaxSize().padding(horizontal = 4.dp)
+                            .focusRequester(treeFocus)
+                            .onFocusChanged { treeFocused = it.hasFocus },
                         onOpen = { path, opens -> fold(path as FilePath, opens) },
                         // A second press soon after the first keeps a file's tab (ux-standards W13); a directory's own press has folded it.
                         onEnter = { path -> tree.byPath[path]?.let { if (!it.directory) workspace.keep(it.path) } },
                         onPress = { path -> tree.byPath[path]?.let { if (it.directory) fold(it.path, it.path !in open) else workspace.preview(it.path) } },
-                        onRename = { key, typed -> if (key is Naming) workspace.create(key.dir, typed, key.directory) else workspace.rename(key as FilePath, typed) },
+                        onRename = { key, typed ->
+                            if (key is Naming) {
+                                workspace.create(key.dir, typed, key.directory)?.let { created ->
+                                    var at = created.parent
+                                    while (at != null && at != dir && at.startsWith(dir)) {
+                                        if (at !in open) open.add(at)
+                                        at = at.parent
+                                    }
+                                    selected = listOf(created)
+                                    naming?.let(::done)
+                                }
+                            } else {
+                                val old = key as FilePath
+                                workspace.rename(old, typed)?.let { moved ->
+                                    for (i in open.indices) {
+                                        val entry = open[i]
+                                        if (entry.startsWith(old)) open[i] = moved.resolve(entry.relativeTo(old))
+                                    }
+                                    selected = listOf(moved)
+                                    naming?.let(::done)
+                                }
+                            }
+                        },
                         onNaming = { next -> if (next != null) rename(next as FilePath) else naming?.let(::done) },
                         naming = pending?.let { it.renaming ?: it },
                         menu = { key -> tree.byPath[key]?.let(::menu).orEmpty() },
