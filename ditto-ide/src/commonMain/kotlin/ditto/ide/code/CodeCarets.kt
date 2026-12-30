@@ -58,11 +58,11 @@ object CodeCarets {
         if (!repeated) editor.wholeWords = false
         editor.lastAction = Action.OCCURRENCE
         val buffer = editor.buffer
-        val text = editor.text
         val primary = editor.primary
         if (primary.empty) {
-            val (start, end) = identifierAt(text, buffer.offsetOf(primary.caret)) ?: return
-            replacePrimary(editor, Selection(buffer.placeOf(start), buffer.placeOf(end)))
+            val line = primary.caret.line
+            val (startCol, endCol) = identifierAt(buffer.line(line), primary.caret.column) ?: return
+            replacePrimary(editor, Selection(Place(line, startCol), Place(line, endCol)))
             editor.wholeWords = true
             return
         }
@@ -70,9 +70,15 @@ object CodeCarets {
         val start = buffer.offsetOf(primary.start)
         val shift = buffer.offsetOf(primary.caret) - start
         val taken = editor.selections.map { buffer.offsetOf(it.start) until buffer.offsetOf(it.end) }
-        val first = find(text, wanted, if (wrap) 0 else buffer.offsetOf(primary.end), editor.wholeWords)
+        val from = if (wrap) 0 else buffer.offsetOf(primary.end)
+        val multiline = '\n' in wanted
+        val text = if (multiline) LinesText(buffer.snapshot(), buffer.length) else null
+        fun nextFrom(offset: Int): Int =
+            if (text != null) find(text, wanted, offset, editor.wholeWords)
+            else findSingleLine(buffer, wanted, offset, editor.wholeWords)
+        val first = nextFrom(from)
         var found = first
-        while (found >= 0 && taken.any { found in it || found + wanted.length - 1 in it }) found = find(text, wanted, found + 1, editor.wholeWords)
+        while (found >= 0 && taken.any { found in it || found + wanted.length - 1 in it }) found = nextFrom(found + 1)
         if (found < 0) {
             // Only places already selected are left: nothing is added, and the next press looks from the top again.
             editor.notFound = true
@@ -105,21 +111,38 @@ object CodeCarets {
      */
     fun selectAllOccurrences(editor: CodeEditor) {
         val buffer = editor.buffer
-        val text = editor.text
         var primary = editor.primary
         var whole = false
         if (primary.empty) {
-            val (start, end) = identifierAt(text, buffer.offsetOf(primary.caret)) ?: return
-            primary = Selection(buffer.placeOf(start), buffer.placeOf(end))
+            val line = primary.caret.line
+            val (startCol, endCol) = identifierAt(buffer.line(line), primary.caret.column) ?: return
+            primary = Selection(Place(line, startCol), Place(line, endCol))
             whole = true
         }
         val wanted = editor.selected(primary)
+        if (wanted.isEmpty()) return
         val shift = buffer.offsetOf(primary.caret) - buffer.offsetOf(primary.start)
         val found = ArrayList<Selection>()
-        var at = find(text, wanted, 0, whole)
-        while (at >= 0) {
-            found += occurrence(editor, at, wanted.length, shift)
-            at = find(text, wanted, at + wanted.length, whole)
+        val text = LinesText(buffer.snapshot(), buffer.length)
+        if ('\n' !in wanted) {
+            text.forEachChunk { baseOffset, chunk ->
+                var at = chunk.indexOf(wanted, 0)
+                while (at >= 0) {
+                    if (!whole || wholeAt(chunk, at, at + wanted.length)) {
+                        found += occurrence(editor, baseOffset + at, wanted.length, shift)
+                        at = chunk.indexOf(wanted, at + wanted.length)
+                    } else {
+                        at = chunk.indexOf(wanted, at + 1)
+                    }
+                }
+                true
+            }
+        } else {
+            var at = find(text, wanted, 0, whole)
+            while (at >= 0) {
+                found += occurrence(editor, at, wanted.length, shift)
+                at = find(text, wanted, at + wanted.length, whole)
+            }
         }
         if (found.isEmpty()) return
         editor.select(found, found.lastIndex, made = LongArray(found.size) { editor.newAge() })
@@ -285,15 +308,37 @@ object CodeCarets {
         return start to end
     }
 
+    /** Finds single-line [wanted] in [buffer] from document offset [from] without joining the file into one String. */
+    private fun findSingleLine(buffer: TextBuffer, wanted: String, from: Int, whole: Boolean): Int {
+        if (wanted.isEmpty() || from > buffer.length - wanted.length) return -1
+        val startPlace = buffer.placeOf(from)
+        var line = startPlace.line
+        var col = startPlace.column
+        var lineOffset = from - col
+        val count = buffer.lineCount
+        while (line < count) {
+            val text = buffer.line(line)
+            if (text.length - col >= wanted.length) {
+                var at = text.indexOf(wanted, col)
+                while (at >= 0 && whole && !wholeAt(text, at, at + wanted.length)) at = text.indexOf(wanted, at + 1)
+                if (at >= 0) return lineOffset + at
+            }
+            lineOffset += text.length + 1
+            col = 0
+            line++
+        }
+        return -1
+    }
+
     /** Where [wanted] next stands in [text] from [from], case kept; with [whole], only where words do not run on past it. */
-    private fun find(text: String, wanted: String, from: Int, whole: Boolean): Int {
+    private fun find(text: CharSequence, wanted: String, from: Int, whole: Boolean): Int {
         if (wanted.isEmpty()) return -1
         var at = text.indexOf(wanted, from)
         while (at >= 0 && whole && !wholeAt(text, at, at + wanted.length)) at = text.indexOf(wanted, at + 1)
         return at
     }
 
-    private fun wholeAt(text: String, start: Int, end: Int): Boolean {
+    private fun wholeAt(text: CharSequence, start: Int, end: Int): Boolean {
         fun word(i: Int) = isIdentifierPart(text[i]) && text[i] != '\n'
         val before = start == 0 || !word(start - 1) || !word(start)
         val after = end == text.length || !word(end) || !word(end - 1)
