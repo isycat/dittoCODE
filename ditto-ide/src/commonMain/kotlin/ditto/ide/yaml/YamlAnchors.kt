@@ -23,7 +23,7 @@ object YamlAnchors {
 
     /** Where the alias at [offset] in [text] points: the anchor it names; null where the offset is on no alias or none is found. */
     fun definitionAt(text: CharSequence, offset: Int): Anchor? {
-        val tokens = tokens(text)
+        val tokens = tokens(text, lineEnd(text, offset))
         val alias = aliasAt(tokens, offset) ?: return null
         val name = text.substring(tokens.start(alias), tokens.end(alias))
         return anchorsBefore(text, tokens, tokens.start(alias)).lastOrNull { it.name == name }
@@ -31,7 +31,7 @@ object YamlAnchors {
 
     /** The alias's name at [offset], from its start to its end; null where the offset is on no alias. */
     fun aliasRange(text: CharSequence, offset: Int): IntRange? {
-        val tokens = tokens(text)
+        val tokens = tokens(text, lineEnd(text, offset))
         val alias = aliasAt(tokens, offset) ?: return null
         return tokens.start(alias) until tokens.end(alias)
     }
@@ -45,7 +45,7 @@ object YamlAnchors {
         var start = offset
         while (start > 0 && isNamePart(text[start - 1])) start--
         if (start == 0 || text[start - 1] != '*') return null
-        val tokens = tokens(text)
+        val tokens = tokens(text, lineEnd(text, offset))
         val star = tokens.at(start - 1)
         // A `*` alone is read as text until a name follows it: then it starts where the text does and holds only the `*`.
         val alone = star >= 0 && tokens.type(star) === YamlTokenTypes.TEXT && tokens.start(star) == start - 1 &&
@@ -58,16 +58,28 @@ object YamlAnchors {
     /** The text last read and its tokens: completion and Ctrl+hover ask again and again of one text (bounded so huge files are never pinned). */
     private class Read(val text: CharSequence, val tokens: YamlTokens)
 
-    private const val MAX_CACHED_CHARS = 1 shl 18
+    internal const val MAX_CACHED_CHARS = 1 shl 18
 
     @Volatile
     private var last: Read? = null
 
-    private fun tokens(text: CharSequence): YamlTokens {
-        last?.takeIf { it.text === text }?.let { return it.tokens }
-        val built = YamlTokens(text)
-        if (text.length <= MAX_CACHED_CHARS) last = Read(text, built) else last = null
-        return built
+    private fun lineEnd(text: CharSequence, offset: Int): Int {
+        var i = offset.coerceIn(0, text.length)
+        while (i < text.length && text[i] != '\n') i++
+        return i
+    }
+
+    private fun tokens(text: CharSequence, upTo: Int = text.length): YamlTokens {
+        val needed = upTo.coerceIn(0, text.length)
+        last?.takeIf { it.text === text && it.tokens.length >= needed }?.let { return it.tokens }
+        if (text.length <= MAX_CACHED_CHARS) {
+            val built = YamlTokens(text)
+            last = Read(text, built)
+            return built
+        }
+        // Large file: lex only through the queried line instead of scanning megabytes past it.
+        last = null
+        return YamlTokens(text, length = needed)
     }
 
     /** The alias token whose name [offset] is on or just after; null where none is. */

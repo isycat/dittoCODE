@@ -25,26 +25,39 @@ internal class YamlAnalysis(
 
     private fun mayBeAlias(place: Place) = ditto.ide.yaml.YamlAnchors.mayBeAt(editor.buffer.line(place.line), place.column)
 
-    // Snapshot backed by packed lines so Ctrl+hover/click over a huge YAML file avoids joining a flat string.
+    // Snapshot backed by packed lines so Ctrl+hover/click avoids joining a flat string and never stalls the UI thread on giant files.
     private var snapshotRevision = -1L
     private var snapshotText: ditto.ide.code.LinesText? = null
 
-    private fun linesText(): ditto.ide.code.LinesText {
+    private fun textUpTo(place: Place, offset: Int): ditto.ide.code.LinesText? {
+        if (offset > MAX_SYNC_CHARS) return null
         val len = editor.buffer.length
-        if (len > 1 shl 18) {
-            snapshotText = null
-            snapshotRevision = -1L
-            return ditto.ide.code.LinesText(editor.buffer.snapshot(), len)
+        if (len <= MAX_SYNC_CHARS) {
+            val rev = editor.revision
+            snapshotText?.takeIf { snapshotRevision == rev }?.let { return it }
+            return ditto.ide.code.LinesText(editor.buffer.snapshot(), len).also {
+                snapshotRevision = rev
+                snapshotText = it
+            }
         }
-        val rev = editor.revision
-        snapshotText?.takeIf { snapshotRevision == rev }?.let { return it }
-        return ditto.ide.code.LinesText(editor.buffer.snapshot(), len).also {
-            snapshotRevision = rev
-            snapshotText = it
+        snapshotText = null
+        snapshotRevision = -1L
+        val lastLine = minOf(place.line + 1, editor.buffer.lineCount - 1)
+        val lines = List(lastLine + 1) { editor.buffer.line(it) }
+        var total = 0
+        for (i in lines.indices) {
+            if (i > 0) total++
+            total += lines[i].length
         }
+        return ditto.ide.code.LinesText(lines, total)
     }
 
-    private fun anchorAt(place: Place) = if (!mayBeAlias(place)) null else ditto.ide.yaml.YamlAnchors.definitionAt(linesText(), editor.buffer.offsetOf(place))
+    private fun anchorAt(place: Place): ditto.ide.yaml.YamlAnchors.Anchor? {
+        if (!mayBeAlias(place)) return null
+        val offset = editor.buffer.offsetOf(place)
+        val text = textUpTo(place, offset) ?: return null
+        return ditto.ide.yaml.YamlAnchors.definitionAt(text, offset)
+    }
 
     override val goToDefinition: (Place) -> Unit get() = { place -> anchorAt(place)?.let { documents.jumpTo(editor, it.start) } }
 
@@ -53,7 +66,15 @@ internal class YamlAnalysis(
     // An alias's name underlined whole, its `*` left out.
     override val linkAt: (Place) -> Pair<Place, Place>? get() = { place ->
         if (!mayBeAlias(place)) null
-        else ditto.ide.yaml.YamlAnchors.aliasRange(linesText(), editor.buffer.offsetOf(place))?.let { editor.buffer.placeOf(it.first) to editor.buffer.placeOf(it.last + 1) }
+        else {
+            val offset = editor.buffer.offsetOf(place)
+            val text = textUpTo(place, offset)
+            text?.let { ditto.ide.yaml.YamlAnchors.aliasRange(it, offset) }?.let { editor.buffer.placeOf(it.first) to editor.buffer.placeOf(it.last + 1) }
+        }
+    }
+
+    companion object {
+        private const val MAX_SYNC_CHARS = 1 shl 18
     }
 }
 
