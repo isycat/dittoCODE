@@ -39,6 +39,8 @@ fun main(args: Array<String>) {
         smokeNative(FilePath.of(args[1]), FilePath.of(args[2]))
         return
     }
+    // Warm the chosen code theme and the opened file's (or directory README's) language off the UI thread while the window opens.
+    CodeThemes.ensureLoaded(openingLanguages(args))
     // A person started this: what it opens for them outside itself, their browser for a link, it may; a test never does.
     toolkit.shell.Outside.forPerson = true
     val windowIcon = com.isycat.editormodule.frame.iconBeside("dittocode.png")

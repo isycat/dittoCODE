@@ -1213,7 +1213,7 @@ object KotlinColouring {
         ahead {
             val target = file.toAbsolutePath().normalize()
             val (others, paths) = moduleSources(target, sourceDirectory, open, withKotlin = true)
-            val module = analysisFor(target, others).analyseModule(listOf(KotlinAnalysis.Source(target.fileName.toString(), text)) + others)
+            val module = analysisFor(target, others).analyseModule(listOf(KotlinAnalysis.Source(target.fileName.toString(), text)) + others, bodies = { it == 0 })
             var on = offset
             val found = atName(text, offset) { on = it; KotlinUsages.implementations(module, 0, it).ifEmpty { null } } ?: return@ahead null
             val allPaths = listOf(target) + paths

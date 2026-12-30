@@ -30,6 +30,31 @@ import toolkit.ui.keyCaps
 /** Gives the editor every language module dittoCODE ships with, including its optional in-process kotl support. */
 fun installDittoCodeLanguages() = LanguageModule.install(DittoLanguages.modules + KotlModule)
 
+/** Languages of the file(s) [args] open (or the opened directory's README), to warm beside window start. */
+internal fun openingLanguages(args: Array<String>): List<ditto.ide.code.Language> {
+    val paths = ArrayList<toolkit.files.FilePath>(2)
+    var skipNext = false
+    for (arg in args) {
+        if (skipNext) {
+            skipNext = false
+            continue
+        }
+        if (arg == "--quit-after") {
+            skipNext = true
+            continue
+        }
+        if (arg.startsWith("--")) continue
+        val path = toolkit.files.FilePath.of(arg)
+        if (ditto.ide.Disk.exists(path)) paths += path
+    }
+    val given = paths.firstOrNull() ?: return emptyList()
+    val file = given.takeIf { ditto.ide.Disk.isFile(it) }
+    val dir = if (ditto.ide.Disk.isDirectory(given)) given else null
+    val then = paths.getOrNull(1)?.takeIf { file == null && ditto.ide.Disk.isFile(it) }
+    val target = file ?: then ?: dir?.let { ditto.ide.module.IdeDirectory.readmeOf(it) } ?: return emptyList()
+    return listOf(ditto.ide.code.Language.forFile(target.name))
+}
+
 /**
  * The standalone IDE as a program on the editor-module host, the same on the JVM and natively: [name], working in a
  * directory (its files at the left, from the IDE module), Find in Files in its menu, [pages] in Preferences, and with no

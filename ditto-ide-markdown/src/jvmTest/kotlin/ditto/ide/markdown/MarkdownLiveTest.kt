@@ -1337,6 +1337,53 @@ class MarkdownLiveTest {
             assertEquals(beforeGapOffset, view.list.firstVisibleItemScrollOffset, "entering a visible blank line must not jump-scroll offset")
         }
     }
+
+    @Test
+    fun binarySearchLookupsMatchAcrossManyBlocksGapsAndFootnotes() {
+        val text = (0 until 1_500).joinToString("\n\n") { "Paragraph $it text." } + "\n\nRef[^1].\n\n[^1]: Footnote body."
+        val editor = CodeEditor(text, MarkdownLanguage)
+        val state = LiveState(editor)
+        state.open()
+        try {
+            val entries = state.reparse()
+            assertTrue(entries.size > 1_500 && entries.last().node is Footnotes)
+            // Verify blockAt, entryBefore, entryAfter, and gapAt at start, middle, end, and blank lines.
+            for (k in listOf(0, 1, 750, 1_499)) {
+                val marker = "Paragraph $k text."
+                val at = text.indexOf(marker)
+                assertTrue(at >= 0)
+                val found = state.blockAt(at + 3)
+                assertTrue(found != null, "blockAt($k)")
+                assertEquals(if (k == 0) null else entries[k - 1], state.entryBefore(at), "entryBefore($k)")
+                assertEquals(entries[k + 1], state.entryAfter(at + marker.length), "entryAfter($k)")
+                if (k < 1_499) {
+                    val blankOffset = at + marker.length + 1
+                    editor.selectOne(editor.buffer.placeOf(blankOffset))
+                    val gap = state.gapAt()
+                    assertEquals(k + 1, gap?.index, "gapAt after block $k")
+                }
+            }
+            // Also verify incremental edit in a non-footnote document reuses untouched blocks.
+            val plain = (0 until 1_500).joinToString("\n\n") { "Block $it content." }
+            val plainEditor = CodeEditor(plain, MarkdownLanguage)
+            val plainState = LiveState(plainEditor)
+            plainState.open()
+            try {
+                plainState.reparse()
+                val readingsBefore = plainState.wholeReadings
+                val mid = plain.indexOf("Block 900 content.")
+                plainEditor.buffer.replace(plainEditor.buffer.placeOf(mid), plainEditor.buffer.placeOf(mid), "Edited ")
+                val updated = plainState.reparse()
+                assertEquals(readingsBefore, plainState.wholeReadings, "incremental reparse avoids whole re-read")
+                assertEquals(1_500, updated.size)
+                assertTrue(plainState.blockAt(mid + 10) != null)
+            } finally {
+                plainState.close()
+            }
+        } finally {
+            state.close()
+        }
+    }
 }
 
 /** The colour the test picture is cleared to, which no text or background here draws. */

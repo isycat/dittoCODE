@@ -55,6 +55,23 @@ class IdePartsTest {
         }
     }
 
+    @Test
+    fun openingLanguagesSkipsFlagsAndFindsOpenedFileOrDirectoryReadme() {
+        val dir = kotlinx.coroutines.runBlocking { toolkit.files.systemFiles.temporaryDirectory("ditto-open-lang") }
+        try {
+            val kt = dir.resolve("Main.kt")
+            val readme = dir.resolve("README.md")
+            ditto.ide.Disk.write(kt, "fun main() {}\n")
+            ditto.ide.Disk.write(readme, "# Hello\n")
+            assertEquals(emptyList(), openingLanguages(arrayOf("--timed", "--quit-after", "60")))
+            assertEquals(listOf("kotlin"), openingLanguages(arrayOf("--timed", "--quit-after", "60", kt.text)).map { it.id })
+            assertEquals(listOf("markdown"), openingLanguages(arrayOf(dir.text)).map { it.id })
+            assertEquals(listOf("kotlin"), openingLanguages(arrayOf(dir.text, kt.text)).map { it.id })
+        } finally {
+            ditto.ide.Disk.deleteTree(dir)
+        }
+    }
+
     private object NoDialogs : HostDialogs {
         override suspend fun openFile(title: String, directory: FilePath?, patterns: List<String>, description: String): FilePath? = null
         override suspend fun saveFile(title: String, suggested: FilePath, patterns: List<String>, description: String): FilePath? = null

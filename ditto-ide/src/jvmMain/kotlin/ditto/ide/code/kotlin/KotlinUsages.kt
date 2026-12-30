@@ -199,9 +199,10 @@ object KotlinUsages {
      * transitively, as IntelliJ renames a member together with its overrides.
      */
     private fun withOverrides(module: List<KotlinAnalysis.Resolved?>, targets: Set<FirBasedSymbol<*>>): Set<FirBasedSymbol<*>> {
-        if (targets.none { it is FirCallableSymbol<*> }) return targets
+        val targetNames = targets.filterIsInstance<FirCallableSymbol<*>>().mapTo(HashSet()) { it.name }
+        if (targetNames.isEmpty()) return targets
         val members = module.filterNotNull().flatMap { it.declarations.values.flatten() }.filterIsInstance<FirCallableSymbol<*>>()
-            .filter { it.callableId?.classId != null && (it is FirNamedFunctionSymbol || it is FirPropertySymbol) }.distinct()
+            .filter { it.callableId?.classId != null && (it is FirNamedFunctionSymbol || it is FirPropertySymbol) && it.name in targetNames }.distinct()
         val scopes = java.util.IdentityHashMap<FirSession, ScopeSession>()
         val overridden = members.associateWith { member -> overriddenOf(member, member.moduleData.session, scopes.getOrPut(member.moduleData.session, ::ScopeSession)) }
         val out = LinkedHashSet(targets)
@@ -258,13 +259,14 @@ object KotlinUsages {
         val classes = targets.filterIsInstance<FirClassSymbol<*>>().map { it.classId }.toSet()
         val members = targets.filterIsInstance<FirCallableSymbol<*>>().filter { it is FirNamedFunctionSymbol || it is FirPropertySymbol }
         if (classes.isEmpty() && members.isEmpty()) return emptyList()
+        val memberNames = members.mapTo(HashSet()) { it.name }
         val found = LinkedHashSet<FirBasedSymbol<*>>()
         val scopes = java.util.IdentityHashMap<FirSession, ScopeSession>()
         for (symbol in module.flatMap { it.declarations.values.flatten() }.distinct()) {
             when {
                 symbol is FirClassSymbol<*> && classes.isNotEmpty() && symbol.classKind != ClassKind.INTERFACE && symbol.classId !in classes ->
                     if (lookupSuperTypes(symbol, lookupInterfaces = true, deep = true, useSiteSession = symbol.moduleData.session).any { it.lookupTag.classId in classes }) found += symbol
-                symbol is FirCallableSymbol<*> && members.isNotEmpty() && symbol !in members && symbol.callableId?.classId != null &&
+                symbol is FirCallableSymbol<*> && members.isNotEmpty() && symbol.name in memberNames && symbol !in members && symbol.callableId?.classId != null &&
                     (symbol is FirNamedFunctionSymbol || symbol is FirPropertySymbol) && symbol.rawStatus.modality != Modality.ABSTRACT ->
                     if (overriddenOf(symbol, symbol.moduleData.session, scopes.getOrPut(symbol.moduleData.session, ::ScopeSession)).any { base -> base in members || members.any { it.callableId == (base as? FirCallableSymbol<*>)?.callableId } }) found += symbol
             }

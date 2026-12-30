@@ -96,39 +96,63 @@ class Folds(private val buffer: TextBuffer) {
      */
     fun found(text: CharSequence, regions: List<FoldRegion>): Found {
         val starts = lineStarts(text)
-        fun placeOf(offset: Int): Place {
-            var low = 0
-            var high = starts.size - 1
-            while (low < high) {
-                val middle = (low + high + 1) ushr 1
-                if (starts[middle] <= offset) low = middle else high = middle - 1
-            }
-            val lineEnd = if (low + 1 < starts.size) starts[low + 1] - 1 else text.length
-            return Place(low, minOf(offset, lineEnd) - starts[low])
-        }
         val length = text.length
-        val sorted = regions.filter { it.start in 0..length && it.end in it.start..length && it.end > it.start }.sortedWith(BY_START_OUTER_FIRST)
+        fun lineOfFrom(offset: Int, from: Int): Int {
+            var low = from
+            val limit = minOf(starts.size - 1, from + 8)
+            while (low < limit && starts[low + 1] <= offset) low++
+            if (low < starts.size - 1 && starts[low + 1] <= offset) {
+                var high = starts.size - 1
+                while (low < high) {
+                    val middle = (low + high + 1) ushr 1
+                    if (starts[middle] <= offset) low = middle else high = middle - 1
+                }
+            }
+            return low
+        }
+        fun placeOf(offset: Int, line: Int): Place {
+            val lineEnd = if (line + 1 < starts.size) starts[line + 1] - 1 else length
+            return Place(line, minOf(offset, lineEnd) - starts[line])
+        }
+        var validAndSorted = true
+        var prevStart = -1
+        var prevEnd = 0
+        for (r in regions) {
+            if (r.start !in 0..length || r.end !in r.start..length || r.end <= r.start ||
+                r.start < prevStart || (r.start == prevStart && r.end > prevEnd)
+            ) {
+                validAndSorted = false
+                break
+            }
+            prevStart = r.start
+            prevEnd = r.end
+        }
+        val sorted = if (validAndSorted) regions else regions.filter { it.start in 0..length && it.end in it.start..length && it.end > it.start }.sortedWith(BY_START_OUTER_FIRST)
         val out = ArrayList<Placed>(sorted.size)
-        val offsets = IntArray(sorted.size * 2)
+        // The ends in order of where they stand, an end before a start at one offset: sorted as offset, then that, then which.
+        val keys = LongArray(sorted.size * 2)
         // Large files (e.g. 100 MB YAML) repeat the same fold placeholders millions of times; deduplicating keeps one String each.
         val shared = if (sorted.size > 256) HashMap<String, String>(256) else null
         var previous: FoldRegion? = null
+        var startLine = 0
         for (region in sorted) {
             if (previous != null && previous.start == region.start && previous.end == region.end) continue
             previous = region
-            offsets[out.size * 2] = region.start
-            offsets[out.size * 2 + 1] = region.end
+            val idx = out.size * 2
+            keys[idx] = (region.start.toLong() shl 32) or (1L shl 31) or idx.toLong()
+            keys[idx + 1] = (region.end.toLong() shl 32) or (idx + 1).toLong()
             val placeholder = if (shared != null) {
                 shared[region.placeholder] ?: region.placeholder.also { if (shared.size < 8192) shared[it] = it }
             } else {
                 region.placeholder
             }
-            out += Placed(Fold(placeholder, false), placeOf(region.start), placeOf(region.end), region.collapsedByDefault)
+            startLine = lineOfFrom(region.start, startLine)
+            val endLine = lineOfFrom(region.end, startLine)
+            out += Placed(Fold(placeholder, false), placeOf(region.start, startLine), placeOf(region.end, endLine), region.collapsedByDefault)
         }
-        // The ends in order of where they stand, an end before a start at one offset: sorted as offset, then that, then which.
-        val keys = LongArray(out.size * 2) { i -> (offsets[i].toLong() shl 32) or ((i % 2 xor 1).toLong() shl 31) or i.toLong() }
-        keys.sort()
-        return Found(out, IntArray(keys.size) { (keys[it] and 0x7FFF_FFFFL).toInt() })
+        val keyCount = out.size * 2
+        keys.sort(0, keyCount)
+        return Found(out, IntArray(keyCount) { (keys[it] and 0x7FFF_FFFFL).toInt() })
     }
 
     /** A region and where it stands. */
