@@ -50,6 +50,8 @@ jobs:
                   make 1.3.0
             - name: The new version
               run: |
+                  # The first one's read-only licence files can't be written over on macOS.
+                  chmod -R u+w ditto-ide-app/build/native-image; rm -rf ditto-ide-app/build/native-image
                   ./gradlew $FLAGS :ditto-ide-app:singleIdeNative -Pversion=1.4.0 "-Pditto.ide.releaseKey=$(cut -d. -f2 build/trial/key)" -Pditto.ide.releaseServer=http://127.0.0.1:18999
                   mkdir -p build/trial/1.4.0; mv ditto-ide-app/build/package-native/ditto-ide* build/trial/1.4.0/
                   ls -l build/trial/*

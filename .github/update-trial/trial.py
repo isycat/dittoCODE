@@ -111,14 +111,6 @@ if "next" in steps:
     kept = p.home / ".dittocode/ide/preferences"; kept.mkdir(parents=True); (kept / "update.next").write_text(NEW)
     p.start(p.kt); p.until("the new version is in place", lambda: p.version() == NEW and p.trying()); p.stop()
     p.start(p.kt); p.until("the new version runs and lets go of the one before", lambda: not p.trying()); shot("next-new"); time.sleep(2); p.stop(); p.tell()
-if "now" in steps:
-    print("now: asked, answered with Enter", flush=True)
-    p = Place("now"); p.start(p.kt); time.sleep(25); shot("now-asked"); enter(); time.sleep(2); shot("now-working")
-    first = p.started[0].pid
-    p.until("the new version is in place", lambda: p.version() == NEW)
-    p.until("the old one has ended", lambda: p.started[0].poll() is not None, 60)
-    p.until("the new one runs", lambda: p.running(), 60)
-    p.until("and stays", lambda: not p.trying(), 90); shot("now-new"); p.stop(); p.tell()
 if "plugins" in steps:
     def patched(n, inside, a, b):
         to = work / f"{n}.jar"
@@ -144,4 +136,12 @@ if "plugins" in steps:
         q = p.start(f); time.sleep(22); shot("plugin-" + n)
         if not p.running(): p.fail("the program ended")
         p.stop(); p.tell()
+if "now" in steps:
+    print("now: asked, answered with Enter", flush=True)
+    p = Place("now"); p.start(p.kt); time.sleep(25); shot("now-asked"); enter(); time.sleep(2); shot("now-working")
+    first = p.started[0].pid
+    p.until("the new version is in place", lambda: p.version() == NEW)
+    p.until("the old one has ended", lambda: p.started[0].poll() is not None, 60)
+    p.until("the new one runs", lambda: p.running(), 60)
+    p.until("and stays", lambda: not p.trying(), 90); shot("now-new"); p.stop(); p.tell()
 print("OK"); server.shutdown(); shutil.rmtree(work, ignore_errors=True)
