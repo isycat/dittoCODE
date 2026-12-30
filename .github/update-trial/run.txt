@@ -1,2 +1,3 @@
+windows-latest windows next now plugins
+ubuntu-latest linux next now plugins
 macos-latest macos next now plugins
-

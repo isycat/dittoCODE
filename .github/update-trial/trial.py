@@ -8,7 +8,7 @@ given, port, steps = pathlib.Path(sys.argv[1]).resolve(), int(sys.argv[2]), sys.
 windows, mac = sys.platform == "win32", sys.platform == "darwin"
 system = "windows-x64" if windows else "macos-arm64" if mac else "linux-x64"
 name = "ditto-ide.exe" if windows else "ditto-ide.app" if mac else "ditto-ide"
-key = (given / "key").read_text().strip()
+keys = {k: (given / f"key-{k}").read_text().strip() for k in "abc"}  # the one in use, the next, one the program does not know
 shots = given / "shots"; shots.mkdir(exist_ok=True)
 work = pathlib.Path(tempfile.mkdtemp(prefix="ide-updates-")).resolve()
 pages, asked = {}, []
@@ -33,12 +33,19 @@ asset = new
 if mac:
     asset = given / "ditto-ide-mac.zip"
     if not asset.exists(): subprocess.run(["ditto", "-c", "-k", "--keepParent", str(new), str(asset)], check=True)
-manifest = work / "update.json"
 java = str(pathlib.Path(os.environ["JAVA_HOME"]) / "bin/java") if "JAVA_HOME" in os.environ else "java"
-subprocess.run([java, "-cp", str(given / "tool/*"), "toolkit.packaging.Cli", "sign-release", str(manifest), "--program", "ide", "--version", NEW, "--public", key.split(".")[1], f"{system}={asset}"], input=key, text=True, check=True)
-at = f"/isycat/dittoCODE/releases/download/release-{NEW}"
-pages["/repos/isycat/dittoCODE/releases"] = json.dumps([{"tag_name": f"release-{NEW}", "assets": [{"name": "update.json"}]}, {"tag_name": "release-0.19.0", "assets": []}]).encode()
-pages[f"{at}/update.json"] = manifest.read_bytes(); pages[f"{at}/{asset.name}"] = asset.read_bytes()
+def signed(version, key):
+    """The release [version] as signed with [key], the same program in it whatever its number."""
+    manifest = work / f"update-{version}-{key}.json"
+    subprocess.run([java, "-cp", str(given / "tool/*"), "toolkit.packaging.Cli", "sign-release", str(manifest), "--program", "ide", "--version", version, *[a for k in "abc" for a in ("--public", keys[k].split(".")[1])], f"{system}={asset}"], input=keys[key], text=True, check=True)
+    at = f"/isycat/dittoCODE/releases/download/release-{version}"
+    pages[f"{at}/update.json"] = manifest.read_bytes(); pages[f"{at}/{asset.name}"] = asset.read_bytes()
+def release(**by):
+    """What GitHub has: 1.4.0 signed with [by] key, and over it 1.5.0 with the unknown one, which a copy must pass over."""
+    asked.clear(); signed(NEW, by["key"]); signed("1.5.0", "c")
+    pages["/repos/isycat/dittoCODE/releases"] = json.dumps([{"tag_name": f"release-{v}", "assets": [{"name": "update.json"}]} for v in ("1.5.0", NEW)] + [{"tag_name": "release-0.19.0", "assets": []}]).encode()
+def passed_over():
+    print("  1.5.0 looked at:", any("1.5.0" in a for a in asked), "- downloaded:", any("1.5.0" in a and asset.name in a for a in asked), flush=True)
 
 def print_of(p):
     # A Mac's bundle by its own version and its program's hash.
@@ -107,10 +114,11 @@ class Place:
 
 if "next" in steps:
     print("next: chosen for the next launch, unseen", flush=True)
+    release(key="a")
     p = Place("next")
     kept = p.home / ".dittocode/ide/preferences"; kept.mkdir(parents=True); (kept / "update.next").write_text(NEW)
     p.start(p.kt); p.until("the new version is in place", lambda: p.version() == NEW and p.trying()); p.stop()
-    p.start(p.kt); p.until("the new version runs and lets go of the one before", lambda: not p.trying()); shot("next-new"); time.sleep(2); p.stop(); p.tell()
+    p.start(p.kt); p.until("the new version runs and lets go of the one before", lambda: not p.trying()); shot("next-new"); time.sleep(2); p.stop(); passed_over(); p.tell()
 if "plugins" in steps:
     def patched(n, inside, a, b):
         to = work / f"{n}.jar"
@@ -137,11 +145,12 @@ if "plugins" in steps:
         if not p.running(): p.fail("the program ended")
         p.stop(); p.tell()
 if "now" in steps:
-    print("now: asked, answered with Enter", flush=True)
-    p = Place("now"); p.start(p.kt); time.sleep(25); shot("now-asked"); enter(); time.sleep(2); shot("now-working")
+    print("now: signed with the next key; asked, answered with Enter, pressed once more as it downloads", flush=True)
+    release(key="b")
+    p = Place("now"); p.start(p.kt); time.sleep(25); shot("now-asked"); enter(); time.sleep(0.2 if not mac else 0); enter(); time.sleep(1); shot("now-working")
     first = p.started[0].pid
     p.until("the new version is in place", lambda: p.version() == NEW)
     p.until("the old one has ended", lambda: p.started[0].poll() is not None, 60)
     p.until("the new one runs", lambda: p.running(), 60)
-    p.until("and stays", lambda: not p.trying(), 90); shot("now-new"); p.stop(); p.tell()
+    p.until("and stays", lambda: not p.trying(), 90); shot("now-new"); p.stop(); passed_over(); p.tell()
 print("OK"); server.shutdown(); shutil.rmtree(work, ignore_errors=True)

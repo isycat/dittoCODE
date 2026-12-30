@@ -52,12 +52,14 @@ jobs:
             - name: A key of this run's own
               run: |
                   ./gradlew $FLAGS -I .github/update-trial/tool.init.gradle.kts :ditto-ide-app:trialTool :ditto-ide-app:smokePluginJar
-                  java -cp "build/trial/tool/*" toolkit.packaging.Cli release-key new > build/trial/key 2>/dev/null
+                  # The key in use, the next one, and one the program doesn't know.
+                  for k in a b c; do java -cp "build/trial/tool/*" toolkit.packaging.Cli release-key new > build/trial/key-$k 2>/dev/null; done
+                  echo "$(tr -d '\r\n' < build/trial/key-a | cut -d. -f2),$(tr -d '\r\n' < build/trial/key-b | cut -d. -f2)" > build/trial/keys
                   cp ditto-ide-app/build/smoke-plugin/smoke-plugin*.jar build/trial/smoke-plugin.jar
             - name: The old version
               run: |
                   make() {
-                      ./gradlew $FLAGS :ditto-ide-app:singleIdeNative -Pversion=$1 "-Pditto.ide.releaseKey=$(cut -d. -f2 build/trial/key)" -Pditto.ide.releaseServer=http://127.0.0.1:18999
+                      ./gradlew $FLAGS :ditto-ide-app:singleIdeNative -Pversion=$1 "-Ptrial.keys=$(cat build/trial/keys)"
                       mkdir -p build/trial/$1; mv ditto-ide-app/build/package-native/ditto-ide* build/trial/$1/
                   }
                   make 1.3.0
@@ -65,16 +67,9 @@ jobs:
               run: |
                   # The first one's read-only licence files can't be written over on macOS.
                   chmod -R u+w ditto-ide-app/build/native-image; rm -rf ditto-ide-app/build/native-image
-                  ./gradlew $FLAGS :ditto-ide-app:singleIdeNative -Pversion=1.4.0 "-Pditto.ide.releaseKey=$(cut -d. -f2 build/trial/key)" -Pditto.ide.releaseServer=http://127.0.0.1:18999
+                  ./gradlew $FLAGS :ditto-ide-app:singleIdeNative -Pversion=1.4.0 "-Ptrial.keys=$(cat build/trial/keys)"
                   mkdir -p build/trial/1.4.0; mv ditto-ide-app/build/package-native/ditto-ide* build/trial/1.4.0/
                   ls -l build/trial/*
-            - name: signRelease signs them
-              if: runner.os == 'Linux'
-              run: |
-                  mkdir -p build/trial/release/linux-x64 build/trial/release/windows-x64
-                  cp build/trial/1.4.0/ditto-ide build/trial/release/linux-x64/; echo stand-in > build/trial/release/windows-x64/ditto-ide.exe
-                  RELEASE_KEY=$(cat build/trial/key) ./gradlew --no-daemon :ditto-ide-app:signRelease -Pversion=1.4.0 "-Pditto.ide.releaseKey=$(cut -d. -f2 build/trial/key)" -Prelease.dir=build/trial/release
-                  cat build/trial/release/update.json
             - name: Update
               run: |
                   cd "$GITHUB_WORKSPACE"
