@@ -11,6 +11,8 @@ on:
             tasks: { required: true, type: string }
             # Whether the program and its tests take the native analysis (analysis.yml) made earlier in the run.
             analysis: { required: false, type: boolean, default: false }
+            # What a release calls this system (windows-x64), where the program made is to be released (release.yml).
+            release: { required: false, type: string, default: '' }
             # Where a run asked for by hand names one part, the others are skipped.
             only: { required: false, type: string, default: '' }
 
@@ -131,6 +133,28 @@ jobs:
                   if-no-files-found: error
                   retention-days: 14
                   # The program is compressed already.
+                  compression-level: 0
+
+            # A bundle as Apple's own tool packs it, whose links, permissions and signature stay whole.
+            - name: The program as it is released
+              if: inputs.release != ''
+              shell: bash
+              run: |
+                  mkdir -p build/release
+                  cd ditto-ide-app/build/package-native
+                  case "$RUNNER_OS" in
+                      macOS) ditto -c -k --keepParent ditto-ide.app "$GITHUB_WORKSPACE/build/release/ditto-ide-mac.zip" ;;
+                      Windows) cp ditto-ide.exe "$GITHUB_WORKSPACE/build/release/" ;;
+                      Linux) cp ditto-ide "$GITHUB_WORKSPACE/build/release/" ;;
+                  esac
+
+            - uses: actions/upload-artifact@v4
+              if: inputs.release != ''
+              with:
+                  name: release-${{ inputs.release }}
+                  path: build/release
+                  if-no-files-found: error
+                  retention-days: 1
                   compression-level: 0
 
             - name: Failed tests' output
