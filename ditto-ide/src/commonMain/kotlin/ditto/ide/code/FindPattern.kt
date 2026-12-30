@@ -38,6 +38,9 @@ internal interface FindMatcher {
     /** Appends the text since the last replacement or the text's start, then the current match replaced by [replacement] (`$1`, `${name}`, `\` escapes a character). */
     fun appendReplacement(out: StringBuilder, replacement: String)
 
+    /** Expands [replacement] for the current match alone (`$1`, `${name}`, `\` escapes), without copying text before the match. */
+    fun expandReplacement(replacement: String): String
+
     /** Appends the text after the last replacement. */
     fun appendTail(out: StringBuilder): StringBuilder
 }
@@ -132,12 +135,40 @@ private class KotlinFindMatcher(private val regex: Regex, private var text: Char
         appended = match.range.last + 1
     }
 
+    override fun expandReplacement(replacement: String): String {
+        val match = current ?: error("no match")
+        val out = StringBuilder(replacement.length)
+        expandReplacement(out, match, replacement)
+        return out.toString()
+    }
+
     override fun appendTail(out: StringBuilder): StringBuilder = out.append(text, appended, text.length)
 }
 
 // A replacement as Java's Matcher reads it: `$n` the group n (as many digits as name a group), `${name}` a named group,
 // `\` takes the next character as it is.
-private fun expandReplacement(out: StringBuilder, match: MatchResult, replacement: String) {
+private fun expandReplacement(out: StringBuilder, match: MatchResult, replacement: String) = expandReplacement(
+    out,
+    replacement,
+    match.groups.size - 1,
+    groupByIndex = { match.groups[it]?.value },
+    groupByName = { name ->
+        (match.groups as? MatchNamedGroupCollection)?.get(name)?.value
+            ?: throw IllegalArgumentException("No group with name {$name}")
+    },
+)
+
+/**
+ * Shared `$n` / `${name}` / `\` replacement expander matching Java's `Matcher.appendReplacement` without copying any text
+ * before the match. [groupCount] is the highest valid capturing group index (excluding group 0).
+ */
+internal fun expandReplacement(
+    out: StringBuilder,
+    replacement: String,
+    groupCount: Int,
+    groupByIndex: (Int) -> String?,
+    groupByName: (String) -> String?,
+) {
     var i = 0
     while (i < replacement.length) {
         val c = replacement[i++]
@@ -152,20 +183,19 @@ private fun expandReplacement(out: StringBuilder, match: MatchResult, replacemen
                     val close = replacement.indexOf('}', i)
                     if (close < 0) throw IllegalArgumentException("named capturing group is missing trailing '}'")
                     val name = replacement.substring(i + 1, close)
-                    val group = (match.groups as? MatchNamedGroupCollection)?.get(name) ?: throw IllegalArgumentException("No group with name {$name}")
-                    out.append(group.value)
+                    groupByName(name)?.let(out::append)
                     i = close + 1
                 } else {
                     if (!replacement[i].isDigit()) throw IllegalArgumentException("Illegal group reference")
                     var number = replacement[i++] - '0'
-                    if (number >= match.groups.size) throw IndexOutOfBoundsException("No group $number")
+                    if (number > groupCount) throw IndexOutOfBoundsException("No group $number")
                     while (i < replacement.length && replacement[i].isDigit()) {
                         val more = number * 10 + (replacement[i] - '0')
-                        if (more >= match.groups.size) break
+                        if (more > groupCount) break
                         number = more
                         i++
                     }
-                    match.groups[number]?.let { out.append(it.value) }
+                    groupByIndex(number)?.let(out::append)
                 }
             }
             else -> out.append(c)

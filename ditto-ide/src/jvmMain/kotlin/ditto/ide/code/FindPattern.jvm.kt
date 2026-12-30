@@ -27,5 +27,10 @@ private class JavaFindMatcher(private val matcher: Matcher) : FindMatcher {
     override fun appendReplacement(out: StringBuilder, replacement: String) {
         matcher.appendReplacement(out, replacement)
     }
+    override fun expandReplacement(replacement: String): String {
+        val out = StringBuilder(replacement.length)
+        expandReplacement(out, replacement, matcher.groupCount(), matcher::group, matcher::group)
+        return out.toString()
+    }
     override fun appendTail(out: StringBuilder): StringBuilder = matcher.appendTail(out)
 }

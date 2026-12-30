@@ -49,12 +49,19 @@ object ProjectFind {
      * Whether a file named [name] passes [mask], IntelliJ's file mask: patterns split by commas, `*` and `?` as in file
      * names, a `!` before one to leave its files out; an empty mask passes every file.
      */
-    fun masked(mask: String, name: String): Boolean {
+    fun masked(mask: String, name: String): Boolean = maskMatcher(mask)(name)
+
+    /** Compiles [mask] once into a reusable file-name predicate so multi-file searches do not recompile globs per file. */
+    private fun maskMatcher(mask: String): (String) -> Boolean {
+        if (mask.isBlank()) return { true }
         val patterns = mask.split(',').map { it.trim() }.filter { it.isNotEmpty() }
-        if (patterns.isEmpty()) return true
+        if (patterns.isEmpty()) return { true }
         val (out, `in`) = patterns.partition { it.startsWith("!") }
-        if (out.any { glob(it.substring(1)).matches(name) }) return false
-        return `in`.isEmpty() || `in`.any { glob(it).matches(name) }
+        val excluded = out.map { glob(it.substring(1)) }
+        val included = `in`.map(::glob)
+        return { name ->
+            excluded.none { it.matches(name) } && (included.isEmpty() || included.any { it.matches(name) })
+        }
     }
 
     private fun glob(pattern: String): Regex =
@@ -66,22 +73,24 @@ object ProjectFind {
      */
     suspend fun search(root: FilePath, query: FindQuery, mask: String, open: Map<FilePath, String>, store: FileStore = systemFiles, decode: (ByteArray) -> String?): Result {
         if (query.text.isEmpty()) return Result.NONE
-        try {
-            CodeFind.pattern(query)
+        val pattern = try {
+            CodeFind.pattern(query) ?: return Result.NONE
         } catch (failure: FindSyntaxException) {
             return Result(emptyList(), 0, error = failure.description)
         }
+        val passesMask = maskMatcher(mask)
         val hits = ArrayList<Hit>()
         var fileCount = 0
-        for (file in files(root)) {
+        for (file in files(root, store)) {
             currentCoroutineContext().ensureActive()
-            if (!masked(mask, file.name)) continue
+            if (!passesMask(file.name)) continue
             val text = open[file] ?: try {
                 store.read(file)
             } catch (_: FileProblem) {
                 null
             }?.let(decode) ?: continue
-            val found = CodeFind.search(text, query)
+            val remaining = LIMIT - hits.size
+            val found = CodeFind.search(text, query, pattern, limit = remaining)
             if (found.size == 0) continue
             fileCount++
             var line = 0

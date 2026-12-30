@@ -114,13 +114,12 @@ class ServerDocumentAnalysis(
             while (true) {
                 val server = access.start(file, documents) ?: return@LaunchedEffect
                 if (server.started()) {
-                    // Opened with the text as it is now, then told each change from here on, on this thread, so none is missed.
-                    server.opened(file, editor.text)
-                    val listening = editor.buffer.listen { change -> server.changed(file, change) }
+                    // Opened once across split views sharing the file's buffer, then told each change once on this thread.
+                    val followed = server.follow(file, editor.buffer)
                     try {
                         coroutineScope {
-                            // Saved, the server is told (rust-analyzer then runs `cargo check` over the workspace), as VS Code's client tells it.
-                            val saving = launch { snapshotFlow { document.saved }.drop(1).collect { server.saved(file) } }
+                            // Saved, the server is told once (rust-analyzer then runs `cargo check` over the workspace), as VS Code's client tells it.
+                            val saving = launch { snapshotFlow { document.savedText }.drop(1).collect { followed.saved(it) } }
                             val showing = launch {
                                 server.problems(file).collect { found ->
                                     val buffer = editor.buffer
@@ -184,12 +183,11 @@ class ServerDocumentAnalysis(
                             telling.cancel()
                         }
                     } finally {
-                        listening.close()
-                        server.closed(file)
+                        val closedLast = followed.release()
                         marks.problems = ditto.ide.code.Anchored.none()
                         marks.hints = ditto.ide.code.Anchored.none()
                         marks.visions = ditto.ide.code.Anchored.none()
-                        document.hasErrors = false
+                        if (closedLast) document.hasErrors = false
                     }
                 }
                 val why = server.ended()

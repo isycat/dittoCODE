@@ -1348,29 +1348,46 @@ private fun Table(table: TableBlock, context: RenderContext, exact: Exact) {
         live.state.tables.drawn(shown)
         onDispose { live.state.tables.gone(shown) }
     }
-    val rows = if (shown?.differs == true) children(table.firstChild!!).filterIsInstance<TableRow>().map { table.firstChild!! to it } + shown.rows().map { it.parent!! to it }
-    else children(table).flatMap { section -> children(section).filterIsInstance<TableRow>().map { row -> section to row } }
-    val columns = rows.maxOfOrNull { (_, row) -> children(row).size } ?: 0
-    val cells = rows.flatMap { (section, row) ->
-        children(row).filterIsInstance<TableCell>().map { cell ->
-            val align = when (cell.alignment) {
-                TableCell.Alignment.CENTER -> TextAlign.Center
-                TableCell.Alignment.RIGHT -> TextAlign.End
-                TableCell.Alignment.LEFT -> TextAlign.Start
-                // A head cell the table aligns no way is centred, as a browser's th is.
-                else -> if (section is TableHead) TextAlign.Center else TextAlign.Start
+    val (rows, columns, cells, headRows) = remember(table, look, shown?.differs, if (shown?.differs == true) shown.rows() else null) {
+        val rowList = if (shown?.differs == true) children(table.firstChild!!).filterIsInstance<TableRow>().map { table.firstChild!! to it } + shown.rows().map { it.parent!! to it }
+        else children(table).flatMap { section -> children(section).filterIsInstance<TableRow>().map { row -> section to row } }
+        val cols = rowList.maxOfOrNull { (_, row) -> children(row).size } ?: 0
+        // Figures of one width, as GitHub sets tables (`font-variant: tabular-nums`): share the 6 cell styles across the table.
+        val baseBody = bodyStyle(look).copy(fontFeatureSettings = "tnum")
+        val baseHead = baseBody.copy(fontWeight = FontWeight.SemiBold)
+        val bodyStart = baseBody.copy(textAlign = TextAlign.Start)
+        val bodyCenter = baseBody.copy(textAlign = TextAlign.Center)
+        val bodyEnd = baseBody.copy(textAlign = TextAlign.End)
+        val headStart = baseHead.copy(textAlign = TextAlign.Start)
+        val headCenter = baseHead.copy(textAlign = TextAlign.Center)
+        val headEnd = baseHead.copy(textAlign = TextAlign.End)
+        val cellList = ArrayList<Pair<TableCell, TextStyle>>(rowList.size * cols)
+        var headCount = 0
+        for ((section, row) in rowList) {
+            val isHead = section is TableHead
+            if (isHead) headCount++
+            var child = row.firstChild
+            while (child != null) {
+                if (child is TableCell) {
+                    val style = when (child.alignment) {
+                        TableCell.Alignment.CENTER -> if (isHead) headCenter else bodyCenter
+                        TableCell.Alignment.RIGHT -> if (isHead) headEnd else bodyEnd
+                        TableCell.Alignment.LEFT -> if (isHead) headStart else bodyStart
+                        // A head cell the table aligns no way is centred, as a browser's th is.
+                        else -> if (isHead) headCenter else bodyStart
+                    }
+                    cellList += child to style
+                }
+                child = child.next
             }
-            // Figures of one width, as GitHub sets tables (`font-variant: tabular-nums`).
-            cell to bodyStyle(look).copy(textAlign = align, fontWeight = if (section is TableHead) FontWeight.SemiBold else null, fontFeatureSettings = "tnum")
         }
+        TableLayoutData(rowList, cols, cellList, headCount)
     }
     val measurer = LocalMarkdownTextMeasurer.current ?: androidx.compose.ui.text.rememberTextMeasurer()
     val builts = remember(table, look, if (shown == null) null else rows) {
         cells.map { (cell, _) -> InlineBuilder(if (cell.sourceSpans.isEmpty()) context.withoutLive() else context).build(cell) }
     }
     val pictures = pictureWidths(builts)
-    // The head's one row first: the body's rows count from 1, the second, fourth... striped.
-    val headRows = rows.count { (section, _) -> section is TableHead }
     val long = shown?.long == true
     if (long) Column(FloatArray(2), exact, Modifier.fillMaxWidth()) {
         val gridExact = remember { Exact() }
@@ -1378,6 +1395,23 @@ private fun Table(table: TableBlock, context: RenderContext, exact: Exact) {
         val pagesExact = remember { Exact().apply { height = PAGES_HEIGHT } }
         Box(Modifier.fillMaxWidth().height(PAGES_HEIGHT.dp).then(ExactData(pagesExact))) { TablePages(shown!!, look) }
     } else TableCells(table, shown, cells, builts, pictures, headRows, columns, measurer, context, exact)
+}
+
+/** Cached structure and shared cell styles for one rendered Markdown [Table]. */
+private data class TableLayoutData(
+    val rows: List<Pair<Node, TableRow>>,
+    val columns: Int,
+    val cells: List<Pair<TableCell, TextStyle>>,
+    val headRows: Int,
+)
+
+/** Cached cell width measurements for [TableCells], invalidated when cell content, pictures, density or padding change. */
+private class CachedTableWidths {
+    var density = Float.NaN
+    var fontScale = Float.NaN
+    var pad = -1
+    var pictures: List<IntArray>? = null
+    var result: Pair<IntArray, IntArray>? = null
 }
 
 /** The grid of [Table]: its [cells] shown, the first [headRows] rows its header's, [builts] and [pictures] what they hold. */
@@ -1389,18 +1423,30 @@ private fun TableCells(
     val look = context.look
     val tables = context.live?.state?.tables
     val unwrapped = remember(builts) { arrayOfNulls<TextLayoutResult>(cells.size) }
+    val cachedWidths = remember(builts) { CachedTableWidths() }
     TableGrid(
         columns, exact, look, context.page.theme.palette, over = { lines -> if (tables != null) drawArrows(table, shown, tables, lines, look, measurer) }, striped = { row -> row >= headRows && (row - headRows + 1) % 2 == 0 },
         widths = { pad ->
-            val most = IntArray(cells.size)
-            val least = IntArray(cells.size)
-            for (index in cells.indices) {
-                val (width, word, layout) = inlineWidthsWithLayout(builts[index], cells[index].second, measurer, this, pictures[index])
-                unwrapped[index] = if (pictures[index].isEmpty()) layout else null
-                most[index] = width + pad
-                least[index] = word + pad
+            val kept = cachedWidths.result
+            if (kept != null && cachedWidths.density == density && cachedWidths.fontScale == fontScale && cachedWidths.pad == pad && samePictures(cachedWidths.pictures, pictures)) {
+                kept
+            } else {
+                val most = IntArray(cells.size)
+                val least = IntArray(cells.size)
+                for (index in cells.indices) {
+                    val (width, word, layout) = inlineWidthsWithLayout(builts[index], cells[index].second, measurer, this, pictures[index])
+                    unwrapped[index] = if (pictures[index].isEmpty()) layout else null
+                    most[index] = width + pad
+                    least[index] = word + pad
+                }
+                (most to least).also {
+                    cachedWidths.density = density
+                    cachedWidths.fontScale = fontScale
+                    cachedWidths.pad = pad
+                    cachedWidths.pictures = pictures
+                    cachedWidths.result = it
+                }
             }
-            most to least
         },
     ) {
         for ((index, entry) in cells.withIndex()) {
@@ -1437,23 +1483,34 @@ private fun HtmlTableView(table: HtmlTable, context: RenderContext, exact: Exact
         cells.map { cell -> cell?.blocks.orEmpty().map { block -> if (block in table.own) InlineBuilder(htmlContext).build(block) else null } }
     }
     val grid = remember { Exact() }
+    val cachedWidths = remember(table, built, head, body) { CachedTableWidths() }
     val gridBlock: @Composable () -> Unit = {
         TableGrid(
             columns, grid, look, context.page.theme.palette, striped = { row -> table.rows.getOrNull(row)?.position?.rem(2) == 0 },
             widths = { pad ->
-                val most = IntArray(cells.size)
-                val least = IntArray(cells.size)
-                for ((index, cell) in cells.withIndex()) {
-                    val style = if (cell?.head == true) head else body
-                    for ((at, block) in cell?.blocks.orEmpty().withIndex()) {
-                        val (width, word) = blockWidths(block, built[index][at], style, context, measurer, this)
-                        most[index] = max(most[index], width)
-                        least[index] = max(least[index], word)
+                val kept = cachedWidths.result
+                if (kept != null && cachedWidths.density == density && cachedWidths.fontScale == fontScale && cachedWidths.pad == pad) {
+                    kept
+                } else {
+                    val most = IntArray(cells.size)
+                    val least = IntArray(cells.size)
+                    for ((index, cell) in cells.withIndex()) {
+                        val style = if (cell?.head == true) head else body
+                        for ((at, block) in cell?.blocks.orEmpty().withIndex()) {
+                            val (width, word) = blockWidths(block, built[index][at], style, context, measurer, this)
+                            most[index] = max(most[index], width)
+                            least[index] = max(least[index], word)
+                        }
+                        most[index] += pad
+                        least[index] += pad
                     }
-                    most[index] += pad
-                    least[index] += pad
+                    (most to least).also {
+                        cachedWidths.density = density
+                        cachedWidths.fontScale = fontScale
+                        cachedWidths.pad = pad
+                        cachedWidths.result = it
+                    }
                 }
-                most to least
             },
         ) {
             for ((index, cell) in cells.withIndex()) {
@@ -1485,7 +1542,12 @@ private fun HtmlTableView(table: HtmlTable, context: RenderContext, exact: Exact
         TableGridHolder(exact, grid) { gridBlock() }
         return
     }
-    val gaps = FloatArray(table.before.size + 1) { index -> if (index == 0) 0f else collapse(context.margins((table.before + table).getOrNull(index - 1) ?: table, Nest()).bottom, 0f) }
+    val gaps = remember(table, context) {
+        val before = table.before
+        FloatArray(before.size + 1) { index ->
+            if (index == 0) 0f else collapse(context.margins(before[index - 1], Nest()).bottom, 0f)
+        }
+    }
     Column(gaps, exact, Modifier.fillMaxWidth()) {
         for (node in table.before) {
             val nodeExact = remember(node) { Exact() }
@@ -1551,6 +1613,20 @@ private fun inlineWidths(built: BuiltInline, style: TextStyle, measurer: android
     return width to word
 }
 
+private fun samePictures(a: List<IntArray>?, b: List<IntArray>): Boolean {
+    if (a == null || a.size != b.size) return false
+    for (i in a.indices) if (!a[i].contentEquals(b[i])) return false
+    return true
+}
+
+private fun isPaddingEdge(boxes: List<Triple<Int, Int, BoxKind>>, at: Int): Boolean {
+    for (i in boxes.indices) {
+        val box = boxes[i]
+        if (at == box.first || at == box.second - 1) return true
+    }
+    return false
+}
+
 private fun inlineWidthsWithLayout(built: BuiltInline, style: TextStyle, measurer: androidx.compose.ui.text.TextMeasurer, density: Density, pictures: IntArray = IntArray(0)): Triple<Int, Int, TextLayoutResult> {
     val text = built.text
     // The padding round inline code and keys takes its own room, not a space's, as it is drawn.
@@ -1559,12 +1635,15 @@ private fun inlineWidthsWithLayout(built: BuiltInline, style: TextStyle, measure
     }
     val lineStyle = style.copy(lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified, textAlign = TextAlign.Unspecified)
     val layout = measurer.measure(text, lineStyle, placeholders = paddings, softWrap = false, density = density)
-    val width = layout.size.width + with(density) { pictures.sum().dp.roundToPx() }
-    val padding = if (built.boxes.isEmpty()) emptySet() else built.boxes.flatMapTo(HashSet()) { (from, to) -> listOf(from, to - 1) }
+    var picSum = 0
+    for (p in pictures) picSum += p
+    val width = layout.size.width + if (picSum == 0) 0 else with(density) { picSum.dp.roundToPx() }
+    val boxes = built.boxes
+    val raw = text.text
     var word = 0
     var from = 0
-    for (at in 0..text.length) {
-        if (at < text.length && (!text[at].isWhitespace() || at in padding)) continue
+    for (at in 0..raw.length) {
+        if (at < raw.length && (!raw[at].isWhitespace() || (boxes.isNotEmpty() && isPaddingEdge(boxes, at)))) continue
         if (at > from) word = max(word, ceil(layout.getHorizontalPosition(at, usePrimaryDirection = true) - layout.getHorizontalPosition(from, usePrimaryDirection = true)).toInt())
         from = at + 1
     }

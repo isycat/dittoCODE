@@ -422,6 +422,19 @@ class MarkdownLiveTest {
     }
 
     @Test
+    fun renumberDoesNotMergeSeparateTopLevelListsOrDifferentDelimiters() {
+        val text = "1. first\n2. second\n\nParagraph between lists.\n\n1. other one\n2. other two\n## Heading\n1. third one\n1) paren one\n2) paren two\n"
+        val editor = CodeEditor(text, MarkdownLanguage)
+        editor.selectOne(Place(0, "1. first".length))
+        assertTrue(MarkdownLists.enter(editor))
+        assertEquals(
+            "1. first\n2. \n3. second\n\nParagraph between lists.\n\n1. other one\n2. other two\n## Heading\n1. third one\n1) paren one\n2) paren two\n",
+            editor.text,
+            "entering a new item in the first top-level list must not renumber separate lists below it",
+        )
+    }
+
+    @Test
     fun enterAfterAnOpeningCodeFenceAddsTheClosingFenceAndKeepsTheCaretInside() {
         val text = "Intro\n\n```kotlin"
         val (editor, scene) = live(text, text.length)

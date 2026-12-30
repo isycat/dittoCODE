@@ -306,8 +306,16 @@ fun CodeView(
         snapshotFlow { Triple(editor.revision, editor.styleRevision, editor.scrollY) }.collectLatest {
             while (isActive && !editor.highlighter.caughtUp) {
                 withFrameNanos { }
-                editor.highlighter.readOn(nanoTime() + READING_SLICE)
-                state.readings++
+                val highlighter = editor.highlighter
+                val before = highlighter.cleanLine
+                val wasLong = highlighter.readingLongLine
+                val done = highlighter.readOn(nanoTime() + READING_SLICE)
+                val after = highlighter.cleanLine
+                // Redraw only once lines in view (or a long line) were actually read: catching up across lines far
+                // above the viewport after Ctrl+End must not trigger continuous full-view redraws or bust bracket cache.
+                if (done || (wasLong && !highlighter.readingLongLine) || (after > before && after > state.shownFirstLine)) {
+                    state.readings++
+                }
             }
         }
     }
@@ -606,6 +614,10 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
     /** Counts the slices of reading done since the last change, so each redraws what it coloured. */
     var readings by mutableIntStateOf(0)
 
+    /** The first document line drawn in the last frame, so off-screen catch-up does not force redundant redraws. */
+    var shownFirstLine = 0
+        private set
+
     /** Platform IME bridge connected by [CodeView], used to render active composition underlines. */
     var imeBridge: CodeImeBridge? = null
 
@@ -656,6 +668,16 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
     }
     /** What compilers and the spell checker say, which move with the text: the view asks only for those it shows. */
     var marks: Anchored<CodeMark> by mutableStateOf(Anchored.none())
+    private var checkedErrorsFor: Anchored<CodeMark>? = null
+    private var cachedHasErrors = false
+    private fun marksHaveErrors(): Boolean {
+        val current = marks
+        if (current !== checkedErrorsFor) {
+            checkedErrorsFor = current
+            cachedHasErrors = current.any { it.error }
+        }
+        return cachedHasErrors
+    }
 
     /** Hints in the code, which a line's layout holds where they stand. */
     var hints: Anchored<CodeHint> by mutableStateOf(Anchored.none())
@@ -805,7 +827,7 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
         val ticks = if (onScrollbar) ticksAt(point.y) else emptyList()
         pointerIcon = when {
             // A tick, which a click goes to, as IntelliJ's error stripe shows one.
-            onLink || onBulb || onFold || vision != null || (onScrollbar && markedAt(point.y) != null) || (point.x >= gutterWidth && !onScrollbar && placeholderAt(point) != null) -> PointerIcon.Hand
+            onLink || onBulb || onFold || vision != null || (onScrollbar && markedAt(point.y, ticks) != null) || (point.x >= gutterWidth && !onScrollbar && placeholderAt(point) != null) -> PointerIcon.Hand
             onScrollbar || point.x < gutterWidth -> PointerIcon.Default
             else -> PointerIcon.Text
         }
@@ -881,7 +903,7 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
      * draws; null off every tick. Where two are as near, the one drawn over the other: a problem (errors first, then the
      * first in the text), a match the find bar found, a use of the name at the caret.
      */
-    private fun markedAt(y: Float): Place? {
+    private fun markedAt(y: Float, precomputedTicks: List<CodeMark>? = null): Place? {
         if (scrollTotal() <= viewHeight) return null
         val rows = rows()
         var best: Place? = null
@@ -894,7 +916,7 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
                 best = place()
             }
         }
-        ticksAt(y).sortedWith(compareBy<CodeMark> { !it.error }.thenBy { it.start }).forEach { offer(it.start.line) { it.start } }
+        (precomputedTicks ?: ticksAt(y)).sortedWith(compareBy<CodeMark> { !it.error }.thenBy { it.start }).forEach { offer(it.start.line) { it.start } }
         editor.found?.takeIf { it.revision == editor.revision }?.let { found ->
             val buffer = editor.buffer
             // The matches stand in the text's order, their ticks so too: the nearest are each side of the point.
@@ -939,8 +961,20 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
 
     /** The problems whose scrollbar ticks lie at [y], within a few pixels, as IntelliJ's error stripe finds them. */
     private fun ticksAt(y: Float): List<CodeMark> {
-        if (scrollTotal() <= viewHeight) return emptyList()
-        return marks.toList().filter { mark -> ScrollLane.onTick(y, tickTop(mark), density) }
+        val total = scrollTotal()
+        if (total <= viewHeight || marks.size == 0) return emptyList()
+        val track = viewHeight - 2f * density
+        if (track <= 0f) return emptyList()
+        val rows = rows()
+        val document = total - viewHeight + lineHeight
+        val minTop = y - ScrollLane.TICK_REACH_BELOW * density
+        val maxTop = y + ScrollLane.TICK_REACH_ABOVE * density
+        val minRow = (floor((minTop / track * document - topRoom) / lineHeight).toInt() - 1).coerceIn(0, rows.total - 1)
+        val maxRow = (ceil((maxTop / track * document - topRoom) / lineHeight).toInt() + 1).coerceIn(0, rows.total - 1)
+        val fromLine = rows.lineAt(minRow)
+        val endLine = rows.lineAt(maxRow)
+        val toLine = folding().foldedOf(endLine)?.lastLine ?: endLine
+        return marks.startingIn(fromLine, toLine).filter { mark -> ScrollLane.onTick(y, tickTop(mark.start.line, rows), density) }
     }
     var stripes: List<CodeStripe> = emptyList()
     var bulb: CodeBulb? = null
@@ -1977,6 +2011,7 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
         val buffer = editor.buffer
         val first = rows.lineAt(firstRow)
         val last = rows.lineAt(lastRow)
+        shownFirstLine = first
         editor.shown(first, lastShown)
         val gutter = gutterWidth
         val selections = editor.selections
@@ -2309,19 +2344,78 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
             ScrollLane.drawTick(skia, paint, viewWidth, ScrollLane.tickTop((topRoom + rows.rowOf(stripe.line) * lineHeight) / document, viewHeight, density), density, colour)
         }
         // The find bar's matches, under the problems' ticks: one tick a pixel row, however many matches stand there.
+        val track = viewHeight - 2f * density
+        val lineCount = editor.buffer.lineCount
         editor.found?.takeIf { it.revision == editor.revision }?.let { found ->
             val buffer = editor.buffer
+            val starts = found.starts
             var drawn = Int.MIN_VALUE
-            for (start in found.starts) {
-                val top = ScrollLane.tickTop((topRoom + rows.rowOf(buffer.placeOf(start).line) * lineHeight) / document, viewHeight, density)
-                if (top.toInt() == drawn) continue
-                drawn = top.toInt()
-                ScrollLane.drawTick(skia, paint, viewWidth, top, density, palette.searchMatchStripe)
+            var i = 0
+            while (i < starts.size) {
+                val line = buffer.placeOf(starts[i]).line
+                val row = rows.rowOf(line)
+                val top = ScrollLane.tickTop((topRoom + row * lineHeight) / document, viewHeight, density)
+                val px = top.toInt()
+                if (px != drawn) {
+                    drawn = px
+                    ScrollLane.drawTick(skia, paint, viewWidth, top, density, palette.searchMatchStripe)
+                }
+                val nextLine = nextTickLine(px, row, line, document, track, rows, lineCount)
+                if (nextLine < 0) break
+                val nextOffset = buffer.offsetOf(Place(nextLine, 0))
+                i++
+                if (i < starts.size && starts[i] < nextOffset) i = lowerBound(starts, i, nextOffset)
             }
         }
-        marks.forEach { mark ->
-            ScrollLane.drawTick(skia, paint, viewWidth, ScrollLane.tickTop((topRoom + rows.rowOf(mark.start.line) * lineHeight) / document, viewHeight, density), density, if (mark.error) palette.error else palette.warning)
+        val anyErrors = marksHaveErrors()
+        var drawnWarning = Int.MIN_VALUE
+        var drawnError = Int.MIN_VALUE
+        marks.forEachStarting { line, mark ->
+            val row = rows.rowOf(line)
+            val top = ScrollLane.tickTop((topRoom + row * lineHeight) / document, viewHeight, density)
+            val px = top.toInt()
+            if (mark.error) {
+                if (px != drawnError) {
+                    drawnError = px
+                    ScrollLane.drawTick(skia, paint, viewWidth, top, density, palette.error)
+                }
+                val nextLine = nextTickLine(px, row, line, document, track, rows, lineCount)
+                if (nextLine < 0) Int.MAX_VALUE else nextLine
+            } else {
+                if (px != drawnWarning && px != drawnError) {
+                    drawnWarning = px
+                    ScrollLane.drawTick(skia, paint, viewWidth, top, density, palette.warning)
+                }
+                if (!anyErrors) {
+                    val nextLine = nextTickLine(px, row, line, document, track, rows, lineCount)
+                    if (nextLine < 0) Int.MAX_VALUE else nextLine
+                } else line
+            }
         }
+    }
+
+    /**
+     * The earliest line strictly after [line] whose scrollbar tick can fall on pixel row `px + 1` or below (after [row],
+     * whose tick was on pixel row [px]); `-1` if no later line exists.
+     */
+    private fun nextTickLine(px: Int, row: Int, line: Int, document: Float, track: Float, rows: Rows, lineCount: Int): Int {
+        if (track <= 0f) return -1
+        val nextTop = (px + 1).toFloat()
+        val targetRow = floor((nextTop / track * document - topRoom) / lineHeight).toInt()
+        val nextRow = max(row + 1, targetRow - 1)
+        if (nextRow >= rows.total) return -1
+        val nextLine = max(line + 1, rows.lineAt(nextRow))
+        return if (nextLine < lineCount) nextLine else -1
+    }
+
+    private fun lowerBound(sorted: IntArray, from: Int, target: Int): Int {
+        var low = from
+        var high = sorted.size
+        while (low < high) {
+            val mid = (low + high) ushr 1
+            if (sorted[mid] < target) low = mid + 1 else high = mid
+        }
+        return low
     }
 
     /**

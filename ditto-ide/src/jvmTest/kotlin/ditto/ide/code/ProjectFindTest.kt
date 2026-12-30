@@ -39,9 +39,20 @@ class ProjectFindTest {
     fun aSearchReadsOpenFilesAsTheyStandAndOnlyMaskedOnes() = runBlocking {
         write("A.kt", "val one = 1\n")
         write("B.kt", "val two = one\n")
+        write("BTest.kt", "val test = one\n")
         write("C.txt", "one\n")
-        val found = ProjectFind.search(root, FindQuery("one"), "*.kt", mapOf(root.resolve("A.kt") to "\n\nval uno = one\n")) { it.decodeToString() }
+        val found = ProjectFind.search(root, FindQuery("one"), "*.kt, !*Test.kt", mapOf(root.resolve("A.kt") to "\n\nval uno = one\n")) { it.decodeToString() }
         assertEquals(listOf("A.kt 2:10", "B.kt 0:10"), found.hits.map { "${it.file.name} ${it.line}:${it.column}" })
         assertEquals(2, found.files)
+    }
+
+    @Test
+    fun searchRespectsLimitAcrossFilesAndWithinOneLargeFile() = runBlocking {
+        write("Many.txt", "x ".repeat(ProjectFind.LIMIT + 500))
+        write("Next.txt", "x\n")
+        val found = ProjectFind.search(root, FindQuery("x"), "", emptyMap()) { it.decodeToString() }
+        assertEquals(ProjectFind.LIMIT, found.hits.size)
+        assertEquals(1, found.files)
+        kotlin.test.assertTrue(found.more)
     }
 }

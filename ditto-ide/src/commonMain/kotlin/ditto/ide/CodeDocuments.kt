@@ -312,10 +312,14 @@ class CodeDocument internal constructor(
         relanguage()
     }
 
+    /** Whether this is the only open view of its underlying document. */
+    internal val isOnlyView: Boolean get() = shared.views.size <= 1
+
     /** Reads it again in the language [FileLanguages] gives it, as one chosen for its whole extension changes. */
     internal fun relanguage() {
         languageChosen = FileLanguages.shared.chosen(file) != null
         val language = FileLanguages.shared.languageOf(file)
+        if (editor.language !== language) hasErrors = false
         for (view in shared.views) view.editor.language = language
     }
 

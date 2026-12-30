@@ -53,6 +53,18 @@ class CodeFindTest {
         assertEquals("$1 = 1", CodeFind.replacement(text, FindQuery("setX(1)"), f.starts[0], f.ends[0], "$1 = 1"), "as written, as it is")
         assertEquals("x1 = 1", CodeFind.replacement(text, query, f.starts[0], f.ends[0], "x$2 = $2"))
         assertEquals("Y\n2", CodeFind.replacement(text, query, f.starts[1], f.ends[1], "$1\\n$2"))
+        // Invalid group references, lone '$', or trailing '\' never throw during regex replace.
+        assertEquals("$9", CodeFind.replacement(text, query, f.starts[0], f.ends[0], "$9"))
+        assertEquals("$", CodeFind.replacement(text, query, f.starts[0], f.ends[0], "$"))
+        assertEquals("\${missing}", CodeFind.replacement(text, query, f.starts[0], f.ends[0], "\${missing}"))
+        assertEquals("\\", CodeFind.replacement(text, query, f.starts[0], f.ends[0], "\\"))
+        // Reusable matchReplacer handles many matches far into a large text without prefix copying.
+        val big = "padding ".repeat(5_000) + "setA(7) setB(8)"
+        val bigFound = CodeFind.search(big, query)
+        val replacer = CodeFind.matchReplacer(big, query)
+        assertEquals(2, bigFound.size)
+        assertEquals("A:7", replacer(bigFound.starts[0], bigFound.ends[0], "$1:$2"))
+        assertEquals("B:8", replacer(bigFound.starts[1], bigFound.ends[1], "$1:$2"))
     }
 
     @Test

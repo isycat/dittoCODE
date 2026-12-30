@@ -390,6 +390,9 @@ class Highlighter(private val buffer: TextBuffer, val lexer: Lexer) : AutoClosea
     /** Whether every line asked for has been read since the last change. */
     val caughtUp: Boolean get() = wanted < clean
 
+    /** The first line not yet read from the start since the last change. */
+    val cleanLine: Int get() = clean
+
     // The furthest line asked for, which reading goes on towards while it has not caught up.
     private var wanted = -1
 
@@ -745,8 +748,10 @@ class Highlighter(private val buffer: TextBuffer, val lexer: Lexer) : AutoClosea
     }
 
     private fun changed(change: TextChange) {
-        guesses.clear()
         val first = change.start.line
+        // Lines strictly above the edit keep their guessed tokens and end states: typing near the end of a huge file
+        // before background catch-up finishes then re-guesses only the edited line instead of the whole viewport.
+        if (guesses.isNotEmpty()) guesses.keys.removeAll { it >= first }
         val removed = change.oldEnd.line - first + 1
         val added = change.newEnd.line - first + 1
         val delta = added - removed

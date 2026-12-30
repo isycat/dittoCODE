@@ -51,7 +51,7 @@ fun RunChecks(document: CodeDocument, marks: DocumentMarks, memory: Int, checks:
         } finally {
             // No longer the language checked (its language changed), its marks go.
             marks.problems = Anchored.none()
-            document.hasErrors = false
+            if (document.isOnlyView) document.hasErrors = false
         }
     }
 }

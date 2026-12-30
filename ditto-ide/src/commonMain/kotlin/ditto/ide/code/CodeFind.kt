@@ -68,6 +68,11 @@ object CodeFind {
         } catch (failure: FindSyntaxException) {
             return Found(IntArray(0), IntArray(0), error = failure.description)
         }
+        return search(text, query, pattern, LIMIT, from, to)
+    }
+
+    /** Where compiled [pattern] for [query] matches in [text] (up to [limit] matches), between [from] and [to]. */
+    internal fun search(text: CharSequence, query: FindQuery, pattern: FindPattern, limit: Int = LIMIT, from: Int = 0, to: Int = text.length): Found {
         // Its bounds see past the part searched, so `^`, `$`, `\b` and look-arounds read the text as it stands.
         val matcher = pattern.matcher(text).region(from, to)
         val starts = IntArrayBuilder()
@@ -77,7 +82,7 @@ object CodeFind {
             val start = matcher.start()
             val end = matcher.end()
             if (query.words && !wholeWord(text, start, end)) continue
-            if (starts.size == LIMIT) return Found(starts.toArray(), ends.toArray(), more = true)
+            if (starts.size == limit) return Found(starts.toArray(), ends.toArray(), more = true)
             starts += start
             ends += end
         }
@@ -128,16 +133,43 @@ object CodeFind {
     /**
      * What the match of [query] from [start] to [end] in [text] is replaced by: [replacement] as written, or for a
      * regular expression with its groups put in (`$1`, `${name}`) and `\n` and `\t` as a line break and a tab.
+     * Invalid group references or trailing escapes fall back to [replacement] verbatim rather than throwing.
      */
-    fun replacement(text: CharSequence, query: FindQuery, start: Int, end: Int, replacement: String): String {
-        if (!query.regex) return replacement
-        val pattern = pattern(query) ?: return replacement
-        val matcher = pattern.matcher(text).region(start, text.length)
-        if (!matcher.lookingAt() || matcher.end() != end) return replacement
-        // appendReplacement writes the text before the match first, from the text's start.
-        val out = StringBuilder()
-        matcher.appendReplacement(out, escapes(replacement))
-        return out.substring(start)
+    fun replacement(text: CharSequence, query: FindQuery, start: Int, end: Int, replacement: String): String =
+        matchReplacer(text, query)(start, end, replacement)
+
+    /**
+     * Reusable per-match replacement function for [query] over [text]: compiles the regex pattern and allocates one
+     * matcher once instead of recompiling or copying the text prefix before every match during Replace All.
+     */
+    fun matchReplacer(text: CharSequence, query: FindQuery): (start: Int, end: Int, replacement: String) -> String {
+        if (!query.regex) return { _, _, replacement -> replacement }
+        val pattern = try {
+            pattern(query)
+        } catch (_: FindSyntaxException) {
+            null
+        } ?: return { _, _, replacement -> replacement }
+        val matcher = pattern.matcher(text)
+        var lastRaw: String? = null
+        var lastEscaped = ""
+        return { start, end, replacement ->
+            val escaped = if (replacement == lastRaw) lastEscaped else escapes(replacement).also {
+                lastRaw = replacement
+                lastEscaped = it
+            }
+            matcher.region(start, text.length)
+            if (!matcher.lookingAt() || matcher.end() != end) {
+                replacement
+            } else {
+                try {
+                    matcher.expandReplacement(escaped)
+                } catch (_: IllegalArgumentException) {
+                    replacement
+                } catch (_: IndexOutOfBoundsException) {
+                    replacement
+                }
+            }
+        }
     }
 
     /** `\n` and `\t` as the characters they stand for; every other escape left for the replacement to read. */
