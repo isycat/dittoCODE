@@ -1,0 +1,74 @@
+name: Update trial
+# Never on dev: an old and a new dittoCODE built with a key of the run's own, and updated off a server on the machine.
+on:
+    push:
+        branches: [ rbt/project-thread-sc4pem ]
+        paths: [ .github/update-trial/run.txt ]
+jobs:
+    plan:
+        runs-on: ubuntu-latest
+        outputs:
+            systems: ${{ steps.plan.outputs.systems }}
+        steps:
+            - uses: actions/checkout@v4
+            - id: plan
+              run: echo "systems=$(python3 -c 'import json;print(json.dumps([dict(zip(("os","system","steps"),l.split(" ",2))) for l in open(".github/update-trial/run.txt").read().splitlines() if l]))')" >> "$GITHUB_OUTPUT"
+    trial:
+        needs: plan
+        name: ${{ matrix.system }}
+        strategy:
+            fail-fast: false
+            matrix:
+                include: ${{ fromJSON(needs.plan.outputs.systems) }}
+        runs-on: ${{ matrix.os }}
+        timeout-minutes: 90
+        permissions: { contents: read }
+        env: { MALLOC_ARENA_MAX: 2, FLAGS: "-Pkotlin.native.disableCompilerDaemon=true --max-workers=2" }
+        defaults: { run: { shell: bash } }
+        steps:
+            - uses: actions/checkout@v4
+            - uses: actions/setup-java@v4
+              with: { java-version: '21', distribution: temurin }
+            - uses: gradle/actions/setup-gradle@v4
+              env: { GRADLE_BUILD_ACTION_CACHE_KEY_JOB: "build-${{ matrix.system }}-package" }
+              with: { cache-read-only: true }
+            - if: runner.os == 'Linux'
+              run: sudo apt-get update && sudo apt-get install -y xvfb libegl1 libegl-mesa0 libgl1-mesa-dri openbox xdotool imagemagick
+            - if: runner.os == 'Windows'
+              run: .github/scripts/windows-opengl.sh
+            - name: A key of this run's own
+              run: |
+                  ./gradlew $FLAGS -I .github/update-trial/tool.init.gradle.kts :ditto-ide-app:trialTool :ditto-ide-app:smokePluginJar
+                  java -cp "build/trial/tool/*" toolkit.packaging.Cli release-key new > build/trial/key 2>/dev/null
+                  cp ditto-ide-app/build/smoke-plugin/smoke-plugin*.jar build/trial/smoke-plugin.jar
+            - name: The old version
+              run: |
+                  make() {
+                      ./gradlew $FLAGS :ditto-ide-app:singleIdeNative -Pversion=$1 "-Pditto.ide.releaseKey=$(cut -d. -f2 build/trial/key)" -Pditto.ide.releaseServer=http://127.0.0.1:18999
+                      mkdir -p build/trial/$1; mv ditto-ide-app/build/package-native/ditto-ide* build/trial/$1/
+                  }
+                  make 1.3.0
+            - name: The new version
+              run: |
+                  ./gradlew $FLAGS :ditto-ide-app:singleIdeNative -Pversion=1.4.0 "-Pditto.ide.releaseKey=$(cut -d. -f2 build/trial/key)" -Pditto.ide.releaseServer=http://127.0.0.1:18999
+                  mkdir -p build/trial/1.4.0; mv ditto-ide-app/build/package-native/ditto-ide* build/trial/1.4.0/
+                  ls -l build/trial/*
+            - name: signRelease signs them
+              if: runner.os == 'Linux'
+              run: |
+                  mkdir -p build/trial/release/linux-x64 build/trial/release/windows-x64
+                  cp build/trial/1.4.0/ditto-ide build/trial/release/linux-x64/; echo stand-in > build/trial/release/windows-x64/ditto-ide.exe
+                  RELEASE_KEY=$(cat build/trial/key) ./gradlew --no-daemon :ditto-ide-app:signRelease -Pversion=1.4.0 "-Pditto.ide.releaseKey=$(cut -d. -f2 build/trial/key)" -Prelease.dir=build/trial/release
+                  cat build/trial/release/update.json
+            - name: Update
+              run: |
+                  cd "$GITHUB_WORKSPACE"
+                  py=python3; [ "$RUNNER_OS" = Windows ] && py=python
+                  if [ "$RUNNER_OS" = Linux ]; then
+                      xvfb-run -a -s "-screen 0 1400x900x24" bash -c "openbox & sleep 1; $py .github/update-trial/trial.py build/trial 18999 ${{ matrix.steps }}"
+                  else $py .github/update-trial/trial.py build/trial 18999 ${{ matrix.steps }}; fi
+            - name: Pictures
+              if: always()
+              run: |
+                  cd build/trial/shots
+                  for f in *.png; do echo "PICTURE $f"; base64 "$f" | tr -d '\r\n' | fold -w 4000; echo; echo "END $f"; done
