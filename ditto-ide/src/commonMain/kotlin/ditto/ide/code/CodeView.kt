@@ -2663,10 +2663,19 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
     private fun findBrackets(caret: Place): List<Place>? {
         val buffer = editor.buffer
         val pairs = editor.language.brackets
+        if (pairs.isEmpty()) return null
         val line = buffer.line(caret.line)
-        val caretTokens = editor.highlighter.tokens(caret.line, budgetNanos = 0)
-        val candidates = listOf(caret.column, caret.column - 1).filter { it in line.indices && line[it] in pairs && inCode(caretTokens, it) }
-        val at = candidates.firstOrNull() ?: return null
+        val rightCol = caret.column
+        val leftCol = caret.column - 1
+        val rightIsPair = rightCol in line.indices && line[rightCol] in pairs
+        val leftIsPair = leftCol in line.indices && line[leftCol] in pairs
+        if (!rightIsPair && !leftIsPair) return null
+        val caretTokens = editor.highlighter.lexedTokens(caret.line)
+        val at = when {
+            rightIsPair && inCode(caretTokens, rightCol) -> rightCol
+            leftIsPair && inCode(caretTokens, leftCol) -> leftCol
+            else -> return null
+        }
         val c = line[at]
         val index = pairs.indexOf(c)
         val forward = index % 2 == 0
@@ -2679,12 +2688,15 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
         var charsScanned = 0
         while (l in 0 until buffer.lineCount && scanned < BRACKET_LINES && charsScanned < BRACKET_CHARS) {
             val text = buffer.line(l)
-            val tokens = if (l == caret.line) caretTokens else editor.highlighter.tokens(l, budgetNanos = 0)
+            var tokens: IntArray? = if (l == caret.line) caretTokens else null
             while (col in text.indices && charsScanned < BRACKET_CHARS) {
                 val ch = text[col]
-                if ((ch == open || ch == close) && inCode(tokens, col)) {
-                    depth += if (ch == (if (forward) open else close)) 1 else -1
-                    if (depth == 0) return listOf(Place(caret.line, at), Place(l, col))
+                if (ch == open || ch == close) {
+                    val lineTokens = tokens ?: editor.highlighter.lexedTokens(l).also { tokens = it }
+                    if (inCode(lineTokens, col)) {
+                        depth += if (ch == (if (forward) open else close)) 1 else -1
+                        if (depth == 0) return listOf(Place(caret.line, at), Place(l, col))
+                    }
                 }
                 col += if (forward) 1 else -1
                 charsScanned++
