@@ -3,8 +3,10 @@
 <h3 align="center">Opens in 144 ms. Runs the real Kotlin compiler, even in a browser tab.<br>Free, and yours to embed in your own app.</h3>
 
 <p align="center">
-  <a href="https://github.com/isycat/dittoCODE/releases/latest"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/button-download-dark.svg"><img alt="Download" src="docs/readme/button-download-light.svg"></picture></a>&nbsp;&nbsp;<a href="https://ditto.tools/"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/button-ditto-tools-dark.svg"><img alt="ditto.tools" src="docs/readme/button-ditto-tools-light.svg"></picture></a>
+  <a href="https://github.com/isycat/dittoCODE/releases/latest"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/button-download-dark.svg"><img alt="Download" src="docs/readme/button-download-light.svg"></picture></a>
 </p>
+
+<p align="center"><a href="https://ditto.tools/">learn more about ditto.</a></p>
 
 <p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/app-dark.webp"><img alt="Completing a Kotlin property in dittoCODE" src="docs/readme/app-light.webp" width="838"></picture></p>
 
