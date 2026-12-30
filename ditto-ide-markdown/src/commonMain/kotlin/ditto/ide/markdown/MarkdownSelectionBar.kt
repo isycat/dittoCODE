@@ -42,6 +42,7 @@ import com.isycat.compose.ditto.IconButton
 import com.isycat.compose.ditto.Keycap
 import com.isycat.compose.ditto.Menu
 import com.isycat.compose.ditto.MenuItem
+import com.isycat.compose.ditto.opensMenu
 import com.isycat.compose.ditto.Text
 import com.isycat.compose.ditto.floating
 import com.isycat.compose.ditto.pressable
@@ -193,7 +194,7 @@ private fun MenuButton(icon: ImageVector, name: String, onClick: () -> Unit, ope
     val colors = Ditto.colors
     val ink = if (on) colors.accentText else colors.onSurface
     Row(
-        Modifier.semantics { contentDescription = name }.height(26.dp)
+        Modifier.opensMenu().semantics { contentDescription = name }.height(26.dp)
             .pressable(RoundedCornerShape(5.dp), ground = if (on) colors.primaryContainer else if (open) colors.surfaceHigh else Color.Transparent, onClick = onClick)
             .padding(start = 8.dp, end = 6.dp),
         Arrangement.spacedBy(6.dp), Alignment.CenterVertically,
