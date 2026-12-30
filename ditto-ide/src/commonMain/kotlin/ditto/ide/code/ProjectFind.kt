@@ -7,7 +7,6 @@ import toolkit.files.FilePath
 import toolkit.files.FileProblem
 import toolkit.files.FileStore
 import toolkit.files.systemFiles
-import toolkit.files.walk
 
 /**
  * Searching every text file of a project for a [FindQuery], as IntelliJ's Find in Files searches a project: its own
@@ -32,17 +31,33 @@ object ProjectFind {
     }
 
     /** Directories no project search looks in: what build tools, version control and the IDE itself keep. */
-    private val SKIPPED by lazy { setOf(".git", ".gradle", ".idea", ".kotlin", ".${ditto.ide.EditorSettings.productId}", "build", "out", "node_modules") }
+    private val SKIPPED by lazy { setOf(".git", ".gradle", ".idea", ".kotlin", ".${ditto.ide.EditorSettings.productId}", "build", "out", "node_modules", "__pycache__", ".venv", ".mypy_cache", ".pytest_cache", ".tox") }
 
     /** [root]'s files to search, in path order. */
     suspend fun files(root: FilePath, store: FileStore = systemFiles): List<FilePath> {
         if (store.kind(root) != FileKind.DIRECTORY) return emptyList()
-        val entries = try {
-            store.walk(root) { it.path.name !in SKIPPED }
-        } catch (_: FileProblem) {
-            return emptyList()
+        val out = ArrayList<FilePath>()
+        suspend fun walk(dir: FilePath) {
+            currentCoroutineContext().ensureActive()
+            val children = try {
+                store.entries(dir)
+            } catch (_: FileProblem) {
+                return
+            }
+            val skipTarget = children.any { it.kind == FileKind.FILE && (it.path.name == "Cargo.toml" || it.path.name == "pom.xml") }
+            for (entry in children) {
+                when (entry.kind) {
+                    FileKind.DIRECTORY -> {
+                        val name = entry.path.name
+                        if (name !in SKIPPED && !(skipTarget && name == "target")) walk(entry.path)
+                    }
+                    FileKind.FILE -> if (entry.size <= MAX_BYTES) out += entry.path
+                    else -> {}
+                }
+            }
         }
-        return entries.filter { it.kind == FileKind.FILE && it.size <= MAX_BYTES }.map { it.path }.sortedBy { it.relativeTo(root) }
+        walk(root)
+        return out.sortedBy { it.relativeTo(root) }
     }
 
     /**
@@ -69,9 +84,13 @@ object ProjectFind {
 
     /**
      * Searches [root]'s files (those passing [mask]) for [query], reading each from disk unless [open] holds its
-     * unsaved text; [decode] reads a file's bytes as text, null where they are not text.
+     * unsaved text; [decode] reads a file's bytes as text, null where they are not text. Pass [cachedFiles] to reuse
+     * a file list from [files] across keystrokes of one popup session.
      */
-    suspend fun search(root: FilePath, query: FindQuery, mask: String, open: Map<FilePath, String>, store: FileStore = systemFiles, decode: (ByteArray) -> String?): Result {
+    suspend fun search(
+        root: FilePath, query: FindQuery, mask: String, open: Map<FilePath, String>,
+        store: FileStore = systemFiles, cachedFiles: List<FilePath>? = null, decode: (ByteArray) -> String?,
+    ): Result {
         if (query.text.isEmpty()) return Result.NONE
         val literal = CodeFind.isLiteralFast(query)
         val pattern = if (literal) null else try {
@@ -79,17 +98,26 @@ object ProjectFind {
         } catch (failure: FindSyntaxException) {
             return Result(emptyList(), 0, error = failure.description)
         }
+        val asciiNeedle = if (literal) asciiNeedleOf(query.text, !query.matchCase) else null
+        val ignoreCase = !query.matchCase
+        val unicodeCaseFold = asciiNeedle != null && ignoreCase && hasUnicodeAsciiFold(asciiNeedle)
         val passesMask = maskMatcher(mask)
         val hits = ArrayList<Hit>()
         var fileCount = 0
-        for (file in files(root, store)) {
+        for (file in cachedFiles ?: files(root, store)) {
             currentCoroutineContext().ensureActive()
             if (!passesMask(file.name)) continue
-            val text = open[file] ?: try {
-                store.read(file)
-            } catch (_: FileProblem) {
-                null
-            }?.let(decode) ?: continue
+            val text = open[file] ?: run {
+                val bytes = try {
+                    store.read(file)
+                } catch (_: FileProblem) {
+                    null
+                } ?: return@run null
+                if (asciiNeedle != null && !hasUtf16Bom(bytes) && !mayContainAscii(bytes, asciiNeedle, ignoreCase, unicodeCaseFold)) {
+                    return@run null
+                }
+                decode(bytes)
+            } ?: continue
             val remaining = LIMIT - hits.size
             val found = if (literal) CodeFind.searchLiteral(text, query, limit = remaining) else CodeFind.search(text, query, pattern!!, limit = remaining)
             if (found.size == 0) continue
@@ -111,5 +139,70 @@ object ProjectFind {
             }
         }
         return Result(hits, fileCount)
+    }
+
+    /** Single-line non-empty pure ASCII needle bytes (lowercased when [ignoreCase]), or null if non-ASCII/multiline. */
+    private fun asciiNeedleOf(text: String, ignoreCase: Boolean): ByteArray? {
+        if (text.isEmpty()) return null
+        val out = ByteArray(text.length)
+        for (i in text.indices) {
+            val c = text[i].code
+            if (c !in 1..127 || c == '\n'.code || c == '\r'.code) return null
+            out[i] = (if (ignoreCase && c in 'A'.code..'Z'.code) c + 32 else c).toByte()
+        }
+        return out
+    }
+
+    /** Whether a lowercased ASCII needle contains a letter with non-ASCII Unicode case equivalents (`i`, `k`, `s`). */
+    private fun hasUnicodeAsciiFold(lowerNeedle: ByteArray): Boolean {
+        for (b in lowerNeedle) {
+            val c = b.toInt()
+            if (c == 'i'.code || c == 'k'.code || c == 's'.code) return true
+        }
+        return false
+    }
+
+    private fun hasUtf16Bom(bytes: ByteArray): Boolean =
+        bytes.size >= 2 && (
+            (bytes[0] == 0xFE.toByte() && bytes[1] == 0xFF.toByte()) ||
+            (bytes[0] == 0xFF.toByte() && bytes[1] == 0xFE.toByte())
+        )
+
+    /** Fast raw-byte pre-filter for UTF-8/ASCII files: never returns false when a decoded file could match. */
+    private fun mayContainAscii(bytes: ByteArray, needle: ByteArray, ignoreCase: Boolean, unicodeCaseFold: Boolean): Boolean {
+        val nLen = needle.size
+        val bLen = bytes.size
+        if (bLen < nLen) {
+            // Even a shorter byte array can't match an ASCII needle unless multi-byte Unicode folds shorter (never: UTF-8 is >= 2 bytes).
+            return false
+        }
+        val first = needle[0].toInt()
+        val firstAlt = if (ignoreCase && first in 'a'.code..'z'.code) first - 32 else first
+        val limit = bLen - nLen
+        var i = 0
+        while (i <= limit) {
+            val b = bytes[i].toInt()
+            if (unicodeCaseFold && b < 0) return true
+            if (b == first || b == firstAlt) {
+                var j = 1
+                while (j < nLen) {
+                    val cb = bytes[i + j].toInt()
+                    if (unicodeCaseFold && cb < 0) return true
+                    val nb = needle[j].toInt()
+                    val match = if (ignoreCase && cb in 'A'.code..'Z'.code) cb + 32 == nb else cb == nb
+                    if (!match) break
+                    j++
+                }
+                if (j == nLen) return true
+            }
+            i++
+        }
+        if (unicodeCaseFold) {
+            while (i < bLen) {
+                if (bytes[i] < 0) return true
+                i++
+            }
+        }
+        return false
     }
 }

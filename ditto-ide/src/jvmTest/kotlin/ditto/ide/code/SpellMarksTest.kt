@@ -88,4 +88,55 @@ class SpellMarksTest {
         runBlocking { marks.read(session, editor.revision) }
         assertEquals(listOf("wrnog"), marks.words.map { it.text }, "the fenced lines are code even where the fence opened before the lines read")
     }
+
+    @Test
+    fun repeatedReadOnUnchangedWindowSkipsRecheckingAndUnlexedCodeDoesNotForceLexing() {
+        var calls = 0
+        val counting = SpellSession(object : SpellChecker {
+            override val name = "counting"
+            override fun misspelled(word: String): Boolean {
+                calls++
+                return word.lowercase() in wrong
+            }
+            override fun suggestions(word: String, limit: Int) = listOf("the")
+            override fun addToDictionary(word: String) {}
+        })
+        val editor = CodeEditor("teh cat\n" + (1..600).joinToString("\n") { "line $it" }, MarkdownLanguage)
+        val marks = SpellMarks(editor)
+        editor.shown(0, 40)
+        runBlocking { marks.read(counting, editor.revision) }
+        val firstCalls = calls
+        assertTrue(firstCalls > 0)
+        // Scrolling 300 lines inside a 601-line file keeps the exact same 0..600 window: no re-check.
+        editor.shown(300, 340)
+        runBlocking { marks.read(counting, editor.revision) }
+        assertEquals(firstCalls, calls, "unchanged checked window should not re-run spell checker")
+
+        // Unlexed code file: reading spell regions must not force lexing or raise wanted lines.
+        val code = CodeEditor((0 until 5_000).joinToString("\n") { "// teh $it" }, ditto.ide.code.languages.KotlinLanguage)
+        val codeMarks = SpellMarks(code)
+        code.shown(2_500, 2_540)
+        runBlocking { codeMarks.read(session, code.revision) }
+        assertEquals(0, code.highlighter.cleanLine, "spelling must not synchronously lex unread lines")
+        assertTrue(code.highlighter.caughtUp, "spelling must not raise highlighter wanted beyond clean")
+    }
+
+    @Test
+    fun giantMinifiedAndLongLineFilesAreCappedToMaxChars() {
+        // Single giant line over MAX_CHARS is skipped cleanly without stalling.
+        val giant = "teh " + "a".repeat(SpellMarks.MAX_CHARS + 1024)
+        val giantEditor = CodeEditor(giant, MarkdownLanguage)
+        val giantMarks = SpellMarks(giantEditor)
+        runBlocking { giantMarks.read(session, giantEditor.revision) }
+        assertEquals(emptyList(), giantMarks.words)
+
+        // Many long lines exceeding MAX_CHARS check around inSight within the character budget.
+        val pad = "x".repeat(2_000)
+        val lines = (0 until 1_000).joinToString("\n") { i -> if (i == 500) "teh $pad" else "$pad $i" }
+        val longEditor = CodeEditor(lines, MarkdownLanguage)
+        val longMarks = SpellMarks(longEditor)
+        longEditor.shown(495, 505)
+        runBlocking { longMarks.read(session, longEditor.revision) }
+        assertEquals(listOf("teh"), longMarks.words.map { it.text })
+    }
 }

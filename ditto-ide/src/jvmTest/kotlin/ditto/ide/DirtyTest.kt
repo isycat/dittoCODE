@@ -251,4 +251,59 @@ class DirtyTest {
         assertTrue(second.isPrimaryView)
         assertEquals(1, marks2.problems.toList().size)
     }
+
+    @Test
+    fun closingASplitViewDetachesItsEditorFromTheSharedBuffer() {
+        val first = open("line0\nline1\nline2\n")
+        val second = documents.anotherView(first)
+        first.editor.selectOne(Place(1, 0))
+        second.editor.selectOne(Place(2, 0))
+        documents.close(first)
+        // Editing before line 1 in the surviving view must shift second's caret, not the closed first view's.
+        second.editor.buffer.replace(Place(0, 0), Place(0, 0), "inserted\n")
+        assertEquals(Place(1, 0), first.editor.primary.caret, "closed split view must be detached from shared buffer")
+        assertEquals(Place(3, 0), second.editor.primary.caret, "surviving split view keeps tracking shared edits")
+    }
+
+    @Test
+    fun idleAutoSaveRunsForPlainFileAndSplitView() {
+        val wasEnabled = toolkit.ui.AutoSave.enabled
+        val wasWait = toolkit.ui.AutoSave.wait
+        var gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        var waiting = kotlinx.coroutines.CompletableDeferred<Unit>()
+        toolkit.ui.AutoSave.enabled = true
+        toolkit.ui.AutoSave.wait = {
+            waiting.complete(Unit)
+            gate.await()
+        }
+        try {
+            val first = open("hello")
+            val second = documents.anotherView(first)
+            kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.Swing) {
+                ditto.ide.code.CodeActions.type(first.editor, "!")
+                kotlinx.coroutines.withTimeout(5_000) { waiting.await() }
+                gate.complete(Unit)
+                val deadline = System.nanoTime() + 5_000_000_000L
+                while (first.dirty && System.nanoTime() < deadline) kotlinx.coroutines.delay(5)
+                assertFalse(first.dirty, "plain file idle auto-save should write changes")
+                assertEquals("!hello", first.file.path.toFile().readText())
+
+                // Now edit in the second split view after closing the first.
+                documents.close(first)
+                gate = kotlinx.coroutines.CompletableDeferred()
+                waiting = kotlinx.coroutines.CompletableDeferred()
+                second.editor.selectOne(Place(0, 6))
+                ditto.ide.code.CodeActions.type(second.editor, "?")
+                kotlinx.coroutines.withTimeout(5_000) { waiting.await() }
+                gate.complete(Unit)
+                val deadline2 = System.nanoTime() + 5_000_000_000L
+                while (second.dirty && System.nanoTime() < deadline2) kotlinx.coroutines.delay(5)
+                assertFalse(second.dirty, "split view idle auto-save should write changes")
+                assertEquals("!hello?", second.file.path.toFile().readText())
+            }
+        } finally {
+            toolkit.ui.AutoSave.wait = wasWait
+            toolkit.ui.AutoSave.enabled = wasEnabled
+        }
+    }
 }
