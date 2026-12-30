@@ -55,4 +55,20 @@ class ProjectFindTest {
         assertEquals(1, found.files)
         kotlin.test.assertTrue(found.more)
     }
+
+    @Test
+    fun skipsCargoTargetButKeepsOrdinaryTargetDirAndPrefiltersDecode() = runBlocking {
+        write("crate/Cargo.toml", "[package]\nname = \"demo\"\n")
+        write("crate/src/lib.rs", "fn findMe() {}\n")
+        write("crate/target/debug/lib.rs", "fn findMe() {}\n")
+        write("plain/target/keep.kt", "fun findMe() {}\n")
+        write("plain/other.kt", "fun unrelated() {}\n")
+        var decoded = 0
+        val found = ProjectFind.search(root, FindQuery("findMe"), "", emptyMap()) { bytes ->
+            decoded++
+            bytes.decodeToString()
+        }
+        assertEquals(listOf("crate/src/lib.rs", "plain/target/keep.kt"), found.hits.map { it.file.relativeTo(root) })
+        assertEquals(2, decoded, "ASCII byte pre-filter should skip decoding non-matching files")
+    }
 }

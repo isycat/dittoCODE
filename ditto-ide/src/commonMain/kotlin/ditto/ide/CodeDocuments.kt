@@ -828,8 +828,8 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
     /** Where the Kotlin the files hold is compiled from. */
     val sourceDirectory: FilePath? get() = host.sourceDirectory
 
-    /** Every file open here, with its text as it stands, unsaved edits included. */
-    fun openTexts(): Map<FilePath, String> = documents.associate { it.file to it.editor.text }
+    /** Every file open here, with its text as it stands, unsaved edits included (skipping giant files past ProjectFind's limit). */
+    fun openTexts(): Map<FilePath, String> = documents.filter { it.editor.buffer.length <= ditto.ide.code.ProjectFind.MAX_BYTES }.associate { it.file to it.editor.text }
 
     /** Find in Files over the host's directory. */
     val projectFind: ProjectFindState get() = host.projectFind

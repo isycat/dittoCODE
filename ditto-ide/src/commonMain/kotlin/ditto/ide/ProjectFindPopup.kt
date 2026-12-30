@@ -76,6 +76,10 @@ class ProjectFindState(
 
     // The open files' texts the last search read, which the preview shows as they were searched.
     private var texts: Map<FilePath, String> = emptyMap()
+    // Directory walk cached for the lifetime of one open popup session so typing doesn't re-walk disk every keystroke.
+    private var sessionRoot: FilePath? = null
+    private var sessionOpened = -1
+    private var sessionFiles: List<FilePath>? = null
 
     /** [file]'s text as the last search read it. */
     fun textOf(file: FilePath): String? = texts[file] ?: CodeDocuments.decodeFile(file)
@@ -86,12 +90,14 @@ class ProjectFindState(
     /** Opens it, [selected] text (on one line) as what to look for. */
     fun open(selected: String?) {
         if (!selected.isNullOrEmpty() && '\n' !in selected) query = query.copy(text = selected)
+        sessionFiles = null
         visible = true
         opened++
     }
 
     fun close() {
         visible = false
+        sessionFiles = null
     }
 
     /** Searches every text file for the query as it stands, the open ones' unsaved text as it stands. */
@@ -99,10 +105,21 @@ class ProjectFindState(
         val query = query
         val mask = mask
         val open = openTexts()
+        val dir = root
+        val session = opened
+        val cached = if (sessionRoot == dir && sessionOpened == session) sessionFiles else null
         texts = open
         searching = true
         try {
-            val found = withContext(ditto.ide.ioDispatcher) { ProjectFind.search(root, query, mask, open) { CodeDocuments.decode(it)?.text } }
+            val (walked, found) = withContext(ditto.ide.ioDispatcher) {
+                val files = cached ?: ProjectFind.files(dir)
+                files to ProjectFind.search(dir, query, mask, open, cachedFiles = files) { CodeDocuments.decode(it)?.text }
+            }
+            if (visible && session == opened && dir == root) {
+                sessionRoot = dir
+                sessionOpened = session
+                sessionFiles = walked
+            }
             if (query == this.query && mask == this.mask) {
                 result = found
                 chosen = 0
