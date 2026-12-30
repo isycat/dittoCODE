@@ -1,0 +1,154 @@
+name: Release
+
+# A release of dittoCODE for people: the tag release-<version> (release-1.2.0) on a commit of main whose Build has passed.
+#
+#   - the program for Windows, Linux and macOS, each one file, started once here, then signed and put on the tag's GitHub
+#     release with update.json, from where every dittoCODE that is a release updates itself (DittoCodeBrand.updates)
+#   - the page, https://dittocode.isy.cat
+#
+# The same tag publishes the libraries (publish.yml), and neither waits for the other.
+#
+# The signing key, RELEASE_KEY, is given to the one step that signs. Google lets only a release tag's run of this very
+# file publish the page (scripts/page-ci-setup.py).
+
+on:
+    push:
+        tags:
+            - 'release-[0-9]+.[0-9]+.[0-9]+'
+
+concurrency:
+    group: ${{ github.workflow }}-${{ github.ref }}
+    cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+    main:
+        name: The tag is on main
+        runs-on: ubuntu-latest
+        permissions:
+            contents: read
+        outputs:
+            version: ${{ steps.version.outputs.version }}
+        steps:
+            - uses: actions/checkout@v4
+
+            - run: .github/scripts/on-main.sh "$GITHUB_SHA"
+              env:
+                  GH_TOKEN: ${{ github.token }}
+
+            - id: version
+              run: echo "version=${GITHUB_REF_NAME#release-}" >> "$GITHUB_OUTPUT"
+
+    analysis:
+        needs: main
+        uses: ./.github/workflows/analysis.yml
+        permissions:
+            contents: read
+            actions: read
+        with:
+            systems: '[{ "os": "ubuntu-latest", "system": "linux" }, { "os": "windows-latest", "system": "windows" }, { "os": "macos-latest", "system": "macos" }]'
+
+    program:
+        name: ${{ matrix.system }}
+        needs: [ main, analysis ]
+        strategy:
+            matrix:
+                include:
+                    - { os: windows-latest, system: windows, release: windows-x64 }
+                    - { os: ubuntu-latest, system: linux, release: linux-x64 }
+                    - { os: macos-latest, system: macos, release: macos-arm64 }
+        uses: ./.github/workflows/check.yml
+        permissions:
+            contents: read
+        with:
+            os: ${{ matrix.os }}
+            system: ${{ matrix.system }}
+            part: package
+            tasks: ':ditto-ide-app:singleIdeNative :ditto-ide-app:smokeIdeNative -Pversion=${{ needs.main.outputs.version }}'
+            analysis: true
+            release: ${{ matrix.release }}
+
+    release:
+        name: Sign, and release
+        needs: [ main, program ]
+        runs-on: ubuntu-latest
+        timeout-minutes: 20
+        permissions:
+            contents: write
+        steps:
+            - uses: actions/checkout@v4
+
+            - uses: actions/setup-java@v4
+              with:
+                  java-version: '21'
+                  distribution: 'temurin'
+
+            - uses: actions/download-artifact@v4
+              with:
+                  pattern: release-*
+                  path: programs
+
+            - name: One directory a system, as they are signed
+              run: |
+                  mkdir release
+                  for system in windows-x64 linux-x64 macos-arm64; do mv "programs/release-$system" "release/$system"; done
+                  sha256sum release/*/*
+
+            - name: Sign them
+              env:
+                  RELEASE_KEY: ${{ secrets.RELEASE_KEY }}
+                  VERSION: ${{ needs.main.outputs.version }}
+              run: ./gradlew --no-daemon :ditto-ide-app:signRelease "-Pversion=$VERSION" -Prelease.dir=release
+
+            # Public only once every file is there.
+            - name: The GitHub release
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: gh release create "$GITHUB_REF_NAME" --verify-tag --title "dittoCODE ${GITHUB_REF_NAME#release-}" --notes "" release/update.json release/*/*
+
+    page:
+        needs: main
+        uses: ./.github/workflows/page.yml
+        permissions:
+            contents: read
+            actions: read
+        with:
+            version: ${{ needs.main.outputs.version }}
+
+    # Signed in to Google with the run's own token, no key stored.
+    web:
+        name: dittocode.isy.cat
+        needs: [ page, release ]
+        runs-on: ubuntu-latest
+        timeout-minutes: 15
+        concurrency:
+            group: page
+            cancel-in-progress: false
+        permissions:
+            contents: read
+            id-token: write
+        steps:
+            - uses: actions/checkout@v4
+
+            - uses: actions/download-artifact@v4
+              with:
+                  name: page
+                  path: page
+
+            - uses: google-github-actions/auth@v2
+              with:
+                  workload_identity_provider: projects/945233556024/locations/global/workloadIdentityPools/github/providers/dittocode
+                  service_account: page-deploy@dittocode.iam.gserviceaccount.com
+
+            - uses: google-github-actions/setup-gcloud@v2
+
+            - name: Deploy, and check the site serves what was built
+              run: |
+                  python3 scripts/page-deploy.py page dittocode dittocode-da113
+                  # Hosting can serve the page before for some seconds yet.
+                  for wait in 0 5 10 20 40; do
+                      sleep $wait
+                      if curl -fsS --retry 5 --retry-all-errors https://dittocode-da113.web.app/loads.json | diff - page/loads.json; then exit 0; fi
+                  done
+                  exit 1
