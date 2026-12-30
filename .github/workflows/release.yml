@@ -101,11 +101,20 @@ jobs:
                   VERSION: ${{ needs.main.outputs.version }}
               run: ./gradlew --no-daemon :ditto-ide-app:signRelease "-Pversion=$VERSION" -Prelease.dir=release
 
-            # Public only once every file is there.
-            - name: The GitHub release
+            # A draft, which nobody sees, until GitHub holds every system's file whole: a release without one is never public.
+            - name: The GitHub release, with the program for Windows, macOS and Linux
               env:
                   GH_TOKEN: ${{ github.token }}
-              run: gh release create "$GITHUB_REF_NAME" --verify-tag --title "dittoCODE ${GITHUB_REF_NAME#release-}" --notes "" release/update.json release/*/*
+              run: |
+                  tag=$GITHUB_REF_NAME
+                  # What a run of this before left unfinished.
+                  if [ "$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null)" = true ]; then gh release delete "$tag" --yes; fi
+                  gh release create "$tag" --draft --verify-tag --title "dittoCODE ${tag#release-}" --notes "" release/update.json release/*/*
+                  gh release view "$tag" --json assets --jq '.assets[] | select(.state == "uploaded") | "\(.size) \(.name)"' | sort > held
+                  for file in release/update.json release/windows-x64/ditto-ide.exe release/macos-arm64/ditto-ide-mac.zip release/linux-x64/ditto-ide; do
+                      echo "$(stat -c %s "$file") ${file##*/}"
+                  done | sort | diff - held
+                  gh release edit "$tag" --draft=false
 
     page:
         needs: main
