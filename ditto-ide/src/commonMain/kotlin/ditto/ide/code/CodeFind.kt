@@ -61,8 +61,14 @@ object CodeFind {
         return findPattern(if (query.regex) query.text else quotedPattern(query.text), ignoreCase = !query.matchCase)
     }
 
+    /** Whether [query] can bypass regex compilation and use direct literal search identically to Unicode regex. */
+    internal fun isLiteralFast(query: FindQuery): Boolean =
+        !query.regex && query.text.isNotEmpty() && (query.matchCase || query.text.none { it.isSurrogate() })
+
     /** Where [query] matches in [text], between [from] and [to] where only part of it is searched. */
     fun search(text: CharSequence, query: FindQuery, from: Int = 0, to: Int = text.length): Found {
+        if (query.text.isEmpty()) return Found.NONE
+        if (isLiteralFast(query)) return searchLiteral(text, query, LIMIT, from, to)
         val pattern = try {
             pattern(query) ?: return Found.NONE
         } catch (failure: FindSyntaxException) {
@@ -71,8 +77,63 @@ object CodeFind {
         return search(text, query, pattern, LIMIT, from, to)
     }
 
+    /** Direct literal search without regex compilation or matcher allocation; scans [LinesText] line by line. */
+    internal fun searchLiteral(text: CharSequence, query: FindQuery, limit: Int = LIMIT, from: Int = 0, to: Int = text.length): Found {
+        val needle = query.text
+        if (needle.isEmpty() || from >= to || to - from < needle.length) return Found.NONE
+        val ignoreCase = !query.matchCase
+        val words = query.words
+        val starts = IntArrayBuilder()
+        val ends = IntArrayBuilder()
+        if (text is LinesText && '\n' !in needle && from == 0 && to == text.length) {
+            var more = false
+            text.forEachChunk { baseOffset, chunk ->
+                val chunkLen = chunk.length
+                if (chunkLen >= needle.length) {
+                    var col = 0
+                    val maxCol = chunkLen - needle.length
+                    while (col <= maxCol) {
+                        val hit = chunk.indexOf(needle, col, ignoreCase)
+                        if (hit < 0) break
+                        val end = hit + needle.length
+                        if (!words || wholeWord(chunk, hit, end)) {
+                            if (starts.size == limit) {
+                                more = true
+                                return@forEachChunk false
+                            }
+                            starts += baseOffset + hit
+                            ends += baseOffset + end
+                            col = end
+                        } else {
+                            col = hit + 1
+                        }
+                    }
+                }
+                true
+            }
+            return Found(starts.toArray(), ends.toArray(), more = more)
+        }
+        var pos = from
+        val maxStart = to - needle.length
+        while (pos <= maxStart) {
+            val hit = text.indexOf(needle, pos, ignoreCase)
+            if (hit < 0 || hit > maxStart) break
+            val end = hit + needle.length
+            if (!words || wholeWord(text, hit, end)) {
+                if (starts.size == limit) return Found(starts.toArray(), ends.toArray(), more = true)
+                starts += hit
+                ends += end
+                pos = end
+            } else {
+                pos = hit + 1
+            }
+        }
+        return Found(starts.toArray(), ends.toArray())
+    }
+
     /** Where compiled [pattern] for [query] matches in [text] (up to [limit] matches), between [from] and [to]. */
     internal fun search(text: CharSequence, query: FindQuery, pattern: FindPattern, limit: Int = LIMIT, from: Int = 0, to: Int = text.length): Found {
+        if (isLiteralFast(query)) return searchLiteral(text, query, limit, from, to)
         // Its bounds see past the part searched, so `^`, `$`, `\b` and look-arounds read the text as it stands.
         val matcher = pattern.matcher(text).region(from, to)
         val starts = IntArrayBuilder()
@@ -94,6 +155,31 @@ object CodeFind {
      * query. Throws [FindSyntaxException] where a regular expression does not read.
      */
     fun matches(query: FindQuery): ((CharSequence) -> Boolean)? {
+        if (query.text.isEmpty()) return null
+        if (isLiteralFast(query)) {
+            val needle = query.text
+            val ignoreCase = !query.matchCase
+            val words = query.words
+            return { text ->
+                if (!words) {
+                    text.indexOf(needle, 0, ignoreCase) >= 0
+                } else {
+                    var pos = 0
+                    val maxStart = text.length - needle.length
+                    var found = false
+                    while (pos <= maxStart) {
+                        val hit = text.indexOf(needle, pos, ignoreCase)
+                        if (hit < 0) break
+                        if (wholeWord(text, hit, hit + needle.length)) {
+                            found = true
+                            break
+                        }
+                        pos = hit + 1
+                    }
+                    found
+                }
+            }
+        }
         val matcher = (pattern(query) ?: return null).matcher("")
         return { text ->
             matcher.reset(text)
@@ -109,6 +195,32 @@ object CodeFind {
      * empty query; throws [FindSyntaxException] where a regular expression does not read.
      */
     fun replacer(query: FindQuery, replacement: String): ((String) -> String?)? {
+        if (query.text.isEmpty()) return null
+        if (isLiteralFast(query)) {
+            val needle = query.text
+            val ignoreCase = !query.matchCase
+            val words = query.words
+            return { text ->
+                var pos = 0
+                var lastCopied = 0
+                var out: StringBuilder? = null
+                val maxStart = text.length - needle.length
+                while (pos <= maxStart) {
+                    val hit = text.indexOf(needle, pos, ignoreCase)
+                    if (hit < 0) break
+                    val end = hit + needle.length
+                    if (!words || wholeWord(text, hit, end)) {
+                        if (out == null) out = StringBuilder(text.length + replacement.length)
+                        out.append(text, lastCopied, hit).append(replacement)
+                        lastCopied = end
+                        pos = end
+                    } else {
+                        pos = hit + 1
+                    }
+                }
+                out?.apply { append(text, lastCopied, text.length) }?.toString()
+            }
+        }
         val matcher = (pattern(query) ?: return null).matcher("")
         val put = if (query.regex) escapes(replacement) else quotedReplacement(replacement)
         return { text ->
