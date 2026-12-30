@@ -24,9 +24,9 @@ import org.jetbrains.kotlin.kdoc.psi.api.KDoc
 import org.jetbrains.kotlin.lexer.KotlinLexer
 import org.jetbrains.kotlin.lexer.KtTokens
 import org.jetbrains.kotlin.name.CallableId
-import org.jetbrains.kotlin.psi.KtBlockExpression
 import org.jetbrains.kotlin.psi.KtClassBody
 import org.jetbrains.kotlin.psi.KtClassOrObject
+import org.jetbrains.kotlin.psi.KtExpression
 import org.jetbrains.kotlin.psi.KtFile
 import org.jetbrains.kotlin.psi.KtNamedFunction
 import org.jetbrains.kotlin.psi.KtObjectDeclaration
@@ -34,14 +34,16 @@ import java.util.IdentityHashMap
 
 /**
  * In-block incremental analysis helpers for [KotlinAnalysis]: detects edits strictly inside a single non-local
- * block-bodied [KtNamedFunction], builds lockstep PSI remapping outside the edited body, locates and rebinds the
- * matching [FirNamedFunction] body, and merges outside/inside [KotlinAnalysis.Resolved] tables and diagnostics.
+ * block-bodied or explicitly-typed expression-bodied [KtNamedFunction], builds lockstep PSI remapping outside the
+ * edited body, constructs and rebinds only the edited [FirNamedFunction] body, and merges outside/inside
+ * [KotlinAnalysis.Resolved] tables and diagnostics.
  */
 internal object KotlinIncremental {
-    /** A candidate edit strictly inside a single non-local block-bodied function's `{ ... }`. */
+    /** A candidate edit strictly inside a single non-local function's `{ ... }` or `= expr` (with explicit return type). */
     class Edit(
         val oldFunction: KtNamedFunction,
-        val oldBody: KtBlockExpression,
+        val oldBody: KtExpression,
+        val isBlock: Boolean,
         val oldDeclStart: Int,
         val oldBodyStart: Int,
         val oldBodyEnd: Int,
@@ -51,8 +53,8 @@ internal object KotlinIncremental {
 
     /**
      * Classifies the difference between [oldText] (parsed as [oldFile]) and [newText]. Returns an [Edit] if and only
-     * if the entire edit lies strictly inside one non-local block-bodied [KtNamedFunction]'s `{ ... }` (no contract,
-     * lexically balanced braces so everything outside the body is token-identical); null otherwise.
+     * if the entire edit lies strictly inside one non-local [KtNamedFunction]'s `{ ... }` block body or explicitly-typed
+     * `= expr` expression body (no default parameters, no contract); null otherwise.
      */
     fun findEdit(oldText: String, oldFile: KtFile, newText: String): Edit? {
         if (oldText == newText || oldText.isEmpty() || newText.isEmpty()) return null
@@ -65,21 +67,37 @@ internal object KotlinIncremental {
         val oldDiffEnd = oldText.length - suffix
         val delta = newText.length - oldText.length
 
-        // Pure append at EOF cannot lie inside a block body.
-        if (diffStart >= oldText.length) return null
-        val leaf = oldFile.findElementAt(diffStart) ?: return null
-        val function = enclosingNonLocalFunction(leaf) ?: return null
-        if (function.name == null || !function.hasBlockBody()) return null
+        val function = (if (diffStart < oldText.length) oldFile.findElementAt(diffStart)?.let(::enclosingNonLocalFunction) else null)
+            ?: (if (diffStart > 0) oldFile.findElementAt(diffStart - 1)?.let(::enclosingNonLocalFunction) else null)
+            ?: return null
+        if (function.name == null) return null
         // Default parameter values live in the function header, which FirBodyResolveTransformer revisits.
         if (function.valueParameters.any { it.hasDefaultValue() }) return null
-        val body = function.bodyBlockExpression ?: return null
+
+        val isBlock = function.hasBlockBody()
+        val body: KtExpression
+        if (isBlock) {
+            body = function.bodyBlockExpression ?: return null
+        } else {
+            // Expression-bodied functions without an explicit return type can change their inferred signature.
+            if (!function.hasDeclaredReturnType()) return null
+            body = function.bodyExpression ?: return null
+        }
         val bodyRange = body.textRange
         val oldBodyStart = bodyRange.startOffset
         val oldBodyEnd = bodyRange.endOffset
         val newBodyEnd = oldBodyEnd + delta
-        if (oldBodyEnd - oldBodyStart < 2 || newBodyEnd - oldBodyStart < 2) return null
-        if (diffStart <= oldBodyStart || oldDiffEnd >= oldBodyEnd) return null
         if (oldBodyStart < 0 || newBodyEnd > newText.length) return null
+
+        if (isBlock) {
+            if (oldBodyEnd - oldBodyStart < 2 || newBodyEnd - oldBodyStart < 2) return null
+            if (diffStart <= oldBodyStart || oldDiffEnd >= oldBodyEnd) return null
+        } else {
+            val equalsEnd = function.equalsToken?.textRange?.endOffset ?: return null
+            if (oldBodyStart <= equalsEnd || newBodyEnd <= oldBodyStart) return null
+            if (diffStart < oldBodyStart || oldDiffEnd > oldBodyEnd) return null
+            if (newText.subSequence(oldBodyStart, newBodyEnd).isBlank()) return null
+        }
 
         // Contracts affect callers outside the function body.
         val oldContract = oldText.indexOf("contract", oldBodyStart)
@@ -87,8 +105,8 @@ internal object KotlinIncremental {
         val newContract = newText.indexOf("contract", oldBodyStart)
         if (newContract in oldBodyStart until newBodyEnd) return null
 
-        if (!isBalancedBlock(newText, oldBodyStart, newBodyEnd)) return null
-        return Edit(function, body, function.textRange.startOffset, oldBodyStart, oldBodyEnd, newBodyEnd, delta)
+        if (isBlock && !isBalancedBlock(newText, oldBodyStart, newBodyEnd)) return null
+        return Edit(function, body, isBlock, function.textRange.startOffset, oldBodyStart, oldBodyEnd, newBodyEnd, delta)
     }
 
     /** The outermost non-local [KtNamedFunction] containing [element] (parent chain is classes/file only), or null. */
@@ -139,13 +157,13 @@ internal object KotlinIncremental {
      * Returns null if any node outside the edited body differs in element type or child structure.
      */
     fun mapOutsidePsi(
-        oldFile: KtFile, newFile: KtFile, oldBody: KtBlockExpression, newBody: KtBlockExpression,
+        oldFile: KtFile, newFile: KtFile, oldBody: KtExpression, newBody: KtExpression,
     ): IdentityHashMap<PsiElement, PsiElement>? {
         val map = IdentityHashMap<PsiElement, PsiElement>(2048)
         fun walk(a: PsiElement, b: PsiElement): Boolean {
-            if (a.node?.elementType !== b.node?.elementType) return false
             if (a === oldBody) return b === newBody
             if (b === newBody) return false
+            if (a.node?.elementType !== b.node?.elementType) return false
             if (a !is PsiWhiteSpace && (a !is PsiComment || a is KDoc)) map[a] = b
             var ca = a.firstChild
             var cb = b.firstChild

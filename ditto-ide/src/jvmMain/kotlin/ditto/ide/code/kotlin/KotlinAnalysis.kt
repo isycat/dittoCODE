@@ -832,8 +832,8 @@ class KotlinAnalysis(
         val newFile = parse(target.name, target.text)
         val newDecl = org.jetbrains.kotlin.com.intellij.psi.util.PsiTreeUtil.findElementOfClassAtOffset(newFile, edit.oldDeclStart, org.jetbrains.kotlin.psi.KtNamedFunction::class.java, true)
             ?: return null
-        if (newDecl.textRange.startOffset != edit.oldDeclStart || !newDecl.hasBlockBody()) return null
-        val newBody = newDecl.bodyBlockExpression ?: return null
+        if (newDecl.textRange.startOffset != edit.oldDeclStart || newDecl.hasBlockBody() != edit.isBlock || (!edit.isBlock && !newDecl.hasDeclaredReturnType())) return null
+        val newBody = (if (edit.isBlock) newDecl.bodyBlockExpression else newDecl.bodyExpression) ?: return null
         if (newBody.textRange.startOffset != edit.oldBodyStart || newBody.textRange.endOffset != edit.newBodyEnd) return null
 
         val oldToNew = KotlinIncremental.mapOutsidePsi(prev.file, newFile, edit.oldBody, newBody) ?: return null
@@ -909,7 +909,8 @@ class KotlinAnalysis(
 
         val rootDeclPsi = (oldFirDecl.source as? KtPsiSourceElement)?.psi as? org.jetbrains.kotlin.psi.KtNamedFunction
         val rootDeclRange = rootDeclPsi?.textRange
-        val rootBodyEnd = rootDeclPsi?.bodyBlockExpression?.textRange?.endOffset ?: rootDeclRange?.endOffset ?: 0
+        val rootBodyEnd = (if (edit.isBlock) rootDeclPsi?.bodyBlockExpression else rootDeclPsi?.bodyExpression)?.textRange?.endOffset ?: rootDeclRange?.endOffset ?: 0
+        val tailAt = if (edit.isBlock) rootBodyEnd - 1 else rootBodyEnd
         val headerShift = if (rootDeclRange != null) newDecl.textRange.startOffset - rootDeclRange.startOffset else 0
         val tailShift = if (rootDeclRange != null) newDecl.textRange.endOffset - rootDeclRange.endOffset else 0
         for (diagnostic in reporter.diagnostics) {
@@ -924,8 +925,8 @@ class KotlinAnalysis(
                         listOf(mapped.textRange)
                     } else if (rootDeclRange != null) {
                         at.textRanges.map { r ->
-                            val s = if (r.startOffset >= rootBodyEnd - 1) r.startOffset + tailShift else r.startOffset + headerShift
-                            val e = if (r.endOffset >= rootBodyEnd - 1) r.endOffset + tailShift else r.endOffset + headerShift
+                            val s = if (r.startOffset >= tailAt) r.startOffset + tailShift else r.startOffset + headerShift
+                            val e = if (r.endOffset >= tailAt) r.endOffset + tailShift else r.endOffset + headerShift
                             org.jetbrains.kotlin.com.intellij.openapi.util.TextRange(s, maxOf(s, e))
                         }
                     } else continue

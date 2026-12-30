@@ -255,6 +255,62 @@ class KotlinIncrementalTest {
     }
 
     @Test
+    fun expressionBodiedFunctionsWithExplicitReturnTypeMatchFullAnalysisAndImplicitFallsBack() {
+        val initial = """
+            package sample
+
+            import kotlin.math.abs
+
+            fun typedExpr(x: Int): Int = x + 1
+
+            fun implicitExpr(x: Int) = x + 2
+
+            class Calc(private val base: Int) {
+                fun scaled(n: Int): Int = base * n
+            }
+
+            fun caller(): Int = typedExpr(3) + implicitExpr(4) + Calc(2).scaled(5)
+        """.trimIndent()
+
+        KotlinAnalysis(stdlib).use { incAnalysis ->
+            KotlinAnalysis(stdlib).use { fullAnalysis ->
+                val name = "Expr.kt"
+                assertNotNull(incAnalysis.analyse(KotlinAnalysis.Source(name, initial), incremental = true))
+                assertNotNull(fullAnalysis.analyse(KotlinAnalysis.Source(name, initial), incremental = false))
+                assertEquals(0, incAnalysis.incrementalHits)
+
+                // Edit 1: change top-level expression-bodied function's AST shape (binary -> if-expression) and use `abs`.
+                val edit1 = initial.replace("= x + 1", "= if (x < 0) abs(x) else x + 10")
+                val r1 = assertNotNull(incAnalysis.analyse(KotlinAnalysis.Source(name, edit1), incremental = true))
+                val f1 = assertNotNull(fullAnalysis.analyse(KotlinAnalysis.Source(name, edit1), incremental = false))
+                assertEquals(1, incAnalysis.incrementalHits, "explicitly-typed expression body must hit incremental path")
+                assertParity("expr1-topLevel", r1, f1, listOf(edit1.indexOf("abs(x)"), edit1.indexOf("typedExpr(3)")))
+
+                // Edit 2: introduce a return type mismatch inside member expression-bodied function.
+                val edit2 = edit1.replace("= base * n", "= \"bad\"")
+                val r2 = assertNotNull(incAnalysis.analyse(KotlinAnalysis.Source(name, edit2), incremental = true))
+                val f2 = assertNotNull(fullAnalysis.analyse(KotlinAnalysis.Source(name, edit2), incremental = false))
+                assertEquals(2, incAnalysis.incrementalHits, "member expression body must hit incremental path")
+                assertParity("expr2-typeMismatch", r2, f2, listOf(edit2.indexOf("Calc(2).scaled(5)")))
+
+                // Edit 3: fix member expression body back to valid expression, appending at end of expression.
+                val edit3 = edit2.replace("= \"bad\"", "= base * n + 7")
+                val r3 = assertNotNull(incAnalysis.analyse(KotlinAnalysis.Source(name, edit3), incremental = true))
+                val f3 = assertNotNull(fullAnalysis.analyse(KotlinAnalysis.Source(name, edit3), incremental = false))
+                assertEquals(3, incAnalysis.incrementalHits, "fixing member expression body must hit incremental path")
+                assertParity("expr3-fixed", r3, f3)
+
+                // Edit 4: editing implicit-return-type expression function MUST fall back (changing its type affects callers!).
+                val edit4 = edit3.replace("= x + 2", "= \"nowString\"")
+                val r4 = assertNotNull(incAnalysis.analyse(KotlinAnalysis.Source(name, edit4), incremental = true))
+                val f4 = assertNotNull(fullAnalysis.analyse(KotlinAnalysis.Source(name, edit4), incremental = false))
+                assertEquals(3, incAnalysis.incrementalHits, "implicit return-type expression body must fall back to full analysis")
+                assertParity("expr4-implicitFallback", r4, f4)
+            }
+        }
+    }
+
+    @Test
     fun benchmarkInBlockEditOnArrangementStore() {
         val listed = KotlinIncrementalTest::class.java.getResource("/benchmark/module/files.txt")!!.readText().lines().filter { it.isNotBlank() }
         val sources = listed.map { path ->
