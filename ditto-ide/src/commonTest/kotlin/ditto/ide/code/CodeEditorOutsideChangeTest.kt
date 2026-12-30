@@ -98,4 +98,30 @@ class CodeEditorOutsideChangeTest {
         editor.undo.undo()
         assertEquals("a = 1\n", editor.text)
     }
+
+    @Test
+    fun aDragTakenBackStraightAfterTypingLeavesOnlyTheTypingStep() {
+        val editor = CodeEditor("a = 1\n", KotlinLanguage)
+        CodeActions.type(editor, "x")
+        val typed = editor.text
+        editor.undo.beginGesture()
+        for (value in listOf("2", "3", "4")) editor.setText(typed.replace("1", value), "Set a", "a")
+        editor.setText(typed, "Set a", "a")
+        editor.undo.endGesture()
+        assertEquals(1, editor.undo.history.size)
+        editor.undo.undo()
+        assertEquals("a = 1\n", editor.text)
+    }
+
+    @Test
+    fun typingAfterAGestureElsewhereOnTheStackFoldsIntoOneStep() {
+        val editor = CodeEditor("a = 1\n", KotlinLanguage)
+        CodeActions.type(editor, "x")
+        // A drag of something else that shares the stack, which changes nothing here.
+        editor.undo.beginGesture()
+        editor.undo.endGesture()
+        CodeActions.type(editor, "y")
+        CodeActions.type(editor, "z")
+        assertEquals(2, editor.undo.history.size)
+    }
 }

@@ -371,6 +371,8 @@ class CodeEditor(val buffer: TextBuffer, language: Language, val readOnly: Boole
 
     // Typing runs fold into one undo step while nothing else happens between them.
     private var run: EditKind? = null
+    /** The run's gesture of [undo], which a program sharing the stack may have followed with one of its own. */
+    private var runGesture: Int? = null
 
     private var grouping = false
 
@@ -388,7 +390,7 @@ class CodeEditor(val buffer: TextBuffer, language: Language, val readOnly: Boole
 
     /** Ends the run of typing that undo folds into one step, as moving the caret or any command does. */
     fun endRun() {
-        if (run != null) undo.endGesture()
+        if (run != null) undo.endGesture(runGesture)
         run = null
     }
 
@@ -627,10 +629,12 @@ class CodeEditor(val buffer: TextBuffer, language: Language, val readOnly: Boole
             onChange?.invoke()
             return
         }
-        val continuing = run == kind && kind in FOLDING
+        // With no gesture open, one made since on the same stack has ended the run's.
+        val continuing = run == kind && kind in FOLDING && undo.openGesture != null
         if (!continuing) {
             endRun()
             undo.beginGesture()
+            runGesture = undo.openGesture
             run = kind
         }
         select(after, primaryIndex, keepRun = true)

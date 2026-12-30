@@ -50,10 +50,11 @@ kotlin {
             // The keys and keymap every program on the host shares: the code editors' keys are declared and run through them.
             api(libs.toolkit.app.shell)
             // The widgets and theme the code views draw with, and with them the ditto design standard's parts
-            // (com.isycat.compose:compose-lib-ditto), which what stands inside a document is made of (DittoParts):
-            // at the version the host brings, never one of our own, so every program on a host has the same. Compose comes
-            // with them too: isycat's build of it on Linux and Windows natively, JetBrains' everywhere else.
+            // (com.isycat.compose:compose-lib-ditto), which what stands inside a document is made of (DittoParts).
+            // Compose comes with them too: isycat's build of it on Linux and Windows natively, JetBrains' everywhere else.
             api(libs.toolkit.widgets)
+            // Named for the parts' fixes since the host's own version.
+            api(libs.compose.lib.ditto)
             // The TextMate engine (ditto-ide-textmate), with Oniguruma for the expressions joni cannot read.
             api(project(":ditto-ide-textmate"))
             // VS Code's grammars and themes, read as VS Code reads them (JSON among them).
