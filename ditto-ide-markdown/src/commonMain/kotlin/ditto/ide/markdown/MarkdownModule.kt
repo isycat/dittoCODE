@@ -77,8 +77,10 @@ object MarkdownModule : LanguageModule(MarkdownLanguage) {
         return DocumentModes(listOf(live, preview), initial, order = listOf(DocumentMode.View(live), DocumentMode.Source, DocumentMode.Split, DocumentMode.View(preview)), sourceTip = "Edit the Markdown as it is written".loc)
     }
 
-    // A diagram's block is there with the text, at its height, not a moment after it.
-    override fun prepare(document: CodeDocument) = readBlocksAhead(document.editor.text, CodeThemes.current)
+    // A diagram's block is there with the text, at its height, not a moment after it; huge files skip joining a flat string.
+    override fun prepare(document: CodeDocument) {
+        if (document.editor.buffer.length <= LONGEST_AHEAD) readBlocksAhead(document.editor.text, CodeThemes.current)
+    }
 
     override val keys: List<toolkit.appshell.keys.KeyDeclaration> get() = ditto.ide.markdown.MarkdownKeys.declarations
     override fun keyActions(document: CodeDocument): List<toolkit.appshell.keys.KeyAction> = ditto.ide.markdown.MarkdownKeys.actions(document)

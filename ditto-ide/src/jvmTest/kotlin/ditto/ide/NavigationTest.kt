@@ -123,4 +123,32 @@ class NavigationTest {
         assertEquals(null, front)
         assertTrue(documents.documents.isEmpty())
     }
+
+    @Test
+    fun backReturnsToOriginatingSplitViewAndFallsBackWhenClosed() {
+        val a1 = assertNotNull(documents.openFile(file("A.kt").filePath))
+        a1.editor.selectOne(Place(3, 0))
+        val a2 = documents.anotherView(a1)
+        documents.show(a2)
+        a2.editor.selectOne(Place(45, 0))
+        // Jump within the second split view: Back stays in a2 and leaves a1's caret untouched.
+        documents.navigation.jump { a2.editor.selectOne(Place(10, 0)) }
+        assertTrue(documents.navigation.back())
+        assertSame(a2, front)
+        assertEquals(Place(45, 0), caretOf(a2))
+        assertEquals(Place(3, 0), caretOf(a1))
+        // Jump from a2 to another file, then go Back -> returns to a2, not a1.
+        val b = assertNotNull(documents.openFile(file("B.kt").filePath))
+        b.editor.selectOne(Place(20, 0))
+        assertTrue(documents.navigation.back())
+        assertSame(a2, front)
+        assertEquals(Place(45, 0), caretOf(a2))
+        // Jump to B again, close a2 -> Back gracefully falls back to surviving split view a1.
+        assertTrue(documents.navigation.forward())
+        assertSame(b, front)
+        a2.close()
+        assertTrue(documents.navigation.back())
+        assertSame(a1, front)
+        assertEquals(Place(45, 0), caretOf(a1))
+    }
 }

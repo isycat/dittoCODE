@@ -293,13 +293,14 @@ class ServerDocumentAnalysis(
     }
 
     // The word of the name at [place], as the list's heading names it.
-    private fun nameAt(place: Place): String = editor.text.let { text ->
-        val at = editor.buffer.offsetOf(place).coerceIn(0, text.length)
+    private fun nameAt(place: Place): String {
+        val line = editor.buffer.line(place.line.coerceIn(0, editor.buffer.lineCount - 1))
+        val at = place.column.coerceIn(0, line.length)
         var from = at
         var to = at
-        while (from > 0 && text[from - 1].let { it.isLetterOrDigit() || it == '_' }) from--
-        while (to < text.length && text[to].let { it.isLetterOrDigit() || it == '_' }) to++
-        text.substring(from, to)
+        while (from > 0 && line[from - 1].let { it.isLetterOrDigit() || it == '_' }) from--
+        while (to < line.length && line[to].let { it.isLetterOrDigit() || it == '_' }) to++
+        return line.substring(from, to)
     }
 
     // [spans] as the uses list shows them, in each file's text as the server has it: an open file's as edited, another's as on disk.

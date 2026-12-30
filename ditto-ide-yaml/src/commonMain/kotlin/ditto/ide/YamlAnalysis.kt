@@ -25,7 +25,26 @@ internal class YamlAnalysis(
 
     private fun mayBeAlias(place: Place) = ditto.ide.yaml.YamlAnchors.mayBeAt(editor.buffer.line(place.line), place.column)
 
-    private fun anchorAt(place: Place) = if (!mayBeAlias(place)) null else ditto.ide.yaml.YamlAnchors.definitionAt(editor.text, editor.buffer.offsetOf(place))
+    // Snapshot backed by packed lines so Ctrl+hover/click over a huge YAML file avoids joining a flat string.
+    private var snapshotRevision = -1L
+    private var snapshotText: ditto.ide.code.LinesText? = null
+
+    private fun linesText(): ditto.ide.code.LinesText {
+        val len = editor.buffer.length
+        if (len > 1 shl 18) {
+            snapshotText = null
+            snapshotRevision = -1L
+            return ditto.ide.code.LinesText(editor.buffer.snapshot(), len)
+        }
+        val rev = editor.revision
+        snapshotText?.takeIf { snapshotRevision == rev }?.let { return it }
+        return ditto.ide.code.LinesText(editor.buffer.snapshot(), len).also {
+            snapshotRevision = rev
+            snapshotText = it
+        }
+    }
+
+    private fun anchorAt(place: Place) = if (!mayBeAlias(place)) null else ditto.ide.yaml.YamlAnchors.definitionAt(linesText(), editor.buffer.offsetOf(place))
 
     override val goToDefinition: (Place) -> Unit get() = { place -> anchorAt(place)?.let { documents.jumpTo(editor, it.start) } }
 
@@ -34,7 +53,7 @@ internal class YamlAnalysis(
     // An alias's name underlined whole, its `*` left out.
     override val linkAt: (Place) -> Pair<Place, Place>? get() = { place ->
         if (!mayBeAlias(place)) null
-        else ditto.ide.yaml.YamlAnchors.aliasRange(editor.text, editor.buffer.offsetOf(place))?.let { editor.buffer.placeOf(it.first) to editor.buffer.placeOf(it.last + 1) }
+        else ditto.ide.yaml.YamlAnchors.aliasRange(linesText(), editor.buffer.offsetOf(place))?.let { editor.buffer.placeOf(it.first) to editor.buffer.placeOf(it.last + 1) }
     }
 }
 

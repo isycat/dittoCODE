@@ -823,7 +823,7 @@ class KotlinAnalysis(
     @OptIn(org.jetbrains.kotlin.fir.declarations.ResolveStateAccess::class)
     private fun tryIncremental(target: Source, others: List<Source>, stop: () -> Boolean, started: Long): Resolved? {
         val prev = inBlock ?: return null
-        if (prev.name != target.name || prev.text == target.text || prev.own !== lastOwn || prev.own.isInParts()) return null
+        if (prev.name != target.name || prev.text == target.text || (prev.own !== lastOwn && (prev.own.whole || lastOwn?.whole != true)) || prev.own.isInParts()) return null
         if (others.size != prev.others.size) return null
         for (i in others.indices) {
             val o = others[i]
@@ -862,6 +862,12 @@ class KotlinAnalysis(
         val prepAt = System.nanoTime()
         try {
             KotlinIncremental.rebindReturns(newFirBlock, newFirDecl, oldFirDecl)
+            if (lastOwn !== prev.own) {
+                val freed = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<FirSession, Boolean>())
+                lastOwn?.let { freed += it.session }
+                while (lastMade.values.removeIf { it.use == Module.Use.DEPENDENT && it.over.any(freed::contains) && freed.add(it.session) }) Unit
+                lastOwn = prev.own
+            }
             prev.own.bodyMutated = true
             oldFirDecl.replaceBody(newFirBlock)
             oldFirDecl.replaceControlFlowGraphReference(null)
@@ -956,6 +962,30 @@ class KotlinAnalysis(
         return resolved
     }
 
+    private fun sameNonDependentOthers(prevOthers: List<Triple<String?, String, String>>, sources: List<Source>, startIndex: Int = 0): Boolean {
+        var kIndex = 0
+        for (i in startIndex until sources.size) {
+            val o = sources[i]
+            if (o.module?.use == Module.Use.DEPENDENT) continue
+            if (kIndex >= prevOthers.size) return false
+            val k = prevOthers[kIndex++]
+            if (o.module?.name != k.first || o.name != k.second || o.text != k.third) return false
+        }
+        return kIndex == prevOthers.size
+    }
+
+    /**
+     * Returns the already-resolved [Resolved] for [target] against the non-dependent [others] from [inBlock] if warm
+     * and up to date, without re-parsing or mutating [lastOwn]; null otherwise. Used by `usageCounts` to count in-file
+     * uses in milliseconds while keeping [inBlock] warm across in-block edits.
+     */
+    @Synchronized
+    internal fun cachedResolved(target: Source, others: List<Source>): Resolved? {
+        val prev = inBlock ?: return null
+        if (prev.name != target.name || prev.text != target.text || (prev.own !== lastOwn && (prev.own.whole || lastOwn?.whole != true)) || prev.own.isInParts()) return null
+        return if (sameNonDependentOthers(prev.others, others)) prev.resolved else null
+    }
+
     /**
      * Fast path for passing analyses (completion with placeholder, parameter info) whose diff from [inBlock] lies
      * strictly inside a single non-local function body (or matches [inBlock]'s text verbatim): resolves only that
@@ -965,7 +995,7 @@ class KotlinAnalysis(
     @OptIn(org.jetbrains.kotlin.fir.declarations.ResolveStateAccess::class)
     private fun tryIncrementalPassing(target: Source, others: List<Source>, stop: () -> Boolean, started: Long): Resolved? {
         val prev = inBlock ?: return null
-        if (prev.name != target.name || prev.own !== lastOwn || prev.own.isInParts()) return null
+        if (prev.name != target.name || (prev.own !== lastOwn && (prev.own.whole || lastOwn?.whole != true)) || prev.own.isInParts()) return null
         if (others.size != prev.others.size) return null
         for (i in others.indices) {
             val o = others[i]
@@ -1277,11 +1307,17 @@ class KotlinAnalysis(
         }?.let { return it }
         // Freed before another is made in its place, with the modules made over it.
         if (keep) {
+            val keepInBlock = inBlock?.let { kept ->
+                !kept.own.bodyMutated && !kept.own.whole && ownWhole &&
+                    sources.isNotEmpty() && kept.name == sources[0].name && kept.text == sources[0].text &&
+                    kept.own.over.size == over.size && over.indices.all { kept.own.over[it] === over[it] } &&
+                    sameNonDependentOthers(kept.others, sources, startIndex = 1)
+            } == true
             val freed = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<FirSession, Boolean>())
             lastOwn?.let { freed += it.session }
             while (lastMade.values.removeIf { it.use == Module.Use.DEPENDENT && it.over.any(freed::contains) && freed.add(it.session) }) Unit
             lastOwn = null
-            inBlock = null
+            if (!keepInBlock) inBlock = null
         }
         val session = sourceSession(
             used.getValue(Module.Use.DEPENDENCY), rootName, used.getValue(Module.Use.FRIEND), used.getValue(Module.Use.DEPENDS_ON), moduleLibraries,
@@ -1536,7 +1572,7 @@ class KotlinAnalysis(
     fun checkModule(sources: List<Source>): List<List<Diagnostic>> {
         val whole = wholeModules(sources) { false }
         val files = parsedAll(sources, whole)
-        if (lastOwn?.isInParts() == true) lastOwn = null
+        if (lastOwn?.isInParts() == true) { lastOwn = null; inBlock = null }
         val module = ownModule(sources, files, moduleSessions(sources, files, whole), keep = true, stop = { false })
         val session = module.session
         val scopeSession = module.scope

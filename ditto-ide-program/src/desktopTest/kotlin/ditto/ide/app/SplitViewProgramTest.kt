@@ -130,4 +130,71 @@ class SplitViewProgramTest {
             onInterface { scene.close() }
         }
     }
+
+    @Test
+    fun markdownLiveSplitsSideBySideWithIndependentModesAndSyncedEdits() {
+        onInterface { CodeThemes.ensureLoaded() }
+        val md = dir.resolve("Notes.md")
+        Disk.write(md, "# Heading\n\nFirst paragraph.\n\nSecond paragraph.\n")
+        onInterface {
+            host.openDirectory(dir)
+            host.open(md)
+        }
+        var time = 0L
+        val scene = onInterface {
+            ImageComposeScene(1400, 900, Density(1f), sceneDispatcher) {
+                EditorTheme { HostScreen(host, program, null, onSearch = {}) }
+            }
+        }
+        try {
+            fun step() = onInterface {
+                time += 16_666_667L
+                scene.render(time).close()
+            }
+            fun until(what: String, done: () -> Boolean) {
+                val since = TimeSource.Monotonic.markNow()
+                while (!onInterface { time += 16_666_667L; scene.render(time).close(); done() }) {
+                    check(since.elapsedNow() < 30.seconds) { "$what: not after 30 s" }
+                    runBlocking { delay(5.milliseconds) }
+                }
+            }
+            until("markdown opened") { host.documents.size == 1 }
+            val left = host.documents.filterIsInstance<IdeTab>().single()
+
+            // Open a second view of Notes.md side by side: both start in Markdown Live mode.
+            onInterface { assertTrue(host.showTwice(left)) }
+            repeat(5) { step() }
+            val right = onInterface { host.documentsIn(null, second = true).filterIsInstance<IdeTab>().single() }
+            assertTrue(onInterface { left.document.modes?.sourceShown == false })
+            assertTrue(onInterface { right.document.modes?.sourceShown == false })
+
+            // Place carets in different paragraphs and edit in left Live pane; right Live pane stays synced without hijacking caret.
+            onInterface {
+                left.document.editor.selectOne(ditto.ide.code.Place(2, 0))
+                right.document.editor.selectOne(ditto.ide.code.Place(4, 3))
+            }
+            repeat(3) { step() }
+            onInterface { assertTrue(left.type(0, 0, "Intro\n\n")) }
+            repeat(5) { step() }
+            assertEquals(onInterface { left.text }, onInterface { right.text })
+            assertEquals(ditto.ide.code.Place(6, 3), onInterface { right.document.editor.primary.caret })
+
+            // Switch right pane to Source while left pane stays in Live; edit from Source and verify Live re-renders cleanly.
+            onInterface { right.document.modes?.choose(com.isycat.editormodule.ui.DocumentMode.Source) }
+            repeat(3) { step() }
+            assertFalse(onInterface { left.document.modes?.sourceShown == true })
+            assertTrue(onInterface { right.document.modes?.sourceShown == true })
+            onInterface { assertTrue(right.type(right.text.length, 0, "\nTail line.\n")) }
+            repeat(5) { step() }
+            assertEquals(onInterface { right.text }, onInterface { left.text })
+
+            // Close right pane; left Live pane survives and unsplits cleanly.
+            onInterface { host.close(right) }
+            repeat(3) { step() }
+            assertFalse(onInterface { host.splitOf(null).split })
+            assertEquals(onInterface { left.text }, onInterface { left.document.editor.text })
+        } finally {
+            onInterface { scene.close() }
+        }
+    }
 }

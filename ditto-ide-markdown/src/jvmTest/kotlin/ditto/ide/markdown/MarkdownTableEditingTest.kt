@@ -166,4 +166,13 @@ class MarkdownTableEditingTest {
     fun aTableWrittenInAFenceIsCode() {
         live("```\n$head| on^e | two |\n```\n") { type("|"); key(VK_ENTER); reads("```\n$head| on|\n^e | two |\n```\n") }
     }
+
+    @Test
+    fun trailingEscapedPipeWithoutClosingPipeStillFormsLastCell() {
+        val row = "| one | two \\|"
+        val spans = MarkdownTables.cells(row)
+        assertEquals(2, spans.size)
+        assertEquals("one", row.substring(spans[0]))
+        assertEquals("two \\|", row.substring(spans[1]))
+    }
 }

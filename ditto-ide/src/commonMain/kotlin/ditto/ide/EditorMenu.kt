@@ -103,30 +103,38 @@ class EditorMenuState(
     /** Replaces the word with [text] as one undo step, the caret after it. */
     internal fun replace(word: SpellWord, text: String) {
         val buffer = editor.buffer
+        if (word.range.first < 0 || word.range.last >= buffer.length) return
         val from = buffer.placeOf(word.range.first)
         val to = buffer.placeOf(word.range.last + 1)
         // The word has moved if the text has: nothing is replaced then.
-        if (editor.text.substring(word.range) != word.text) return
+        if (buffer.text(from, to) != word.text) return
         editor.change(EditKind.REPLACE, listOf(CodeEditor.Replacement(from, to, text)), listOf(Selection(ditto.ide.code.TextChange.endOf(from, text))))
     }
 
     /** Whether [word] is marked as the word before it written again (`the the`), read on its line. */
     private fun repeated(word: SpellWord): Boolean {
         val session = SpellChecking.active ?: return false
-        val text = editor.text
-        if (word.range.last >= text.length || text.substring(word.range) != word.text) return false
-        val line = text.lastIndexOf('\n', word.range.first - 1) + 1
-        return session.repeats(text.subSequence(line, word.range.last + 1), SpellWord(word.text, word.range.first - line..word.range.last - line))
+        val buffer = editor.buffer
+        if (word.range.first < 0 || word.range.last >= buffer.length) return false
+        val from = buffer.placeOf(word.range.first)
+        val to = buffer.placeOf(word.range.last + 1)
+        if (from.line != to.line || buffer.text(from, to) != word.text) return false
+        val lineText = buffer.line(from.line)
+        return session.repeats(lineText.subSequence(0, to.column), SpellWord(word.text, from.column until to.column))
     }
 
     /** Deletes a repeated [word] with the spaces before it, as one undo step, the caret where it was. */
     internal fun deleteRepeated(word: SpellWord) {
-        val text = editor.text
-        if (word.range.last >= text.length || text.substring(word.range) != word.text) return
-        val start = (word.range.first downTo 1).firstOrNull { text[it - 1] != ' ' && text[it - 1] != '\t' } ?: 0
         val buffer = editor.buffer
-        val from = buffer.placeOf(start)
-        editor.change(EditKind.REPLACE, listOf(CodeEditor.Replacement(from, buffer.placeOf(word.range.last + 1), "")), listOf(Selection(from)))
+        if (word.range.first < 0 || word.range.last >= buffer.length) return
+        val wordStart = buffer.placeOf(word.range.first)
+        val wordEnd = buffer.placeOf(word.range.last + 1)
+        if (buffer.text(wordStart, wordEnd) != word.text) return
+        val lineText = buffer.line(wordStart.line)
+        var col = wordStart.column
+        while (col > 0 && (lineText[col - 1] == ' ' || lineText[col - 1] == '\t')) col--
+        val from = Place(wordStart.line, col)
+        editor.change(EditKind.REPLACE, listOf(CodeEditor.Replacement(from, wordEnd, "")), listOf(Selection(from)))
     }
 
     internal fun items(open: Open): List<MenuEntry> = buildList {
