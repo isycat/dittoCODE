@@ -8,22 +8,15 @@ plugins {
     id("com.isycat.native")
 }
 
-/**
- * The build's version as the program says it, on its start page and in its About, and what it knows its releases by: their
- * public key, and the server they are on (GitHub where none is named; -Pditto.ide.releaseServer=<address> to try updating).
- */
+/** The build's version as the program says it, on its start page and in its About. */
 val programVersion by tasks.registering {
     val version = project.version.toString()
-    val key = providers.gradleProperty("ditto.ide.releaseKey").get()
-    val server = providers.gradleProperty("ditto.ide.releaseServer").getOrElse("")
     val directory = layout.buildDirectory.dir("generated/version")
     inputs.property("version", version)
-    inputs.property("key", key)
-    inputs.property("server", server)
     outputs.dir(directory)
     doLast {
         directory.get().file("ditto/ide/app/DittoCodeVersion.kt").asFile.apply { parentFile.mkdirs() }
-            .writeText("package ditto.ide.app\n\ninternal const val DITTO_CODE_VERSION = \"$version\"\ninternal const val RELEASE_KEY = \"$key\"\ninternal const val RELEASE_SERVER = \"$server\"\n")
+            .writeText("package ditto.ide.app\n\ninternal const val DITTO_CODE_VERSION = \"$version\"\n")
     }
 }
 

@@ -1,7 +1,6 @@
 package ditto.ide.app
 
 import toolkit.text.loc
-import toolkit.updates.ReleaseServer
 import toolkit.updates.UpdaterConfig
 
 /** dittoCODE as it names and marks itself, in the ditto design's colours, the same on the JVM ([DittoCode]) and natively. */
@@ -25,9 +24,9 @@ object DittoCodeBrand {
     fun tagline(): String = "Kotlin, Rust, JSON, YAML and Markdown, coloured as your IDE colours them".loc
 
     /**
-     * Its new versions: the signed releases of its public repository (.github/workflows/release.yml), which it knows by the public half
-     * of their key. A build that is no release has no number for a version (0.21.0-SNAPSHOT), and is never updated.
+     * Its new versions: the signed releases of its public repository (.github/workflows/release.yml), which the updater knows by
+     * isycat's keys (toolkit.updates.ReleaseKeys). A build that is no release has no number for a version (0.21.0-SNAPSHOT), and is never updated.
      */
     val updates: UpdaterConfig
-        get() = UpdaterConfig("isycat/dittoCODE", publicKey = RELEASE_KEY, server = RELEASE_SERVER.ifEmpty { null }?.let { ReleaseServer(it, it) } ?: ReleaseServer.GITHUB)
+        get() = UpdaterConfig("isycat/dittoCODE")
 }

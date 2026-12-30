@@ -59,8 +59,9 @@ These rules apply to every change, by people and agents alike. Read this file be
   `release.yml`: the signed programs for Windows, macOS and Linux on a GitHub release, public only with all three, which
   installed programs update themselves from, and the page for browsers, which no push to `dev` changes. A version typed
   into `publish.yml` publishes the modules alone.
-- The secret `RELEASE_KEY` signs the programs and is given to that one step only. Its public half is `ditto.ide.releaseKey`
-  in `gradle.properties`: changing it leaves every installed program without updates.
+- The secret `RELEASE_KEY` signs the programs and is given to that one step only. The updater has its public half and the next
+  key's built in, so a key is changed by a new version of the host. Never delete an old release: a copy that missed a
+  change of keys comes to the newest version through it.
 - A publish is all or nothing (the Gradle plugin `com.isycat.enhanced-maven-publish`). A published release is never
   replaced or deleted.
 - Host programs embedding the IDE module raise their catalog to the new version once it is served

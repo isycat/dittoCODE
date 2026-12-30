@@ -805,7 +805,6 @@ val singleIdeNative = if (System.getProperty("os.name").startsWith("Mac")) {
  */
 signReleaseTask(
     "signRelease", program = "ide", version = providers.gradleProperty("version"),
-    publicKey = providers.gradleProperty("ditto.ide.releaseKey").get(),
     files = rootProject.layout.projectDirectory.dir(providers.gradleProperty("release.dir")),
 )
 
