@@ -89,4 +89,50 @@ class MarkdownScrollbarTest {
             assertEquals(-1, thumbTop(scene.render()), "no thumb where everything shows")
         }
     }
+
+    @Test
+    fun laneBlocksPrefixSumsAndLineLookupMatchAcrossThousandsOfBlocks() {
+        val spans = IntArray(20_000) { (it % 5) + 1 }
+        val firsts = IntArray(spans.size)
+        var line = 0
+        for (i in spans.indices) {
+            firsts[i] = line
+            line += spans[i] + 1 // blank separator line between blocks
+        }
+        val blocks = LaneBlocks(List(spans.size) { it.toLong() }, spans) { firsts }
+        assertEquals(spans.sum(), blocks.totalLines)
+        assertEquals(0, blocks.linesBefore(0))
+        assertEquals(spans.take(500).sum(), blocks.linesBefore(500))
+        assertEquals(blocks.totalLines, blocks.linesBefore(spans.size))
+        for (i in listOf(0, 1, 500, 10_000, 19_999)) {
+            assertEquals(i, blocks.indexOfLine(firsts[i]), "start of block $i")
+            assertEquals(i, blocks.indexOfLine(blocks.last(i)), "end of block $i")
+        }
+        assertEquals(spans.size, blocks.indexOfLine(blocks.last(spans.size - 1) + 5))
+    }
+
+    @Test
+    fun blocksUpdatePreservesMeasuredBlocksOnSameIndexShiftAndDeletion() {
+        val editor = CodeEditor(text, MarkdownLanguage)
+        CodeScene(editor, green, width, height, content = { focus: FocusRequester -> MarkdownLive(editor, green, Modifier, focusRequester = focus) }).use { scene ->
+            repeat(3) { scene.render() }
+            val x = width - ScrollLane.WIDTH / 2
+            scene.drag(Offset(x, 5f), listOf(Offset(x, height / 2f)))
+            repeat(3) { scene.render() }
+            val midBefore = thumbTop(scene.render())
+            assertTrue(midBefore > 0, "scrolled down before edit, thumb at $midBefore")
+            // Typing inside a paragraph keeps block count and ids; entering/leaving a blank line shifts by +/-1.
+            editor.selectOne(Place(0, 3))
+            scene.type("a")
+            repeat(2) { scene.render() }
+            editor.selectOne(Place(1, 0)) // blank line between heading and paragraph (Gap inserted)
+            repeat(2) { scene.render() }
+            editor.selectOne(Place(2, 0)) // leave blank line (Gap removed)
+            repeat(2) { scene.render() }
+            // Thumb still responds cleanly after in-place, delta-shifted, and fallback block updates.
+            scene.drag(Offset(x, 5f), listOf(Offset(x, height - 1f)))
+            repeat(3) { scene.render() }
+            assertTrue(thumbTop(scene.render()) > height / 2, "thumb drags to end after edits and gap moves")
+        }
+    }
 }

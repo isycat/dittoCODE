@@ -68,9 +68,9 @@ class Anchored<T> private constructor(
 
     private fun startLine(i: Int) = startLines[i] + shiftOf(i)
 
-    /** The first starting on [line] or after it. */
-    private fun firstFrom(line: Int): Int {
-        var low = 0
+    /** The first starting on [line] or after it, from [from] onwards. */
+    private fun firstFrom(line: Int, from: Int = 0): Int {
+        var low = from
         var high = count
         while (low < high) {
             val middle = (low + high) ushr 1
@@ -163,6 +163,49 @@ class Anchored<T> private constructor(
             if (n == 0 || out[n - 1] != line) out[n++] = line
         }
         return if (n == out.size) out else out.copyOf(n)
+    }
+
+    /** Those starting on lines [from] to [to], in order of where they start. */
+    fun startingIn(from: Int, to: Int): List<T> {
+        if (size == 0 || from > to) return emptyList()
+        val out = ArrayList<T>()
+        var i = firstFrom(from)
+        while (i < count) {
+            val shift = shiftOf(i)
+            if (startLines[i] + shift > to) break
+            if (!gone[i]) out += at(i, shift)
+            i++
+        }
+        return out
+    }
+
+    /**
+     * Walks items in order of where they start; [action] receives each item's start line and value and returns the
+     * next start line to jump to (`<= line` advances by one item, `> line` skips ahead via binary search).
+     */
+    fun forEachStarting(action: (Int, T) -> Int) {
+        var i = 0
+        while (i < count) {
+            if (gone[i]) {
+                i++
+                continue
+            }
+            val shift = shiftOf(i)
+            val line = startLines[i] + shift
+            val next = action(line, at(i, shift))
+            if (next <= line) {
+                i++
+            } else {
+                val probe = i + 1
+                i = if (probe < count && startLine(probe) >= next) probe else firstFrom(next, probe)
+            }
+        }
+    }
+
+    /** Whether any item (not taken away) satisfies [predicate]. */
+    fun any(predicate: (T) -> Boolean): Boolean {
+        for (i in 0 until count) if (!gone[i] && predicate(at(i, shiftOf(i)))) return true
+        return false
     }
 
     /** Each of them, in order of where they start: a pass over them all, for what shows them all (a scrollbar's ticks). */

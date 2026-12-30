@@ -142,5 +142,62 @@ class ScrollLaneTest {
             assertEquals(Place(150, 14) to Place(150, 14), editor.primary.anchor to editor.primary.caret)
         }
     }
+
+    @Test
+    fun denseFindMatchesAndProblemMarksRenderAndHitTestAcrossThousandsOfLines() {
+        val lines = 6_000
+        val text = (0 until lines).joinToString("\n") { "val line$it = a + a" }
+        val editor = CodeEditor(text, Language.PLAIN)
+        val theme = Themes.DITTO_DARK
+        // Dense matches on lines 0..1999 and 4000..4999 (two matches per line) plus an isolated match at line 5500.
+        val matchLines = (0 until 2_000) + (4_000 until 5_000) + listOf(5_500)
+        val starts = IntArray(matchLines.size * 2)
+        val ends = IntArray(matchLines.size * 2)
+        var k = 0
+        for (line in matchLines) {
+            val base = editor.buffer.offsetOf(Place(line, 0))
+            val first = base + editor.buffer.line(line).indexOf("= a") + 2
+            starts[k] = first; ends[k] = first + 1; k++
+            starts[k] = first + 4; ends[k] = first + 5; k++
+        }
+        // Warnings on 1000..1505 (away from the thumb at the top), with an error sharing pixel row 74 at line 1500, plus an isolated warning at line 3000.
+        val marks = ArrayList<CodeMark>(510)
+        for (line in 1_000..1_505) marks += CodeMark(Place(line, 4), Place(line, 8), error = false, message = "warn $line")
+        marks += CodeMark(Place(1_500, 4), Place(1_500, 8), error = true, message = "err 1500")
+        marks += CodeMark(Place(3_000, 4), Place(3_000, 8), error = false, message = "warn 3000")
+
+        CodeScene(editor, theme, width, height, marks = marks).use { scene ->
+            repeat(2) { scene.render() }
+            val view = scene.layout as CodeViewState
+            val x = width - (ScrollLane.WIDTH / 2).toInt()
+            fun tickY(line: Int): Int = (ScrollLane.tickTop(line.toFloat() / lines.toFloat(), height.toFloat(), 1f) + 1f).toInt()
+            val bg = theme.palette.background
+
+            editor.showFound(FoundMatches(starts, ends, 0, editor.revision))
+            repeat(2) { scene.render() }
+            val shown = scene.render()
+
+            // Error at line 1500 wins over warnings on the same pixel row (alpha-composited over search + warning ticks beneath).
+            val under = theme.palette.warning.compositeOver(theme.palette.searchMatchStripe.compositeOver(bg))
+            val expectedErr = theme.palette.error.compositeOver(under).toArgb()
+            val actualErr = shown.at(x, tickY(1_500))
+            assertTrue(near(expectedErr, actualErr), "error tick visible over warnings: expected=${expectedErr.toUInt().toString(16)} actual=${actualErr.toUInt().toString(16)}")
+            // Dense match region at line 4500 is ticked, and isolated match at line 5500 matches single-tick colour exactly.
+            assertTrue(!near(bg.toArgb(), shown.at(x, tickY(4_500))), "search tick drawn in dense region at line 4500")
+            assertTrue(near(theme.palette.searchMatchStripe.compositeOver(bg).toArgb(), shown.at(x, tickY(5_500))), "isolated search tick at line 5500")
+            // Empty gap at line 2500 has neither find match nor mark tick.
+            assertTrue(near(bg.toArgb(), shown.at(x, tickY(2_500))), "no tick in empty gap at line 2500")
+            // Isolated warning at line 3000 is drawn and hit-testable on hover and click.
+            val y3000 = ScrollLane.tickTop(3_000f / lines.toFloat(), height.toFloat(), 1f) + 1f
+            assertTrue(near(theme.palette.warning.compositeOver(bg).toArgb(), shown.at(x, y3000.toInt())), "warning tick at line 3000")
+            scene.move(x.toFloat(), y3000)
+            scene.render()
+            assertEquals(PointerIcon.Hand, view.pointerIcon)
+            assertEquals("warn 3000", view.problemTip?.text)
+            scene.click(x.toFloat(), y3000)
+            repeat(2) { scene.render() }
+            assertEquals(Place(3_000, 4), editor.primary.caret)
+        }
+    }
 }
 

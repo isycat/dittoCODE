@@ -81,8 +81,9 @@ internal class KotlinMentions private constructor(private val groups: List<Group
 
     /** What the names in [file] can stand for: its package and its imports. */
     private class FileNames(val file: KtFile) {
-        val words = Words(file.text)
-        val seesAnyway = "INVISIBLE_" in file.text
+        private val fullText = file.getUserData(KotlinAnalysis.SOURCE_TEXT) ?: file.getUserData(KotlinAnalysis.FULL_SOURCE_TEXT) ?: file.text
+        val words = Words.of(fullText)
+        val seesAnyway = "INVISIBLE_" in fullText
         private val pack = file.packageFqName.asString()
         // What is not Kotlin's own file (a script, a dialect's file) may be given imports it does not write.
         private val all = !file.name.endsWith(".kt")
@@ -347,6 +348,9 @@ internal class KotlinMentions private constructor(private val groups: List<Group
         /** Reads what is looked for in [file] once, whichever declarations are looked for: files can be read side by side. */
         fun read(file: KtFile) { namesOf(file).run { declared; functions } }
 
+        /** Releases cached word tables so idle memory returns to the system. */
+        fun clearCache() = Words.clearCache()
+
         /** The functions of `Any`: an override of one gives what that does. */
         private val ANYS = setOf("equals", "hashCode", "toString")
 
@@ -372,15 +376,34 @@ internal class KotlinMentions private constructor(private val groups: List<Group
     private class Words(private val text: String) {
         private val words: ArrayList<String>
         private val starts: IntArray
-        private val signs = HashMap<String, IntArray>()
+        private val unique: Array<String>
+        private val signs = java.util.concurrent.ConcurrentHashMap<String, IntArray>()
+
+        companion object {
+            private const val MAX_CACHED = 2048
+            private val ASCII_SINGLE = Array(128) { it.toChar().toString() }
+            private val cache = object : LinkedHashMap<String, Words>(512, 0.75f, true) {
+                override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Words>): Boolean = size > MAX_CACHED
+            }
+
+            /** Reuses scanned words for identical source text across platforms and `mayMention`/`analyseMentions` passes. */
+            fun of(text: String): Words {
+                synchronized(cache) { cache[text] }?.let { return it }
+                val built = Words(text)
+                return synchronized(cache) { cache.putIfAbsent(text, built) ?: built }
+            }
+
+            fun clearCache() = synchronized(cache) { cache.clear() }
+        }
 
         init {
-            val cap = (text.length ushr 4).coerceAtLeast(32)
+            val cap = (text.length ushr 3).coerceAtLeast(32)
             val list = ArrayList<String>(cap)
-            val once = HashMap<String, String>(cap)
+            val once = HashMap<String, String>((cap ushr 1).coerceAtLeast(32))
             var at = IntArray(cap)
             val asciiStart = ASCII_START
             val asciiPart = ASCII_PART
+            val single = ASCII_SINGLE
             var i = 0
             val length = text.length
             while (i < length) {
@@ -410,15 +433,20 @@ internal class KotlinMentions private constructor(private val groups: List<Group
                 val size = list.size
                 if (size == at.size) at = at.copyOf(at.size * 2)
                 at[size] = start
-                val word = text.substring(start, i)
+                val word = if (i - start == 1 && c.code < 128) single[c.code] else text.substring(start, i)
                 list += once.putIfAbsent(word, word) ?: word
             }
             words = list
             starts = at.copyOf(list.size)
+            unique = once.keys.toTypedArray()
         }
 
         /** Whether a word that starts in [range] is one [wanted]. */
         fun any(range: TextRange, wanted: (String) -> Boolean): Boolean {
+            if (range.startOffset == 0 && range.endOffset >= text.length) {
+                for (word in unique) if (wanted(word)) return true
+                return false
+            }
             var i = java.util.Arrays.binarySearch(starts, range.startOffset).let { if (it >= 0) it else -it - 1 }
             while (i < starts.size && starts[i] < range.endOffset) if (wanted(words[i++])) return true
             return false

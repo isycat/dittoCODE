@@ -302,6 +302,7 @@ fun rows(
     sourceRoot: (FilePath) -> CodeRoot? = { null },
 ): List<TreeRow> {
     val out = ArrayList<TreeRow>()
+    val openSet = if (open.size > 4) open.toHashSet() else null
     // Each entry's kind asked of the file system once (a stat each), not at every comparison of the sort, and git's
     // rules read once a directory (GitIgnore.within).
     class Entry(val path: FilePath, val directory: Boolean)
@@ -331,7 +332,7 @@ fun rows(
                 label += "." + only.path.name
             }
             out += TreeRow(last, depth, true, dim, label, root)
-            if (last in open) walk(last, depth + 1, dim, packaged || root != null)
+            if (if (openSet != null) last in openSet else last in open) walk(last, depth + 1, dim, packaged || root != null)
         }
     }
     walk(dir, 0, false, sourceRoot(dir) != null)

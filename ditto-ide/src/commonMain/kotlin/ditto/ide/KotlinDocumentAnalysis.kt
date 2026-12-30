@@ -43,8 +43,8 @@ class KotlinDocumentAnalysis internal constructor(
 
     private val editor: CodeEditor = document.editor
 
-    /** The document's id in its analysis, which keeps its last analysis under it. */
-    private val analysed = KotlinFollow.newDocument()
+    /** The document's id in its analysis, shared across split views of the same file. */
+    private val analysed = document.shared.kotlinAnalysed
     private val completion = KotlinCompletion(analyses, editor, document, documents, scope)
     private val queries = KotlinQueries(analyses, document, documents, scope, marks, analysed)
     private val parameters = queries.parameters
@@ -107,13 +107,13 @@ class KotlinDocumentAnalysis internal constructor(
     override fun Status() {
         renaming.Status()
         introduce.naming?.let { naming ->
-            StatusText(
-                if (naming.parts > 1) "Name each part: Tab goes to the next, Shift+Tab back; Enter past the last or Esc keeps them".loc
-                else "Name the variable: typed at every use; ↑↓ a name suggested, Enter or Esc keeps it".loc,
+            KeyedStatusText(
+                if (naming.parts > 1) "Name each part: [Tab] goes to the next, [Shift+Tab] back; [Enter] past the last or [Esc] keeps them".loc
+                else "Name the variable: typed at every use; [↑] [↓] a name suggested, [Enter] or [Esc] keeps it".loc,
             )
         }
         if (extract.naming != null) {
-            StatusText("Name the function: typed in its declaration and its call; ↑↓ a name suggested, Enter or Esc keeps it".loc)
+            KeyedStatusText("Name the function: typed in its declaration and its call; [↑] [↓] a name suggested, [Enter] or [Esc] keeps it".loc)
         }
     }
 

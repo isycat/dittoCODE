@@ -75,10 +75,13 @@ class SplitViewTest {
         assertEquals(secondRevealsBefore, second.document.editor.reveals, "sibling edit must not hijack second view scroll")
         assertEquals(420f, second.document.editor.scrollY)
 
-        // Language changes propagate across views.
+        // Language changes propagate across views and clear stale language-specific errors.
+        first.document.hasErrors = true
         first.document.chooseLanguage(Language.PLAIN)
         assertEquals(Language.PLAIN, first.document.editor.language)
         assertEquals(Language.PLAIN, second.document.editor.language)
+        assertFalse(first.hasErrors)
+        assertFalse(second.hasErrors)
         first.document.chooseLanguage(null)
         assertEquals("kotlin", second.document.editor.language.id)
 

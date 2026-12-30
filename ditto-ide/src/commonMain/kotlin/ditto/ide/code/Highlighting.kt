@@ -390,6 +390,9 @@ class Highlighter(private val buffer: TextBuffer, val lexer: Lexer) : AutoClosea
     /** Whether every line asked for has been read since the last change. */
     val caughtUp: Boolean get() = wanted < clean
 
+    /** The first line not yet read from the start since the last change. */
+    val cleanLine: Int get() = clean
+
     // The furthest line asked for, which reading goes on towards while it has not caught up.
     private var wanted = -1
 
@@ -418,7 +421,7 @@ class Highlighter(private val buffer: TextBuffer, val lexer: Lexer) : AutoClosea
             }
             // Many lines to read, by a lexer that may read away from the view: read on the long lines' thread, from
             // the lines as they stand, each taken as it is read; until then they show what they last had.
-            if (deadline != Long.MAX_VALUE && lexer.concurrent && !lexer.documentWide) {
+            if (deadline != Long.MAX_VALUE && (lexer.concurrent || lexer.rereadsApart) && !lexer.documentWide) {
                 val run = run
                 val k = if (run == null) -1 else i - run.first
                 if (run != null && k >= 0 && k < run.lines.size && run.lines[k] == buffer.line(i) && (if (k == 0) run.begin else run.ends[k - 1]) == state) {
@@ -456,7 +459,8 @@ class Highlighter(private val buffer: TextBuffer, val lexer: Lexer) : AutoClosea
                     if (i and LET_GO_EVERY.toInt() == 0) letGo()
                     continue
                 }
-                if (last - i >= RUN_LINES) {
+                val minRun = if (lexer.concurrent) RUN_LINES else RUN_APART_LINES
+                if (last - i >= minRun) {
                     run?.stopped = true
                     val count = minOf(last - i + 1, RUN_MOST)
                     val runKeepFrom = maxOf(0, keepFrom - i)
@@ -744,8 +748,10 @@ class Highlighter(private val buffer: TextBuffer, val lexer: Lexer) : AutoClosea
     }
 
     private fun changed(change: TextChange) {
-        guesses.clear()
         val first = change.start.line
+        // Lines strictly above the edit keep their guessed tokens and end states: typing near the end of a huge file
+        // before background catch-up finishes then re-guesses only the edited line instead of the whole viewport.
+        if (guesses.isNotEmpty()) guesses.keys.removeAll { it >= first }
         val removed = change.oldEnd.line - first + 1
         val added = change.newEnd.line - first + 1
         val delta = added - removed
@@ -885,6 +891,9 @@ class Highlighter(private val buffer: TextBuffer, val lexer: Lexer) : AutoClosea
 
         /** The fewest lines left to read that go to the long lines' thread rather than being read in the frame. */
         const val RUN_LINES = 32
+
+        /** For [Lexer.rereadsApart] lexers (TextMate), stay synchronous across a first viewport and offload long jumps. */
+        const val RUN_APART_LINES = 256
 
         /** The most lines one run on that thread takes, so the frame that starts it copies only so many. */
         const val RUN_MOST = 16_384

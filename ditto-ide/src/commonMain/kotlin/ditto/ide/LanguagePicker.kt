@@ -48,6 +48,7 @@ import com.isycat.compose.ditto.DittoIcons
 import com.isycat.compose.ditto.Floating
 import com.isycat.compose.ditto.FloatingContent
 import com.isycat.compose.ditto.Icon
+import com.isycat.compose.ditto.Keycaps
 import com.isycat.compose.ditto.ScrollHints
 import com.isycat.compose.ditto.SearchField
 import com.isycat.compose.ditto.Text
@@ -188,7 +189,7 @@ fun LanguagePicker(current: Language, chosen: Boolean, file: FilePath, onPick: (
                             val every = "Every .{extension} file".loc("extension" to extension)
                             Checkbox(everyFile, { everyFile = it }, every)
                             Text(every, Modifier.weight(1f))
-                            Text("Alt+E", style = Ditto.type.caption, color = Ditto.colors.onSurfaceVariant)
+                            Keycaps(listOf("Alt", "E"))
                         }
                     }
                 }

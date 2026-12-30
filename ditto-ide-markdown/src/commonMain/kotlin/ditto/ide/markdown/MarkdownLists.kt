@@ -23,6 +23,12 @@ object MarkdownLists {
 
     private fun indentOf(text: String) = text.takeWhile { it == ' ' }.length
 
+    /** Whether a non-item line starts a CommonMark block that ends a list even without a preceding blank line. */
+    private fun interruptsList(text: String): Boolean {
+        val trimmed = text.trimStart(' ')
+        return trimmed.startsWith('#') || trimmed.startsWith('>') || trimmed.startsWith("```") || trimmed.startsWith("~~~")
+    }
+
     /**
      * The new text of each line to change when [lines] (first..last) are Tabbed (or Shift+Tabbed, with [outdent]), or
      * null where no selected line is a list item that can move, so Tab keeps its own meaning.
@@ -124,6 +130,7 @@ object MarkdownLists {
         if (start < 0) return false
         val anchor = item(buffer.line(start))!!
         val indent = anchor.indent
+        val delimiter = anchor.delimiter
         // The run's first item: up while the lines above are items or lines in them at this level.
         var first = start
         var above = start - 1
@@ -132,7 +139,7 @@ object MarkdownLists {
             val i = item(text)
             when {
                 text.isBlank() -> {}
-                i != null && i.indent == indent && i.number != null -> first = above
+                i != null && i.indent == indent && i.number != null && i.delimiter == delimiter -> first = above
                 i != null && i.indent <= indent -> break
                 i == null && indentOf(text) <= indent -> break
             }
@@ -144,10 +151,10 @@ object MarkdownLists {
             val text = buffer.line(next)
             val i = item(text)
             if (i != null && i.indent == indent) {
-                if (i.number == null) break
+                if (i.number == null || i.delimiter != delimiter) break
                 numbers += Number(next, indent, i.number.toString().length, i.number)
             } else if (i != null && i.indent < indent) break
-            else if (i == null && text.isNotBlank() && indentOf(text) < indent && buffer.line(next - 1).isBlank()) break
+            else if (i == null && text.isNotBlank() && indentOf(text) <= indent && ((next > 0 && buffer.line(next - 1).isBlank()) || interruptsList(text))) break
             next++
         }
         if (numbers.size < 2 || numbers[0].value == numbers[1].value) return false

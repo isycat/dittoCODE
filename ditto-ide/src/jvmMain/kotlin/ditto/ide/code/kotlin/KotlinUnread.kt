@@ -360,7 +360,7 @@ object KotlinUnread {
          * parameter, a loop's. The compiler goes on with a type of its own finding there (`Char`, for an overload it took).
          */
         private fun comesOfUnknown(code: PsiElement): Boolean = PsiTreeUtil.collectElementsOfType(code, KtSimpleNameExpression::class.java).any { name ->
-            val value = (resolved.references[name]?.source as? KtPsiSourceElement)?.psi?.takeIf { it.containingFile === file } ?: return@any false
+            val value = (resolved.references[name]?.source as? KtPsiSourceElement)?.psi?.let(resolved::psiOf)?.takeIf { it.containingFile === file } ?: return@any false
             origins[value] ?: run {
                 // Until it is known, for one that leads back to itself.
                 origins[value] = false

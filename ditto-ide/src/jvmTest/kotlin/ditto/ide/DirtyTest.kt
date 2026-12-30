@@ -222,4 +222,33 @@ class DirtyTest {
         document.save()
         assertEquals("0one\r\ntwo!\r\n", String(Files.readAllBytes(file)).removePrefix("\uFEFF"))
     }
+
+    @Test
+    fun splitViewsShareFileMarksAndHandOffPrimaryViewOnClose() {
+        val first = open("line0\nline1\nline2\n")
+        val second = documents.anotherView(first)
+        assertTrue(first.isPrimaryView)
+        assertFalse(second.isPrimaryView)
+        assertEquals(first.shared.kotlinAnalysed, second.shared.kotlinAnalysed)
+
+        val marks1 = DocumentMarks(first.shared.marks)
+        val marks2 = DocumentMarks(second.shared.marks)
+        marks1.problems = ditto.ide.code.anchoredMarks(listOf(ditto.ide.code.CodeMark(Place(1, 0), Place(1, 5), error = true, message = "err")))
+        assertEquals(1, marks2.problems.toList().size, "second split view sees shared problems immediately")
+
+        // Editing once shifts the shared problem mark exactly once (line 1 -> line 2, not line 3).
+        second.editor.buffer.replace(Place(0, 0), Place(0, 0), "inserted\n")
+        val shifted = marks2.problems.toList()
+        assertEquals(1, shifted.size)
+        assertEquals(Place(2, 0), shifted[0].start)
+
+        // Occurrence stripes remain independent per split view.
+        marks1.stripes = listOf(ditto.ide.code.CodeStripe(0, ditto.ide.code.DefaultKeys.IDENTIFIER, 0))
+        assertTrue(marks2.stripes.isEmpty(), "stripes stay per-view")
+
+        // Closing the primary view hands leadership to the second view without dropping shared marks.
+        documents.close(first)
+        assertTrue(second.isPrimaryView)
+        assertEquals(1, marks2.problems.toList().size)
+    }
 }

@@ -24,19 +24,43 @@ class SpellMarks(private val editor: CodeEditor) {
     var revision: Long by mutableStateOf(-1)
         private set
 
-    /** The words as marks for a code view. */
+    private var cachedWords: List<SpellWord>? = null
+    private var cachedRevision: Long = -1L
+    private var cachedMarks: List<CodeMark> = emptyList()
+
+    /** The words as marks for a code view, cached per checked revision so recompositions reuse the same list. */
     fun marks(): List<CodeMark> {
-        if (revision != editor.revision) return emptyList()
+        val currentRevision = editor.revision
+        if (revision != currentRevision) return emptyList()
+        val currentWords = words
+        if (cachedWords === currentWords && cachedRevision == currentRevision) return cachedMarks
         val buffer = editor.buffer
-        return words.map { word ->
+        val built = if (currentWords.isEmpty()) emptyList() else currentWords.map { word ->
             CodeMark(buffer.placeOf(word.range.first), buffer.placeOf(word.range.last + 1), error = false, message = "Misspelled: ${word.text}", spelling = true)
         }
+        cachedWords = currentWords
+        cachedRevision = currentRevision
+        cachedMarks = built
+        return built
     }
 
     /** The word at [offset], or null. */
-    fun wordAt(offset: Int): SpellWord? = if (revision != editor.revision) null else words.firstOrNull { offset in word(it) }
-
-    private fun word(word: SpellWord) = word.range.first..(word.range.last + 1)
+    fun wordAt(offset: Int): SpellWord? {
+        if (revision != editor.revision) return null
+        val list = words
+        var low = 0
+        var high = list.size - 1
+        while (low <= high) {
+            val mid = (low + high) ushr 1
+            val item = list[mid]
+            when {
+                offset < item.range.first -> high = mid - 1
+                offset > item.range.last + 1 -> low = mid + 1
+                else -> return if (mid > 0 && offset <= list[mid - 1].range.last + 1) list[mid - 1] else item
+            }
+        }
+        return null
+    }
 
     /** Keeps [words] current until cancelled: the editor's text, the session and a word ignored or added, each read again after [restMillis]. */
     suspend fun follow(restMillis: Long = 400) {

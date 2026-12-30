@@ -209,4 +209,33 @@ class ImageViewTest {
             picture.release()
         }
     }
+
+    /** Same image opened in a split view shares its decoded picture while keeping independent zoom and pan (CODE-24). */
+    @Test
+    fun anotherViewSharesPictureWithIndependentZoom() = runComposeUiTest {
+        val first = open(png("split.png", 120, 80))
+        val second = first.anotherView?.invoke() as? ImageDocument
+        assertTrue(second != null && second !== first && second.picture === first.picture && second.file == first.file)
+        setContent {
+            EditorTheme {
+                androidx.compose.foundation.layout.Row(Modifier.size(800.dp, 400.dp)) {
+                    first.Content(Modifier.size(400.dp, 400.dp))
+                    second.Content(Modifier.size(400.dp, 400.dp))
+                }
+            }
+        }
+        waitForIdle()
+        val nodes = onAllNodes(androidx.compose.ui.test.hasContentDescription("split.png"))
+        val leftBefore = nodes[0].getBoundsInRoot()
+        val rightBefore = nodes[1].getBoundsInRoot()
+        onRoot().performMouseInput {
+            moveTo(Offset(leftBefore.left.toPx() + 10f, leftBefore.top.toPx() + 10f))
+            scroll(-3f)
+        }
+        waitForIdle()
+        val leftAfter = nodes[0].getBoundsInRoot()
+        val rightAfter = nodes[1].getBoundsInRoot()
+        assertTrue((leftAfter.right - leftAfter.left).value > (leftBefore.right - leftBefore.left).value + 20f, "left pane zoomed")
+        assertEquals((rightBefore.right - rightBefore.left).value, (rightAfter.right - rightAfter.left).value, 0.5f, "right pane kept its own zoom")
+    }
 }

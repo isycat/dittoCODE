@@ -57,8 +57,7 @@ internal class SlangDocumentAnalysis(
             while (true) {
                 val server = Slangd.start(documents.host.root) ?: return@LaunchedEffect
                 if (server.started()) {
-                    server.opened(file, editor.text)
-                    val listening = editor.buffer.listen { change -> server.changed(file, change) }
+                    val followed = server.follow(file, editor.buffer)
                     try {
                         coroutineScope {
                             val showing = launch {
@@ -72,10 +71,9 @@ internal class SlangDocumentAnalysis(
                             showing.cancel()
                         }
                     } finally {
-                        listening.close()
-                        server.closed(file)
+                        val closedLast = followed.release()
                         marks.problems = ditto.ide.code.Anchored.none()
-                        document.hasErrors = false
+                        if (closedLast) document.hasErrors = false
                     }
                 }
                 val why = server.ended()

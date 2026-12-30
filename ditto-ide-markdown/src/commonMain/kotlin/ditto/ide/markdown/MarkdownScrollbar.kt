@@ -27,14 +27,36 @@ import org.jetbrains.skia.Paint
  */
 internal class LaneBlocks(val keys: List<Any>, private val spans: IntArray, firsts: () -> IntArray) {
     private val first by lazy(LazyThreadSafetyMode.NONE, firsts)
+    private val prefix = IntArray(spans.size + 1).also { p ->
+        var sum = 0
+        for (i in spans.indices) {
+            sum += spans[i]
+            p[i + 1] = sum
+        }
+    }
 
     val count: Int get() = keys.size
 
+    val totalLines: Int get() = prefix[spans.size]
+
     fun lines(index: Int): Int = spans[index]
+
+    fun linesBefore(index: Int): Int = prefix[index.coerceIn(0, spans.size)]
 
     fun first(index: Int): Int = first[index]
 
     fun last(index: Int): Int = first[index] + spans[index] - 1
+
+    /** First block index whose [last] line is `>= line`, or [count] if past the end. */
+    fun indexOfLine(line: Int): Int {
+        var low = 0
+        var high = spans.size
+        while (low < high) {
+            val mid = (low + high) ushr 1
+            if (last(mid) < line) low = mid + 1 else high = mid
+        }
+        return low
+    }
 
     companion object {
         val NONE = LaneBlocks(emptyList(), IntArray(0)) { IntArray(0) }
@@ -69,16 +91,53 @@ internal class MarkdownScrollbar(val list: LazyListState) {
     var blocks: LaneBlocks = LaneBlocks.NONE
         set(value) {
             if (field === value) return
-            // What was laid out of the blocks kept stays known.
-            val kept = HashMap<Any, Float>()
-            measuredHeight = 0f
-            measuredLines = 0
-            for (i in 0 until value.count) heights[value.keys[i]]?.let {
-                kept[value.keys[i]] = it
-                measuredHeight += it
-                measuredLines += value.lines(i)
+            val prevCount = field.count
+            if (measured.isNotEmpty()) {
+                // What was laid out of the blocks kept stays known.
+                // Common case on typing/gap moves: every measured block stayed at its index or shifted by count delta.
+                val delta = value.count - prevCount
+                var fast = true
+                for ((key, prev) in measured) {
+                    val idx = prev.index
+                    val matched = (idx in 0 until value.count && value.keys[idx] == key) ||
+                        (delta != 0 && idx + delta in 0 until value.count && value.keys[idx + delta] == key)
+                    if (!matched) {
+                        fast = false
+                        break
+                    }
+                }
+                if (fast) {
+                    measuredHeight = 0f
+                    measuredLines = 0
+                    for ((key, prev) in measured) {
+                        val idx = prev.index
+                        val at = if (idx in 0 until value.count && value.keys[idx] == key) idx else idx + delta
+                        val lines = value.lines(at)
+                        if (prev.index != at || prev.lines != lines) {
+                            prev.index = at
+                            prev.lines = lines
+                            measuredDirty = true
+                        }
+                        measuredHeight += prev.height
+                        measuredLines += lines
+                    }
+                } else {
+                    val kept = HashMap<Any, Measured>(measured.size * 2)
+                    measuredHeight = 0f
+                    measuredLines = 0
+                    for (i in 0 until value.count) {
+                        val key = value.keys[i]
+                        measured[key]?.let { prev ->
+                            val lines = value.lines(i)
+                            kept[key] = Measured(i, prev.height, lines)
+                            measuredHeight += prev.height
+                            measuredLines += lines
+                        }
+                    }
+                    measured = kept
+                    measuredDirty = true
+                }
             }
-            heights = kept
             field = value
         }
     var ticks: List<LaneTick> = emptyList()
@@ -89,10 +148,16 @@ internal class MarkdownScrollbar(val list: LazyListState) {
     var lineHeight = 20f
     var density = 1f
 
-    private var heights = HashMap<Any, Float>()
+    private class Measured(var index: Int, var height: Float, var lines: Int)
+
+    private var measured = HashMap<Any, Measured>()
     private var measuredHeight = 0f
     private var measuredLines = 0
     private var measuredWidth = -1
+    private var measuredDirty = false
+    private var measuredIndices = IntArray(0)
+    private var measuredPrefixH = FloatArray(1)
+    private var measuredPrefixL = IntArray(1)
     private val paint = Paint().apply { isAntiAlias = true }
 
     // Where the thumb was grabbed, from its top; below nought while it is not held.
@@ -118,6 +183,42 @@ internal class MarkdownScrollbar(val list: LazyListState) {
 
     private class Geometry(val view: Float, val total: Float, val scrolled: Float, val width: Float)
 
+    private fun syncMeasured() {
+        if (!measuredDirty) return
+        measuredDirty = false
+        val n = measured.size
+        val idx = IntArray(n)
+        val sorted = ArrayList<Measured>(n)
+        for (m in measured.values) sorted += m
+        sorted.sortBy { it.index }
+        val ph = FloatArray(n + 1)
+        val pl = IntArray(n + 1)
+        for (k in 0 until n) {
+            val m = sorted[k]
+            idx[k] = m.index
+            ph[k + 1] = ph[k] + m.height
+            pl[k + 1] = pl[k] + m.lines
+        }
+        measuredIndices = idx
+        measuredPrefixH = ph
+        measuredPrefixL = pl
+    }
+
+    /** Sum of block heights strictly before [index], in O(log measured) via prefix sums. */
+    private fun heightBefore(index: Int, perLine: Float): Float {
+        if (index <= 0) return 0f
+        syncMeasured()
+        val idx = measuredIndices
+        var low = 0
+        var high = idx.size
+        while (low < high) {
+            val mid = (low + high) ushr 1
+            if (idx[mid] < index) low = mid + 1 else high = mid
+        }
+        val unmeasuredLines = blocks.linesBefore(index) - measuredPrefixL[low]
+        return measuredPrefixH[low] + unmeasuredLines * perLine
+    }
+
     /** Takes the heights of the blocks laid out now, then the view's height, the document's and how far it is scrolled. */
     private fun geometry(): Geometry? {
         val info = list.layoutInfo
@@ -125,43 +226,52 @@ internal class MarkdownScrollbar(val list: LazyListState) {
         if (blocks.count == 0 || info.totalItemsCount != blocks.count) return null
         // At another width every block stands at another height.
         if (info.viewportSize.width != measuredWidth) {
-            heights.clear()
+            measured.clear()
             measuredHeight = 0f
             measuredLines = 0
             measuredWidth = info.viewportSize.width
+            measuredDirty = true
         }
         for (item in info.visibleItemsInfo) {
-            val key = blocks.keys.getOrNull(item.index) ?: continue
-            val old = heights.put(key, item.size.toFloat())
-            if (old == null) measuredLines += blocks.lines(item.index) else measuredHeight -= old
-            measuredHeight += item.size
+            val idx = item.index
+            val key = blocks.keys.getOrNull(idx) ?: continue
+            val h = item.size.toFloat()
+            val lines = blocks.lines(idx)
+            val prev = measured[key]
+            if (prev == null) {
+                measured[key] = Measured(idx, h, lines)
+                measuredHeight += h
+                measuredLines += lines
+                measuredDirty = true
+            } else if (prev.height != h || prev.index != idx || prev.lines != lines) {
+                measuredHeight += h - prev.height
+                measuredLines += lines - prev.lines
+                prev.index = idx
+                prev.height = h
+                prev.lines = lines
+                measuredDirty = true
+            }
         }
         val perLine = if (measuredLines > 0) measuredHeight / measuredLines else lineHeight
-        var total = (info.beforeContentPadding + info.afterContentPadding).toFloat()
-        var scrolled = list.firstVisibleItemScrollOffset.toFloat()
-        val first = list.firstVisibleItemIndex
-        for (i in 0 until blocks.count) {
-            val height = heightOf(i, perLine)
-            total += height
-            if (i < first) scrolled += height
-        }
+        val padding = (info.beforeContentPadding + info.afterContentPadding).toFloat()
+        val total = padding + measuredHeight + (blocks.totalLines - measuredLines) * perLine
+        val scrolled = list.firstVisibleItemScrollOffset.toFloat() + heightBefore(list.firstVisibleItemIndex, perLine)
         val view = info.viewportSize.height.toFloat()
         return Geometry(view, total, scrolled, info.viewportSize.width.toFloat())
     }
 
-    private fun heightOf(index: Int, perLine: Float): Float = heights[blocks.keys[index]] ?: (blocks.lines(index) * perLine)
+    private fun heightOf(index: Int, perLine: Float): Float = measured[blocks.keys[index]]?.height ?: (blocks.lines(index) * perLine)
 
     /** Where in the document, from its top, source line [line] stands, as [geometry] last took the heights. */
     private fun documentY(line: Int): Float {
         val blocks = blocks
         val perLine = if (measuredLines > 0) measuredHeight / measuredLines else lineHeight
-        var y = list.layoutInfo.beforeContentPadding.toFloat()
-        for (i in 0 until blocks.count) {
-            val height = heightOf(i, perLine)
-            if (line <= blocks.last(i)) return y + height * ((line - blocks.first(i)).coerceAtLeast(0).toFloat() / blocks.lines(i))
-            y += height
-        }
-        return y
+        val before = list.layoutInfo.beforeContentPadding.toFloat()
+        val i = blocks.indexOfLine(line)
+        if (i >= blocks.count) return before + heightBefore(blocks.count, perLine)
+        val y = before + heightBefore(i, perLine)
+        val height = heightOf(i, perLine)
+        return y + height * ((line - blocks.first(i)).coerceAtLeast(0).toFloat() / blocks.lines(i))
     }
 
     private fun tickTop(tick: LaneTick, g: Geometry): Float = ScrollLane.tickTop(documentY(tick.line) / g.total, g.view, density)
@@ -183,18 +293,18 @@ internal class MarkdownScrollbar(val list: LazyListState) {
 
     /** Scrolls so the thumb's grabbed point is at [y]: to the block there, and as far into it. */
     private fun dragTo(y: Float, g: Geometry) {
+        if (blocks.count == 0) return
         val (_, height) = ScrollLane.thumb(g.view, g.total, g.scrolled, density)
         val target = ScrollLane.fractionAt(y, grab, g.view, height) * (g.total - g.view)
         val perLine = if (measuredLines > 0) measuredHeight / measuredLines else lineHeight
-        var at = 0f
-        for (i in 0 until blocks.count) {
-            val block = heightOf(i, perLine)
-            if (at + block > target || i == blocks.count - 1) {
-                list.requestScrollToItem(i, (target - at).toInt().coerceAtLeast(0))
-                return
-            }
-            at += block
+        var low = 0
+        var high = blocks.count - 1
+        while (low < high) {
+            val mid = (low + high) ushr 1
+            if (heightBefore(mid + 1, perLine) <= target) low = mid + 1 else high = mid
         }
+        val at = heightBefore(low, perLine)
+        list.requestScrollToItem(low, (target - at).toInt().coerceAtLeast(0))
     }
 
     /** The lane's clicks and drags, taken before the view's own, which then sees them consumed. */

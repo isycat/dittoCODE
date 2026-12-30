@@ -306,8 +306,16 @@ fun CodeView(
         snapshotFlow { Triple(editor.revision, editor.styleRevision, editor.scrollY) }.collectLatest {
             while (isActive && !editor.highlighter.caughtUp) {
                 withFrameNanos { }
-                editor.highlighter.readOn(nanoTime() + READING_SLICE)
-                state.readings++
+                val highlighter = editor.highlighter
+                val before = highlighter.cleanLine
+                val wasLong = highlighter.readingLongLine
+                val done = highlighter.readOn(nanoTime() + READING_SLICE)
+                val after = highlighter.cleanLine
+                // Redraw only once lines in view (or a long line) were actually read: catching up across lines far
+                // above the viewport after Ctrl+End must not trigger continuous full-view redraws or bust bracket cache.
+                if (done || (wasLong && !highlighter.readingLongLine) || (after > before && after > state.shownFirstLine)) {
+                    state.readings++
+                }
             }
         }
     }
@@ -533,6 +541,55 @@ private fun ProblemTipView(state: CodeViewState, onGoTo: ((Place) -> Unit)?) {
 }
 
 /**
+ * Tracks the semantic text window for a [CodeEditor] with hysteresis so caret movement within a large file does not
+ * copy up to [SEMANTIC_CHARS] on every arrow key or click.
+ */
+internal class SemanticWindow {
+    private var firstLine = -1
+    private var startOffset = -1
+
+    fun lines(lineCount: Int, caretLine: Int): Pair<Int, Int> {
+        if (lineCount <= SEMANTIC_LINES) {
+            firstLine = 0
+            return 0 to (lineCount - 1)
+        }
+        val maxFirst = lineCount - SEMANTIC_LINES
+        val kept = firstLine
+        val first = if (kept in 0..maxFirst) {
+            val last = kept + SEMANTIC_LINES - 1
+            val minSafe = if (kept == 0) 0 else kept + SEMANTIC_LINE_MARGIN
+            val maxSafe = if (last == lineCount - 1) last else last - SEMANTIC_LINE_MARGIN
+            if (caretLine in minSafe..maxSafe) kept
+            else (caretLine - SEMANTIC_LINES / 2).coerceIn(0, maxFirst)
+        } else {
+            (caretLine - SEMANTIC_LINES / 2).coerceIn(0, maxFirst)
+        }
+        firstLine = first
+        return first to (first + SEMANTIC_LINES - 1)
+    }
+
+    fun start(lineStart: Int, lineEnd: Int, caretOffset: Int): Int {
+        if (lineEnd - lineStart <= SEMANTIC_CHARS) {
+            startOffset = lineStart
+            return lineStart
+        }
+        val maxStart = lineEnd - SEMANTIC_CHARS
+        val kept = startOffset
+        val start = if (kept in lineStart..maxStart) {
+            val end = kept + SEMANTIC_CHARS
+            val minSafe = if (kept == lineStart) lineStart else kept + SEMANTIC_CHAR_MARGIN
+            val maxSafe = if (end == lineEnd) lineEnd else end - SEMANTIC_CHAR_MARGIN
+            if (caretOffset in minSafe..maxSafe) kept
+            else (caretOffset - SEMANTIC_CHARS / 2).coerceIn(lineStart, maxStart)
+        } else {
+            (caretOffset - SEMANTIC_CHARS / 2).coerceIn(lineStart, maxStart)
+        }
+        startOffset = start
+        return start
+    }
+}
+
+/**
  * The text as screen readers and tests read and change it: the whole text where it is short, else, as VS Code gives
  * its screen readers, the page of lines round the caret (up to [SEMANTIC_LINES] lines, and [SEMANTIC_CHARS] characters
  * round the caret where they hold more, as a minified file's one line does), so a huge file costs a key no more than a
@@ -543,21 +600,22 @@ private fun CodeSemantics(editor: CodeEditor, focusRequester: FocusRequester, on
     val revision = editor.revision
     val primary = editor.primary
     val buffer = editor.buffer
+    val window = remember(editor) { SemanticWindow() }
     val whole = buffer.lineCount <= SEMANTIC_LINES
-    val first = if (whole) 0 else (primary.caret.line - SEMANTIC_LINES / 2).coerceIn(0, buffer.lineCount - SEMANTIC_LINES)
-    val last = if (whole) buffer.lineCount - 1 else first + SEMANTIC_LINES - 1
+    val (first, last) = window.lines(buffer.lineCount, primary.caret.line)
     val lineStart = buffer.offsetOf(Place(first, 0))
     val lineEnd = buffer.offsetOf(Place(last, buffer.lineLength(last)))
     val start = if (lineEnd - lineStart <= SEMANTIC_CHARS) lineStart
-    else (buffer.offsetOf(primary.caret) - SEMANTIC_CHARS / 2).coerceIn(lineStart, lineEnd - SEMANTIC_CHARS)
+    else window.start(lineStart, lineEnd, buffer.offsetOf(primary.caret))
     val from = buffer.placeOf(start)
     val to = buffer.placeOf(minOf(lineEnd, start + SEMANTIC_CHARS))
     val text = remember(revision, from, to) { if (whole && start == lineStart && to == buffer.end) editor.text else buffer.text(from, to) }
+    val annotated = remember(text) { AnnotatedString(text) }
     val base = start
     fun offset(place: Place) = (buffer.offsetOf(place) - base).coerceIn(0, text.length)
     Box(
         Modifier.fillMaxSize().semantics {
-            editableText = AnnotatedString(text)
+            editableText = annotated
             requestFocus {
                 focusRequester.requestFocus()
                 true
@@ -587,10 +645,16 @@ private fun CodeSemantics(editor: CodeEditor, focusRequester: FocusRequester, on
 private const val READING_SLICE = 3_000_000L
 
 /** The most lines screen readers and tests are given at once, as VS Code's accessibility page. */
-private const val SEMANTIC_LINES = 2000
+internal const val SEMANTIC_LINES = 2000
+
+/** Margin kept inside [SEMANTIC_LINES] before recentering the semantic window on caret movement. */
+internal const val SEMANTIC_LINE_MARGIN = SEMANTIC_LINES / 8
 
 /** The most characters screen readers and tests are given at once, round the caret. */
-private const val SEMANTIC_CHARS = 200_000
+internal const val SEMANTIC_CHARS = 200_000
+
+/** Margin kept inside [SEMANTIC_CHARS] before recentering the semantic char window on caret movement. */
+internal const val SEMANTIC_CHAR_MARGIN = SEMANTIC_CHARS / 8
 
 /** A finger lifted this long after it last moved had come to rest: nothing is flung. */
 private const val TOUCH_REST_MILLIS = 40L
@@ -605,6 +669,10 @@ val DEFAULT_FONT = CodeFont(CodeFaces.FALLBACK.drop(2), 13f, 22f, lineHeightPixe
 internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
     /** Counts the slices of reading done since the last change, so each redraws what it coloured. */
     var readings by mutableIntStateOf(0)
+
+    /** The first document line drawn in the last frame, so off-screen catch-up does not force redundant redraws. */
+    var shownFirstLine = 0
+        private set
 
     /** Platform IME bridge connected by [CodeView], used to render active composition underlines. */
     var imeBridge: CodeImeBridge? = null
@@ -656,6 +724,16 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
     }
     /** What compilers and the spell checker say, which move with the text: the view asks only for those it shows. */
     var marks: Anchored<CodeMark> by mutableStateOf(Anchored.none())
+    private var checkedErrorsFor: Anchored<CodeMark>? = null
+    private var cachedHasErrors = false
+    private fun marksHaveErrors(): Boolean {
+        val current = marks
+        if (current !== checkedErrorsFor) {
+            checkedErrorsFor = current
+            cachedHasErrors = current.any { it.error }
+        }
+        return cachedHasErrors
+    }
 
     /** Hints in the code, which a line's layout holds where they stand. */
     var hints: Anchored<CodeHint> by mutableStateOf(Anchored.none())
@@ -805,7 +883,7 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
         val ticks = if (onScrollbar) ticksAt(point.y) else emptyList()
         pointerIcon = when {
             // A tick, which a click goes to, as IntelliJ's error stripe shows one.
-            onLink || onBulb || onFold || vision != null || (onScrollbar && markedAt(point.y) != null) || (point.x >= gutterWidth && !onScrollbar && placeholderAt(point) != null) -> PointerIcon.Hand
+            onLink || onBulb || onFold || vision != null || (onScrollbar && markedAt(point.y, ticks) != null) || (point.x >= gutterWidth && !onScrollbar && placeholderAt(point) != null) -> PointerIcon.Hand
             onScrollbar || point.x < gutterWidth -> PointerIcon.Default
             else -> PointerIcon.Text
         }
@@ -881,7 +959,7 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
      * draws; null off every tick. Where two are as near, the one drawn over the other: a problem (errors first, then the
      * first in the text), a match the find bar found, a use of the name at the caret.
      */
-    private fun markedAt(y: Float): Place? {
+    private fun markedAt(y: Float, precomputedTicks: List<CodeMark>? = null): Place? {
         if (scrollTotal() <= viewHeight) return null
         val rows = rows()
         var best: Place? = null
@@ -894,7 +972,7 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
                 best = place()
             }
         }
-        ticksAt(y).sortedWith(compareBy<CodeMark> { !it.error }.thenBy { it.start }).forEach { offer(it.start.line) { it.start } }
+        (precomputedTicks ?: ticksAt(y)).sortedWith(compareBy<CodeMark> { !it.error }.thenBy { it.start }).forEach { offer(it.start.line) { it.start } }
         editor.found?.takeIf { it.revision == editor.revision }?.let { found ->
             val buffer = editor.buffer
             // The matches stand in the text's order, their ticks so too: the nearest are each side of the point.
@@ -939,8 +1017,20 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
 
     /** The problems whose scrollbar ticks lie at [y], within a few pixels, as IntelliJ's error stripe finds them. */
     private fun ticksAt(y: Float): List<CodeMark> {
-        if (scrollTotal() <= viewHeight) return emptyList()
-        return marks.toList().filter { mark -> ScrollLane.onTick(y, tickTop(mark), density) }
+        val total = scrollTotal()
+        if (total <= viewHeight || marks.size == 0) return emptyList()
+        val track = viewHeight - 2f * density
+        if (track <= 0f) return emptyList()
+        val rows = rows()
+        val document = total - viewHeight + lineHeight
+        val minTop = y - ScrollLane.TICK_REACH_BELOW * density
+        val maxTop = y + ScrollLane.TICK_REACH_ABOVE * density
+        val minRow = (floor((minTop / track * document - topRoom) / lineHeight).toInt() - 1).coerceIn(0, rows.total - 1)
+        val maxRow = (ceil((maxTop / track * document - topRoom) / lineHeight).toInt() + 1).coerceIn(0, rows.total - 1)
+        val fromLine = rows.lineAt(minRow)
+        val endLine = rows.lineAt(maxRow)
+        val toLine = folding().foldedOf(endLine)?.lastLine ?: endLine
+        return marks.startingIn(fromLine, toLine).filter { mark -> ScrollLane.onTick(y, tickTop(mark.start.line, rows), density) }
     }
     var stripes: List<CodeStripe> = emptyList()
     var bulb: CodeBulb? = null
@@ -970,11 +1060,51 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
     // The rows wrapped lines stand in, kept while the width they wrap at stands.
     private var wrapped: WrapRows? = null
 
-    /** Lets go of the wrapped rows, which follow the text's changes, as the view goes. */
+    /** Lets go of the wrapped rows, which follow the text's changes, and cached Skia objects as the view goes. */
     fun closeRows() {
         longEditing.close()
         wrapped?.close()
         wrapped = null
+        closeSkiaCache()
+    }
+
+    private var skiaCacheDensity = -1f
+    private var dottedEffect: PathEffect? = null
+    private var foldPath: org.jetbrains.skia.Path? = null
+    private var foldBottomPath: org.jetbrains.skia.Path? = null
+    private var unfoldPath: org.jetbrains.skia.Path? = null
+
+    private fun closeSkiaCache() {
+        dottedEffect?.close()
+        dottedEffect = null
+        foldPath?.close()
+        foldPath = null
+        foldBottomPath?.close()
+        foldBottomPath = null
+        unfoldPath?.close()
+        unfoldPath = null
+        skiaCacheDensity = -1f
+    }
+
+    private fun ensureSkiaCache() {
+        if (skiaCacheDensity == density && dottedEffect != null) return
+        closeSkiaCache()
+        skiaCacheDensity = density
+        dottedEffect = PathEffect.makeDash(floatArrayOf(2f * density, 2f * density), 0f)
+        fun chevronPath(points: FloatArray): org.jetbrains.skia.Path {
+            val builder = org.jetbrains.skia.PathBuilder()
+            return try {
+                builder.moveTo(points[0] * density, points[1] * density)
+                builder.lineTo(points[2] * density, points[3] * density)
+                builder.lineTo(points[4] * density, points[5] * density)
+                builder.detach()
+            } finally {
+                builder.close()
+            }
+        }
+        foldPath = chevronPath(FOLD)
+        foldBottomPath = chevronPath(FOLD_BOTTOM)
+        unfoldPath = chevronPath(UNFOLD)
     }
     private var lines: LineRows? = null
 
@@ -1977,6 +2107,7 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
         val buffer = editor.buffer
         val first = rows.lineAt(firstRow)
         val last = rows.lineAt(lastRow)
+        shownFirstLine = first
         editor.shown(first, lastShown)
         val gutter = gutterWidth
         val selections = editor.selections
@@ -2309,19 +2440,78 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
             ScrollLane.drawTick(skia, paint, viewWidth, ScrollLane.tickTop((topRoom + rows.rowOf(stripe.line) * lineHeight) / document, viewHeight, density), density, colour)
         }
         // The find bar's matches, under the problems' ticks: one tick a pixel row, however many matches stand there.
+        val track = viewHeight - 2f * density
+        val lineCount = editor.buffer.lineCount
         editor.found?.takeIf { it.revision == editor.revision }?.let { found ->
             val buffer = editor.buffer
+            val starts = found.starts
             var drawn = Int.MIN_VALUE
-            for (start in found.starts) {
-                val top = ScrollLane.tickTop((topRoom + rows.rowOf(buffer.placeOf(start).line) * lineHeight) / document, viewHeight, density)
-                if (top.toInt() == drawn) continue
-                drawn = top.toInt()
-                ScrollLane.drawTick(skia, paint, viewWidth, top, density, palette.searchMatchStripe)
+            var i = 0
+            while (i < starts.size) {
+                val line = buffer.placeOf(starts[i]).line
+                val row = rows.rowOf(line)
+                val top = ScrollLane.tickTop((topRoom + row * lineHeight) / document, viewHeight, density)
+                val px = top.toInt()
+                if (px != drawn) {
+                    drawn = px
+                    ScrollLane.drawTick(skia, paint, viewWidth, top, density, palette.searchMatchStripe)
+                }
+                val nextLine = nextTickLine(px, row, line, document, track, rows, lineCount)
+                if (nextLine < 0) break
+                val nextOffset = buffer.offsetOf(Place(nextLine, 0))
+                i++
+                if (i < starts.size && starts[i] < nextOffset) i = lowerBound(starts, i, nextOffset)
             }
         }
-        marks.forEach { mark ->
-            ScrollLane.drawTick(skia, paint, viewWidth, ScrollLane.tickTop((topRoom + rows.rowOf(mark.start.line) * lineHeight) / document, viewHeight, density), density, if (mark.error) palette.error else palette.warning)
+        val anyErrors = marksHaveErrors()
+        var drawnWarning = Int.MIN_VALUE
+        var drawnError = Int.MIN_VALUE
+        marks.forEachStarting { line, mark ->
+            val row = rows.rowOf(line)
+            val top = ScrollLane.tickTop((topRoom + row * lineHeight) / document, viewHeight, density)
+            val px = top.toInt()
+            if (mark.error) {
+                if (px != drawnError) {
+                    drawnError = px
+                    ScrollLane.drawTick(skia, paint, viewWidth, top, density, palette.error)
+                }
+                val nextLine = nextTickLine(px, row, line, document, track, rows, lineCount)
+                if (nextLine < 0) Int.MAX_VALUE else nextLine
+            } else {
+                if (px != drawnWarning && px != drawnError) {
+                    drawnWarning = px
+                    ScrollLane.drawTick(skia, paint, viewWidth, top, density, palette.warning)
+                }
+                if (!anyErrors) {
+                    val nextLine = nextTickLine(px, row, line, document, track, rows, lineCount)
+                    if (nextLine < 0) Int.MAX_VALUE else nextLine
+                } else line
+            }
         }
+    }
+
+    /**
+     * The earliest line strictly after [line] whose scrollbar tick can fall on pixel row `px + 1` or below (after [row],
+     * whose tick was on pixel row [px]); `-1` if no later line exists.
+     */
+    private fun nextTickLine(px: Int, row: Int, line: Int, document: Float, track: Float, rows: Rows, lineCount: Int): Int {
+        if (track <= 0f) return -1
+        val nextTop = (px + 1).toFloat()
+        val targetRow = floor((nextTop / track * document - topRoom) / lineHeight).toInt()
+        val nextRow = max(row + 1, targetRow - 1)
+        if (nextRow >= rows.total) return -1
+        val nextLine = max(line + 1, rows.lineAt(nextRow))
+        return if (nextLine < lineCount) nextLine else -1
+    }
+
+    private fun lowerBound(sorted: IntArray, from: Int, target: Int): Int {
+        var low = from
+        var high = sorted.size
+        while (low < high) {
+            val mid = (low + high) ushr 1
+            if (sorted[mid] < target) low = mid + 1 else high = mid
+        }
+        return low
     }
 
     /**
@@ -2554,16 +2744,15 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
         strokePaint.color = (if (palette.background.luminance() < 0.5f) Color(0xFF6F737A) else Color(0xFF818594)).toArgb()
         strokePaint.strokeWidth = density
         strokePaint.pathEffect = null
+        ensureSkiaCache()
         val drawn = HashSet<Int>()
-        fun chevron(row: Int, points: FloatArray) {
+        fun chevron(row: Int, path: org.jetbrains.skia.Path) {
             if (row !in firstRow..lastRow || !drawn.add(row)) return
             val top = row * lh - scrollY + (lh - size) / 2
-            val builder = org.jetbrains.skia.PathBuilder()
-            builder.moveTo(left + points[0] * density, top + points[1] * density)
-            builder.lineTo(left + points[2] * density, top + points[3] * density)
-            builder.lineTo(left + points[4] * density, top + points[5] * density)
-            builder.detach().let { path -> try { skia.drawPath(path, strokePaint) } finally { path.close() } }
-            builder.close()
+            skia.save()
+            skia.translate(left, top)
+            skia.drawPath(path, strokePaint)
+            skia.restore()
         }
         // Only the folds starting or ending on the lines in sight: a big file holds tens of thousands.
         val firstLine = rows.lineAt(firstRow.coerceIn(0, max(0, rows.total - 1)))
@@ -2572,15 +2761,15 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
         // Where the pointer is over the gutter, the ends of those starting above the view, then each in sight in order.
         if (hover) for (fold in editor.folds.endingOn(firstLine, lastLine)) {
             if (fold.collapsed || fold.start.line >= firstLine || rows.hidden(fold.start.line) || rows.hidden(fold.end.line)) continue
-            chevron(rows.rowOf(fold.end.line), FOLD_BOTTOM)
+            chevron(rows.rowOf(fold.end.line), foldBottomPath!!)
         }
         for (fold in editor.folds.startingOn(firstLine, lastLine)) {
             if (rows.hidden(fold.start.line)) continue
             val start = rows.rowOf(fold.start.line)
-            if (fold.collapsed) chevron(start, UNFOLD)
+            if (fold.collapsed) chevron(start, unfoldPath!!)
             else if (hover) {
-                chevron(start, FOLD)
-                if (!rows.hidden(fold.end.line)) chevron(rows.rowOf(fold.end.line), FOLD_BOTTOM)
+                chevron(start, foldPath!!)
+                if (!rows.hidden(fold.end.line)) chevron(rows.rowOf(fold.end.line), foldBottomPath!!)
             }
         }
     }
@@ -2634,9 +2823,10 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
             }
             TextEffect.BOX, TextEffect.ROUNDED_BOX -> stroke(skia, colour, x0, top + 0.5f, x1, top + lineHeight - 0.5f, 1f)
             TextEffect.BOLD_DOTTED -> {
+                ensureSkiaCache()
                 strokePaint.color = colour.toArgb()
                 strokePaint.strokeWidth = 2f * density
-                strokePaint.pathEffect = PathEffect.makeDash(floatArrayOf(2f * density, 2f * density), 0f)
+                strokePaint.pathEffect = dottedEffect
                 skia.drawLine(x0, under + density, x1, under + density, strokePaint)
                 strokePaint.pathEffect = null
             }

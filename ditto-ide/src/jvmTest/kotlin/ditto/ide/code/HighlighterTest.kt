@@ -509,4 +509,66 @@ class HighlighterTest {
         assertContentEquals(afterEdit.tokens(10_000), jsonHighlighter.tokens(10_000))
         assertContentEquals(afterEdit.tokens(jsonBuffer.lineCount - 1), jsonHighlighter.tokens(jsonBuffer.lineCount - 1))
     }
+
+    @Test
+    fun textMateLongJumpRunsOffTheUiThreadWhileFirstScreenStaysSynchronous() {
+        val grammars = Grammars.installed
+        val registry = grammars.registry(VsCodeThemes.bundled("Dark 2026")!!.textMateTheme())
+        val lexer = TextMateLexer(grammars.grammar(registry, "yaml")!!)
+        val text = (0 until 2_000).joinToString("\n") { "item_$it: \"value_$it\"" }
+
+        // First screenful (< RUN_APART_LINES) colours synchronously on the first frame.
+        val firstScreen = Highlighter(TextBuffer(text), lexer)
+        holdingLongLines(LongLines.reader) {
+            assertTrue(firstScreen.tokens(40, budgetNanos = Long.MAX_VALUE / 4).isNotEmpty())
+            assertTrue(firstScreen.caughtUp, "first viewport colours synchronously")
+        }
+
+        // A long jump (>= RUN_APART_LINES, e.g. Ctrl+End) runs on LongLines.reader instead of blocking UI frames.
+        val jumped = Highlighter(TextBuffer(text), lexer)
+        holdingLongLines(LongLines.reader) {
+            jumped.tokens(1_999)
+            assertEquals(0L, jumped.linesRead, "long TextMate jump does not lex on the UI thread")
+            assertTrue(!jumped.caughtUp)
+        }
+        readAll(jumped)
+        val exact = Highlighter(TextBuffer(text), lexer).also { it.readUpTo(1_999) }
+        for (line in listOf(0, 500, 1_500, 1_999)) {
+            assertContentEquals(exact.tokens(line), jumped.tokens(line), "line $line")
+        }
+    }
+
+    @Test
+    fun editNearEndKeepsCachedGuessesAboveTheEditAndRelexesOnlyFromEditedLine() {
+        val lexed = ArrayList<String>()
+        val countingLexer = object : Lexer {
+            override val start: Any = 0
+            override fun line(line: String, state: Any, out: LineTokens): Any {
+                lexed += line
+                if (line.isNotEmpty()) out.add(0, line.length, spanA.id)
+                return state
+            }
+        }
+        val lines = (0 until 5_000).map { i -> if (i % 50 == 0) "root_$i:" else "  child_$i: $i" }
+        val buffer = TextBuffer(lines.joinToString("\n"))
+        val highlighter = Highlighter(buffer, countingLexer)
+
+        // Guess the visible viewport near the end without reading from line 0.
+        for (line in 4_960..4_999) {
+            assertTrue(highlighter.tokens(line, budgetNanos = 0, guess = true).isNotEmpty())
+        }
+        assertEquals(0, highlighter.cleanLine)
+        lexed.clear()
+
+        // Editing line 4,995 preserves cached guesses on 4,960..4,994 and only re-lexes 4,995..4,999.
+        buffer.replace(Place(4_995, 2), Place(4_995, 2), "edited_")
+        for (line in 4_960..4_999) {
+            assertTrue(highlighter.tokens(line, budgetNanos = 0, guess = true).isNotEmpty())
+        }
+        assertEquals(
+            listOf("  edited_child_4995: 4995", "  child_4996: 4996", "  child_4997: 4997", "  child_4998: 4998", "  child_4999: 4999"),
+            lexed,
+            "lines strictly above the edit must hit cached guesses without walking backward or re-lexing",
+        )
+    }
 }

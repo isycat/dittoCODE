@@ -555,6 +555,88 @@ open class LanguageServerClient(val root: FilePath, val kind: ServerKind) : Auto
         server?.notify("textDocument/didClose", buildJsonObject { put("textDocument", document(file)) })
     }
 
+    /** One open file followed by one or more editor views sharing [buffer]. */
+    private class Followed(
+        val buffer: ditto.ide.code.TextBuffer,
+        val listening: AutoCloseable,
+        var count: Int = 1,
+        var lastSaved: Any? = null,
+    )
+
+    private val followedLock = SynchronizedObject()
+    private val followed = HashMap<FilePath, Followed>()
+
+    /** One view's hold on a file followed on this server ([follow]). */
+    class FollowedFile internal constructor(
+        private val onSave: (Any) -> Unit,
+        private val onClose: () -> Boolean,
+    ) : AutoCloseable {
+        private var released = false
+
+        /** Tells the server the file was saved for [token] once across all views sharing it. */
+        fun saved(token: Any) = onSave(token)
+
+        /** Releases this view's hold; returns whether this was the last view and the file was closed on the server. */
+        fun release(): Boolean {
+            if (released) return false
+            released = true
+            return onClose()
+        }
+
+        override fun close() {
+            release()
+        }
+    }
+
+    /**
+     * Follows [file] held in [buffer] for one editor view: the first view sends `didOpen` and listens for edits on
+     * [buffer]; additional split views sharing [buffer] reuse that open document without duplicating `didOpen`,
+     * `didChange`, `didSave` or premature `didClose`; releasing the last view detaches the listener and sends `didClose`.
+     */
+    fun follow(file: FilePath, buffer: ditto.ide.code.TextBuffer): FollowedFile {
+        val entry = synchronized(followedLock) {
+            val existing = followed[file]
+            if (existing != null && existing.buffer === buffer) {
+                existing.count++
+                existing
+            } else {
+                if (existing != null) {
+                    existing.listening.close()
+                    closed(file)
+                }
+                opened(file, buffer.text)
+                val listening = buffer.listen { change -> changed(file, change) }
+                Followed(buffer, listening).also { followed[file] = it }
+            }
+        }
+        return FollowedFile(
+            onSave = { token ->
+                val notify = synchronized(followedLock) {
+                    if (followed[file] === entry && entry.lastSaved !== token) {
+                        entry.lastSaved = token
+                        true
+                    } else false
+                }
+                if (notify) saved(file)
+            },
+            onClose = {
+                var closeLast = false
+                synchronized(followedLock) {
+                    if (followed[file] === entry) {
+                        entry.count--
+                        if (entry.count <= 0) {
+                            followed.remove(file)
+                            entry.listening.close()
+                            closeLast = true
+                        }
+                    }
+                }
+                if (closeLast) closed(file)
+                closeLast
+            },
+        )
+    }
+
     /**
      * Waits until no completion is being answered. An edit has the counts, the colours, the hints, the uses at the caret and
      * the bulb's actions all asked for again: asked beside a completion they share the server's threads with it, and the
@@ -957,6 +1039,8 @@ open class LanguageServerClient(val root: FilePath, val kind: ServerKind) : Auto
     }
 
     override fun close() {
+        val active = synchronized(followedLock) { followed.values.toList().also { followed.clear() } }
+        for (entry in active) entry.listening.close()
         scope.cancel()
         server?.close()
     }

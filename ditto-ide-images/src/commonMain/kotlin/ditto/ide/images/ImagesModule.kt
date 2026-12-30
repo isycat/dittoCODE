@@ -87,6 +87,7 @@ class ImageDocument(override val file: FilePath, val picture: Picture) : EditorD
     override val dirty: Boolean get() = false
     override val undo: DocumentHistory? get() = null
     override val icon get() = Icons.Texture
+    override val anotherView: (() -> EditorDocument)? get() = { ImageDocument(file, picture) }
 
     companion object {
         /** The picture in [file], read off the interface's thread; throws IllegalArgumentException, saying why, where it is none. */
@@ -118,6 +119,7 @@ class UnreadImageDocument(override val file: FilePath) : EditorDocument {
     override val dirty: Boolean get() = false
     override val undo: DocumentHistory? get() = null
     override val icon get() = Icons.Texture
+    override val anotherView: (() -> EditorDocument)? get() = { UnreadImageDocument(file) }
 
     @Composable
     override fun Content(modifier: Modifier) {

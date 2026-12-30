@@ -202,4 +202,36 @@ class FoldingTest {
             }
         }
     }
+
+    @Test
+    fun foundMatchesAcrossSortedUnsortedDuplicatesNestedAndLongSpans() {
+        val text = (0 until 200).joinToString("\n") { "line $it { body }" }
+        val starts = lineStarts(text)
+        val sortedRegions = listOf(
+            FoldRegion(starts[0], starts[150] + 5, "outer"),
+            FoldRegion(starts[0], starts[20] + 3, "same-start-inner"),
+            FoldRegion(starts[0], starts[20] + 3, "duplicate-dropped"),
+            FoldRegion(starts[3], starts[5] + 4, "short-span"),
+            FoldRegion(starts[40], starts[199] + 6, "long-jump-span"),
+        )
+        val unsortedRegions = listOf(
+            sortedRegions[4],
+            sortedRegions[1],
+            sortedRegions[3],
+            sortedRegions[0],
+            sortedRegions[2],
+            FoldRegion(-1, 5, "invalid-neg"),
+            FoldRegion(10, 10, "invalid-empty"),
+            FoldRegion(10, text.length + 10, "invalid-oob"),
+        )
+        val buffer = TextBuffer(text)
+        val a = Folds(buffer).also { it.update(it.found(text, sortedRegions)) }
+        val b = Folds(buffer).also { it.update(it.found(text, unsortedRegions)) }
+        assertEquals(4, a.all.size)
+        assertEquals(a.all.map { Triple(it.start, it.end, it.placeholder) }, b.all.map { Triple(it.start, it.end, it.placeholder) })
+        assertEquals(Place(0, 0), a.all[0].start)
+        assertEquals(Place(150, 5), a.all[0].end)
+        assertEquals(Place(40, 0), a.all[3].start)
+        assertEquals(Place(199, 6), a.all[3].end)
+    }
 }

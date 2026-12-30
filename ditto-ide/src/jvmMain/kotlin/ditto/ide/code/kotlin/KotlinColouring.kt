@@ -660,7 +660,7 @@ object KotlinColouring {
         ahead {
             val target = file.toAbsolutePath().normalize()
             val (others, _) = moduleSources(target, sourceDirectory, open)
-            val resolved = analysisFor(target, others).analyse(KotlinAnalysis.Source(target.fileName.toString(), text), others, checkDialects = false)
+            val resolved = analysisFor(target, others).analyse(KotlinAnalysis.Source(target.fileName.toString(), text), others, checkDialects = false, checks = false)
                 ?: return@ahead KotlinIntroduceCandidates(emptyList(), "the code could not be read")
             val ranges = if (start == end) KotlinExtractFunction.atCaret(resolved, start) else listOf(start until end)
             var why: String? = if (ranges.isEmpty()) KotlinIntroduceVariable.NO_EXPRESSION else null
@@ -774,7 +774,7 @@ object KotlinColouring {
         ahead {
             val target = file.toAbsolutePath().normalize()
             val (others, _) = moduleSources(target, sourceDirectory, open)
-            val resolved = analysisFor(target, others).analyse(KotlinAnalysis.Source(target.fileName.toString(), text), others, checkDialects = false)
+            val resolved = analysisFor(target, others).analyse(KotlinAnalysis.Source(target.fileName.toString(), text), others, checkDialects = false, checks = false)
                 ?: return@ahead KotlinExtractCandidates(emptyList(), "the code could not be read")
             val ranges = if (start == end) KotlinExtractFunction.atCaret(resolved, start) else listOf(start until end)
             var why: String? = if (ranges.isEmpty()) KotlinExtractFunction.NO_EXPRESSION else null
@@ -1008,7 +1008,7 @@ object KotlinColouring {
         ahead {
             val target = file.toAbsolutePath().normalize()
             val (others, _) = moduleSources(target, sourceDirectory, open)
-            val resolved = analysisFor(target, others).analyse(KotlinAnalysis.Source(target.fileName.toString(), text), others, checkDialects = false) ?: return@ahead null
+            val resolved = analysisFor(target, others).analyse(KotlinAnalysis.Source(target.fileName.toString(), text), others, checkDialects = false, checks = false) ?: return@ahead null
             InterfaceCall(InterfaceSignature.parameters(resolved, start, length), InterfaceSignature.reads(resolved, start, length), InterfaceSignature.links(resolved, start, length))
         }
 
@@ -1200,7 +1200,7 @@ object KotlinColouring {
         ahead {
             val target = file.toAbsolutePath().normalize()
             val (others, _) = moduleSources(target, sourceDirectory, open)
-            val resolved = analysisFor(target, others).analyse(KotlinAnalysis.Source(target.fileName.toString(), text), others, checkDialects = false) ?: return@ahead null
+            val resolved = analysisFor(target, others).analyse(KotlinAnalysis.Source(target.fileName.toString(), text), others, checkDialects = false, checks = false, passing = true, at = offset) ?: return@ahead null
             KotlinParameterInfo.of(resolved, offset)
         }
 
@@ -1213,7 +1213,7 @@ object KotlinColouring {
         ahead {
             val target = file.toAbsolutePath().normalize()
             val (others, paths) = moduleSources(target, sourceDirectory, open, withKotlin = true)
-            val module = analysisFor(target, others).analyseModule(listOf(KotlinAnalysis.Source(target.fileName.toString(), text)) + others)
+            val module = analysisFor(target, others).analyseModule(listOf(KotlinAnalysis.Source(target.fileName.toString(), text)) + others, bodies = { it == 0 })
             var on = offset
             val found = atName(text, offset) { on = it; KotlinUsages.implementations(module, 0, it).ifEmpty { null } } ?: return@ahead null
             val allPaths = listOf(target) + paths
@@ -1364,7 +1364,7 @@ object KotlinColouring {
             val (others, _) = moduleSources(target, sourceDirectory, open, withKotlin = true)
             val analysis = analysisFor(target, others)
             val source = KotlinAnalysis.Source(target.fileName.toString(), text)
-            val parsed = analysis.parse(source.name, text)
+            val parsed = analysis.parsed(source)
             val declarations = KotlinUsages.counted(parsed).ifEmpty { return@withContext java.util.Optional.of(emptyList()) }
             val outside = BooleanArray(declarations.size) { KotlinUsages.isSeenOutside(declarations[it]) }
             val asked = BooleanArray(declarations.size) { outside[it] && (within == null || declarations[it].nameIdentifier!!.textRange.startOffset in within) }
@@ -1855,7 +1855,7 @@ object KotlinColouring {
         val analysis = analysisFor(environment)
         // A library's source, read only, is none of the module's: its dialects' code is not checked.
         val resolved = try {
-            analysis.analyse(KotlinAnalysis.Source(target.fileName.toString(), text), sources, checkDialects = !LibrarySources.isLibrarySource(target), stop = stop)
+            analysis.analyse(KotlinAnalysis.Source(target.fileName.toString(), text), sources, checkDialects = !LibrarySources.isLibrarySource(target), incremental = true, stop = stop)
         } catch (failure: Throwable) {
             if (!analysis.leaveOutFailed(failure)) throw failure
             return colour(document, file, text, sourceDirectory, open, stop)

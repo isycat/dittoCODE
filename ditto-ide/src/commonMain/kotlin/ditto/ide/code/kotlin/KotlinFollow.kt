@@ -104,7 +104,7 @@ object KotlinFollow {
     private const val READY_AFTER_MILLIS = 2_000L
 
     /** Paints an analysis' [lines] of marks over [editor]'s text; where a theme's grammar colours it, the unused imports alone. */
-    private fun give(editor: CodeEditor, lines: List<IntArray?>) {
+    internal fun give(editor: CodeEditor, lines: List<IntArray?>) {
         if (editor.colouredByKeys) editor.mark(lines) else editor.markSemantic(unusedImportsOf(lines))
     }
 
@@ -117,7 +117,8 @@ object KotlinFollow {
     suspend fun follow(
         editor: CodeEditor, document: Long, file: FilePath, sourceDirectory: FilePath?, open: suspend () -> List<OpenText>,
         failed: (Throwable) -> Unit, problems: (List<KotlinProblem>) -> Unit = {}, hints: (List<KotlinHint>) -> Unit = {},
-        counts: (List<KotlinUsageCount>) -> Unit = {},
+        counts: (List<KotlinUsageCount>) -> Unit = {}, onLines: (List<IntArray?>, Long) -> Unit = { _, _ -> },
+        forgetOnCancel: () -> Boolean = { true },
     ) {
         val analyses = kotlinAnalyses ?: return
         var seenRevision = editor.revision
@@ -135,6 +136,7 @@ object KotlinFollow {
                         givenLines = stored.lines.lines
                         givenRevision = revision
                         give(editor, stored.lines.lines)
+                        onLines(stored.lines.lines, revision)
                         hints(stored.hints)
                         stored.counts?.let(counts)
                         storedGiven++
@@ -174,6 +176,7 @@ object KotlinFollow {
                             givenLines = colours.lines.lines
                             givenRevision = revision
                             give(editor, colours.lines.lines)
+                            onLines(colours.lines.lines, revision)
                             problems(colours.problems)
                             hints(colours.hints)
                             analysed++
@@ -181,7 +184,7 @@ object KotlinFollow {
                     }
             }
         } finally {
-            withContext(NonCancellable) { runCatching { analyses.forget(document) } }
+            if (forgetOnCancel()) withContext(NonCancellable) { runCatching { analyses.forget(document) } }
         }
     }
 }

@@ -125,7 +125,8 @@ class FindState(private val editor: CodeEditor) {
     private fun matches(shown: FindShown?, text: String, query: FindQuery): FindShown.Matches {
         if (shown != null) return shown.search(text, query)
         val found = CodeFind.search(text, query)
-        return FindShown.Matches(found) { i, replacement -> CodeFind.replacement(text, query, found.starts[i], found.ends[i], replacement) }
+        val replace = CodeFind.matchReplacer(text, query)
+        return FindShown.Matches(found) { i, replacement -> replace(found.starts[i], found.ends[i], replacement) }
     }
 
     private fun take(matches: FindShown.Matches) {

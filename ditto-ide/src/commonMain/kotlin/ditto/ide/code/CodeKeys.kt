@@ -151,8 +151,7 @@ internal class DoubleModifier(private val left: Key = Key.CtrlLeft, private val 
         val now = event.millis
         if (event.key == left || event.key == right) {
             if (event.isShiftPressed || event.isAltPressed || event.isMetaPressed) return reset()
-            if (firstPressed && now - last > 500) reset()
-            if (firstPressed && now - last > 300) return reset()
+            if (firstPressed && now - last > 300) reset()
             if (event.type == KeyEventType.KeyDown) {
                 when {
                     !firstPressed -> {

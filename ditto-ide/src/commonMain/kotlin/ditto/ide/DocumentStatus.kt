@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -40,7 +41,7 @@ fun DocumentStatus(document: CodeDocument, modifier: Modifier = Modifier, onPres
         modifier.givesKeyboard(document, onPress),
         Arrangement.spacedBy(4.dp), Alignment.CenterVertically,
     ) {
-        Row(Modifier.weight(1f, fill = false)) { document.analysis?.Status() }
+        Row(Modifier.weight(1f, fill = false)) { CompositionLocalProvider(LocalStatusOneLine provides true) { document.analysis?.Status() } }
         DocumentPlace(document)
         DocumentFacts(document)
     }
