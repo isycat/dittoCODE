@@ -283,6 +283,7 @@ class CodeDocument internal constructor(
     init {
         shared.views += this
         editor.file = { this.file.takeUnless { untitled } }
+        editor.onChange = { documents.changed(this) }
     }
 
     /**
@@ -598,9 +599,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
 
     /** Another view of [document] sharing its text, undo history, saved state and file, with its own caret, scroll and folds. */
     fun anotherView(document: CodeDocument): CodeDocument =
-        CodeDocument(this, document.shared, document.editor.language).also { opened ->
-            if (document.store != null) opened.editor.onChange = { changed(opened) }
-        }
+        CodeDocument(this, document.shared, document.editor.language)
 
     private fun buildFileShown(document: CodeDocument) {
         if (!document.readOnly && ditto.ide.gradle.isBuildFile(document.file.name)) ditto.ide.gradle.ProjectBuilds.buildFileShown(document.file)
@@ -648,7 +647,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
         idle[document.shared] = work.launch {
             AutoSave.wait(AutoSave.idleSeconds * 1000L)
             idle.remove(document.shared)
-            autoSave(document, inBackground = true)
+            document.shared.views.firstOrNull()?.let { autoSave(it, inBackground = true) }
         }
     }
 
@@ -659,7 +658,6 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
     fun adopt(path: String, text: String, saved: String, file: FilePath, encoding: TextEncoding, store: TextStore): CodeDocument =
         CodeDocument(this, path, text, saved, file, encoding, store).also { opened ->
             documents += opened
-            opened.editor.onChange = { changed(opened) }
         }
 
     /** Every open document read again in its language, as the language of a whole extension was chosen. */
@@ -844,7 +842,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
     /** The text of the document open on [file], as it stands here; null where none is open. */
     fun openText(file: FilePath): String? = documents.firstOrNull { it.file == file }?.editor?.text
 
-    private fun changed(document: CodeDocument) {
+    internal fun changed(document: CodeDocument) {
         scheduleAutoSave(document)
         val store = document.store ?: return
         store.changed(document, if (!document.dirty) null else bytesOf(document))
@@ -1144,6 +1142,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
         if (remaining != null) {
             if (index >= 0) documents[index] = remaining
             if (front === document) front = remaining
+            document.editor.close()
             return
         }
         if (index >= 0) documents.removeAt(index)
@@ -1153,6 +1152,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
         watched.remove(shared)
         shared.close()
         document.store?.closed(document)
+        document.editor.close()
     }
 
     /** When and how large a file was, as it is looked at for a change another program made. */
@@ -1259,6 +1259,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
             return
         }
         document.encoding = read.encoding
+        document.saved = clean
         document.editor.setText(read.text, EditKind.RELOAD)
         document.savedNow()
     }
@@ -1266,6 +1267,10 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
     override fun close() {
         work.cancel()
         poller.cancel()
+        for (doc in documents) {
+            for (view in doc.shared.views) view.editor.close()
+            doc.shared.close()
+        }
         for (each in kept.values) (each as? AutoCloseable)?.close()
         if (!closed) LanguageServices.documentsClosed()
         closed = true
