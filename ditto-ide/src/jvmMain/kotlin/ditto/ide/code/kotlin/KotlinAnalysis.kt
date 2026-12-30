@@ -708,6 +708,14 @@ class KotlinAnalysis(
 
         internal var incrementalMarks: IncrementalMarks? = null
 
+        /** Outside import uses box and edited body for O(edited body) unused-import computation across edits in one function. */
+        internal class IncrementalImports(
+            val outside: KotlinUnusedImports.OutsideUsesBox,
+            val newBody: org.jetbrains.kotlin.psi.KtExpression,
+        )
+
+        internal var incrementalImports: IncrementalImports? = null
+
         /** Returns [psi] mapped into the current [file], or [psi] itself when unchanged. */
         internal fun psiOf(psi: PsiElement): PsiElement = psiRemap?.get(psi) ?: psi
     }
@@ -821,7 +829,7 @@ class KotlinAnalysis(
             if (incremental && checks && at == null && !passing && target.name.endsWith(".kt") && dialects.isEmpty() && own === lastOwn && !own.bodyMutated) {
                 val (firByKt, ancestors) = KotlinIncremental.indexFunctions(fir)
                 val otherKeys = others.map { Triple(it.module?.name, it.name, it.text) }
-                inBlock = InBlock(target.name, target.text, file, file, own, fir, otherKeys, resolved, firByKt, ancestors, null, null, null, 0)
+                inBlock = InBlock(target.name, target.text, file, file, own, fir, otherKeys, resolved, firByKt, ancestors, null, null, null, null, 0)
             } else if (!passing) {
                 inBlock = null
             }
@@ -844,6 +852,7 @@ class KotlinAnalysis(
         val rootToCurrent: java.util.IdentityHashMap<PsiElement, PsiElement>?,
         val editedFunction: org.jetbrains.kotlin.fir.declarations.FirFunction?,
         val outsideCalled: HashSet<org.jetbrains.kotlin.name.CallableId>?,
+        val outsideImportUses: KotlinUnusedImports.OutsideUsesBox?,
         val switches: Int,
     )
 
@@ -890,6 +899,8 @@ class KotlinAnalysis(
         // Collect outside CallableIds before mutating oldFirDecl (reused across consecutive edits in the same function).
         val outsideCalled = if (prev.editedFunction === oldFirDecl && prev.outsideCalled != null) prev.outsideCalled
         else KotlinIncremental.collectCalledOutside(prev.fir, oldFirDecl.body)
+        val outsideImportUses = if (prev.editedFunction === oldFirDecl && prev.outsideImportUses != null) prev.outsideImportUses
+        else KotlinUnusedImports.OutsideUsesBox()
 
         val prepAt = System.nanoTime()
         try {
@@ -954,6 +965,7 @@ class KotlinAnalysis(
         prev.resolved.cachedBaseMarks?.let { prevMarks ->
             resolved.incrementalMarks = Resolved.IncrementalMarks(prevMarks, edit.oldBodyStart, edit.oldBodyEnd, newBody, edit.newBodyEnd - edit.oldBodyEnd)
         }
+        resolved.incrementalImports = Resolved.IncrementalImports(outsideImportUses, newBody)
         KotlinIncremental.copyOutsideMaps(prev.resolved, resolved, oldToNew)
         indexElement(resolved, newFirBlock, emptySet())
         resolved.called.addAll(outsideCalled)
@@ -993,7 +1005,7 @@ class KotlinAnalysis(
         parsedLast[Parsed(null, target.name, target.text, whole = true)] = newFile
         inBlock = InBlock(
             target.name, target.text, newFile, prev.rootFile, prev.own, prev.fir, prev.others, resolved,
-            nextFirByKt, prev.ancestors, nextRemap, oldFirDecl, outsideCalled, if (switched) prev.switches + 1 else prev.switches,
+            nextFirByKt, prev.ancestors, nextRemap, oldFirDecl, outsideCalled, outsideImportUses, if (switched) prev.switches + 1 else prev.switches,
         )
         incrementalHits++
         timings = Timings((prepAt - started) / 1e6, (resolvedAt - prepAt) / 1e6, (checkedAt - resolvedAt) / 1e6, (System.nanoTime() - checkedAt) / 1e6)
