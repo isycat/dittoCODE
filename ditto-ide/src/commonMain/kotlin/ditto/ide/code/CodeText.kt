@@ -967,13 +967,30 @@ class LineLayouts : AutoCloseable {
         }
     }
 
+    /** Cached layout for a non-long [text] with [tokens] and [hints], or null on miss: lets callers skip closure creation on hits. */
+    fun find(text: String, tokens: IntArray, hints: List<LineHint> = emptyList()): LaidLine? {
+        if (text.length > LaidLine.LONG_LINE) return null
+        val list = entries[text] ?: return null
+        for (i in list.indices) {
+            val entry = list[i]
+            if ((entry.laid.tokens === tokens || entry.laid.tokens.contentEquals(tokens)) && entry.laid.hints == hints) {
+                entry.used = frame
+                return entry.laid
+            }
+        }
+        return null
+    }
+
     /** [text] laid out with [tokens] and [hints], from what was laid out before where it can be. */
     fun get(text: String, tokens: IntArray, hints: List<LineHint> = emptyList(), lay: () -> LaidLine): LaidLine {
         if (text.length > LaidLine.LONG_LINE) return long(text, tokens, hints, null, lay)
         val list = entries.getOrPut(text) { ArrayList(1) }
-        for (entry in list) if ((entry.laid.tokens === tokens || entry.laid.tokens.contentEquals(tokens)) && entry.laid.hints == hints) {
-            entry.used = frame
-            return entry.laid
+        for (i in list.indices) {
+            val entry = list[i]
+            if ((entry.laid.tokens === tokens || entry.laid.tokens.contentEquals(tokens)) && entry.laid.hints == hints) {
+                entry.used = frame
+                return entry.laid
+            }
         }
         val laid = lay()
         shaped++

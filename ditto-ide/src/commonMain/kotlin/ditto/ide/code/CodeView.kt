@@ -1198,10 +1198,15 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
         // Lines are read before a frame draws them, a slice at a time (see draw); here only what is read is taken, and
         // a line not reached yet shows colours guessed.
         val tokens = editor.highlighter.tokens(line, budgetNanos = 0, guess = true)
+        val hints = hintsByLine[line] ?: NO_HINTS
+        val cached = layouts.find(text, tokens, hints)
+        if (cached != null) {
+            if (cached.width > widest) widest = cached.width
+            return cached
+        }
         val plain = theme.style(DefaultKeys.TEXT)
         val styled = editor.highlighter.lexer as? StyledLexer
         val style: (Int) -> TokenStyle = if (styled != null) styled::style else theme::style
-        val hints = hintsByLine[line] ?: NO_HINTS
         val lay = { LaidLine.lay(text, tokens, faces, style, plain, hints, progress = ::longLineDone) }
         val laid = if (text.length > LaidLine.LONG_LINE) {
             val edit = longEdits.remove(line)
@@ -2079,6 +2084,7 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
 
     private val paint = Paint().apply { isAntiAlias = true }
     private val strokePaint = Paint().apply { isAntiAlias = true; mode = PaintMode.STROKE }
+    private val caretLinesBuf = HashSet<Int>()
 
     // The highlighter the kept layouts were coloured by: a line's layout is kept by its text and spans' codes, which
     // another highlighter's codes may equal while meaning other colours.
@@ -2111,14 +2117,17 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
         editor.shown(first, lastShown)
         val gutter = gutterWidth
         val selections = editor.selections
-        val caretLines = selections.filter { it.empty }.map { it.caret.line }.toHashSet()
+        val caretLines = caretLinesBuf.also { set ->
+            set.clear()
+            for (i in selections.indices) if (selections[i].empty) set.add(selections[i].caret.line)
+        }
         val primaryCaret = editor.primary.caret
         val plain = theme.style(DefaultKeys.TEXT)
         val background = plain.background ?: palette.background
         drawRect(background)
         val bracket = if (selections.size == 1 && selections[0].empty) matchingBrackets(primaryCaret) else null
-        val marksByLine = marks.on(first, last).groupBy { it.start.line }
-        val found = editor.found?.takeIf { it.revision == editor.revision }?.on(buffer, first, last)?.groupBy { it.first.line }
+        val marksByLine = if (marks.size == 0) emptyMap() else marks.on(first, last).let { if (it.isEmpty()) emptyMap() else it.groupBy { m -> m.start.line } }
+        val found = editor.found?.takeIf { it.revision == editor.revision }?.on(buffer, first, last)?.takeIf { it.isNotEmpty() }?.groupBy { it.first.line }
 
         drawIntoCanvas { canvas ->
             val skia = canvas.nativeCanvas
@@ -2286,9 +2295,12 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
             // A box round the line, two pixels wide, where the theme draws one, as VS Code does.
             palette.caretRowBorder?.let { stroke(skia, it, gutter + density, top + density, width - density, top + lh - density, 2f) }
         }
-        skia.save()
-        // A wrapped row shows its own part of the line only.
-        if (!lastSegment || segment > 0) skia.clipRect(org.jetbrains.skia.Rect.makeLTRB(shift + laid.xStart(from) - 1f, top, if (lastSegment) width else shift + laid.xStart(to), top + lh))
+        // A wrapped row shows its own part of the line only; unwrapped lines skip the extra Skia save/restore.
+        val clipRow = !lastSegment || segment > 0
+        if (clipRow) {
+            skia.save()
+            skia.clipRect(org.jetbrains.skia.Rect.makeLTRB(shift + laid.xStart(from) - 1f, top, if (lastSegment) width else shift + laid.xStart(to), top + lh))
+        }
         // Each span's own background, under its text; on the caret's line of text coloured by keys, as IntelliJ colours
         // it, only what marks give, the line's colour lying over what the lexer gave.
         val caretRow = line in caretLines && editor.colouredByKeys
@@ -2297,25 +2309,39 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
         var spanStart = 0f
         var spanEnd = 0f
         // From the first span reaching the gutter to the last before the view's edge: a long line has many.
-        fun background(key: Int, style: TokenStyle, x0: Float, x1: Float) {
-            val bg = if (caretRow) theme.backgroundOnCaretRow(key) else style.background
-            if (bg != null && bg == spanColour && kotlin.math.abs(x0 - spanEnd) < 0.01f) {
-                spanEnd = x1
-                return
-            }
-            spanColour?.let { fill(skia, it, shift + spanStart, top, shift + spanEnd, top + lh) }
-            spanColour = bg
-            spanStart = x0
-            spanEnd = x1
-        }
         for (k in laid.runFrom(gutter - shift) until laid.runs.size) {
             val run = laid.runs[k]
             if (shift + run.x > width) break
-            if (run.firstToken < 0) background(run.key, run.style, run.x, run.x + run.width)
-            else laid.parts(run) { start, end, key -> background(key, laid.styleOf(key), laid.xIn(run, start), laid.xIn(run, end)) }
+            if (run.firstToken < 0) {
+                val bg = if (caretRow) theme.backgroundOnCaretRow(run.key) else run.style.background
+                val x0 = run.x
+                val x1 = x0 + run.width
+                if (bg != null && bg == spanColour && kotlin.math.abs(x0 - spanEnd) < 0.01f) {
+                    spanEnd = x1
+                } else {
+                    spanColour?.let { fill(skia, it, shift + spanStart, top, shift + spanEnd, top + lh) }
+                    spanColour = bg
+                    spanStart = x0
+                    spanEnd = x1
+                }
+            } else {
+                laid.parts(run) { start, end, key ->
+                    val bg = if (caretRow) theme.backgroundOnCaretRow(key) else laid.styleOf(key).background
+                    val x0 = laid.xIn(run, start)
+                    val x1 = laid.xIn(run, end)
+                    if (bg != null && bg == spanColour && kotlin.math.abs(x0 - spanEnd) < 0.01f) {
+                        spanEnd = x1
+                    } else {
+                        spanColour?.let { fill(skia, it, shift + spanStart, top, shift + spanEnd, top + lh) }
+                        spanColour = bg
+                        spanStart = x0
+                        spanEnd = x1
+                    }
+                }
+            }
         }
         spanColour?.let { fill(skia, it, shift + spanStart, top, shift + spanEnd, top + lh) }
-        skia.restore()
+        if (clipRow) skia.restore()
         // Selections, over the spans' backgrounds, as IntelliJ's selection lies over its highlighters: to the end of the
         // text on each row they cross, and a little beyond where they go on.
         for (selection in selections) {
@@ -2337,8 +2363,10 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
             }
         }
         if (guides) indentGuides(skia, line, top, textLeft - editor.scrollX, palette)
-        skia.save()
-        if (!lastSegment || segment > 0) skia.clipRect(org.jetbrains.skia.Rect.makeLTRB(shift + laid.xStart(from) - 1f, top, if (lastSegment) width else shift + laid.xStart(to), top + lh))
+        if (clipRow) {
+            skia.save()
+            skia.clipRect(org.jetbrains.skia.Rect.makeLTRB(shift + laid.xStart(from) - 1f, top, if (lastSegment) width else shift + laid.xStart(to), top + lh))
+        }
         if (bracket != null) for (place in bracket) if (place.line == line && place.column in from until max(from + 1, to)) {
             val x0 = shift + laid.x(place.column)
             val x1 = shift + laid.x(place.column + 1)
@@ -2383,7 +2411,7 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
                 for ((effect, effectColour) in partStyle.effects) drawEffect(skia, effect, effectColour ?: partColour, shift + laid.xIn(run, start), shift + laid.xIn(run, end), top, baseline)
             }
         }
-        skia.restore()
+        if (clipRow) skia.restore()
         // What compilers say, underlined where it is; what it says shows as the pointer rests on it.
         marksByLine[line]?.let { said ->
             for (mark in said) {
@@ -2533,15 +2561,40 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
     private fun indentLevels(line: Int): Int {
         val buffer = editor.buffer
         val size = editor.indentSize
-        fun levelsOf(text: String): Int = CodeActions.visualColumn(text, text.length - text.trimStart(' ', '\t').length) / size
-        val text = buffer.line(line)
-        if (text.isNotBlank()) return levelsOf(text)
+        val own = leadingIndentLevels(buffer.line(line), size)
+        if (own >= 0) return own
         // A blank line takes the shallower of the code above and below it, looking a little way each side.
         var above = 0
         var below = 0
-        for (i in line - 1 downTo max(0, line - 40)) if (buffer.line(i).isNotBlank()) { above = levelsOf(buffer.line(i)); break }
-        for (i in line + 1..min(buffer.lineCount - 1, line + 40)) if (buffer.line(i).isNotBlank()) { below = levelsOf(buffer.line(i)); break }
+        for (i in line - 1 downTo max(0, line - 40)) {
+            val v = leadingIndentLevels(buffer.line(i), size)
+            if (v >= 0) { above = v; break }
+        }
+        for (i in line + 1..min(buffer.lineCount - 1, line + 40)) {
+            val v = leadingIndentLevels(buffer.line(i), size)
+            if (v >= 0) { below = v; break }
+        }
         return min(above, below)
+    }
+
+    /** Whole indents before the first non-blank char of [text], or `-1` if [text] is blank; zero allocations. */
+    private fun leadingIndentLevels(text: String, indentSize: Int): Int {
+        var visual = 0
+        var i = 0
+        val n = text.length
+        while (i < n) {
+            when (text[i]) {
+                ' ' -> visual++
+                '\t' -> visual = (visual / CodeActions.TAB_SIZE + 1) * CodeActions.TAB_SIZE
+                else -> {
+                    var j = i
+                    while (j < n && text[j].isWhitespace()) j++
+                    return if (j == n) -1 else visual / indentSize
+                }
+            }
+            i++
+        }
+        return -1
     }
 
     /** Where line [line]'s visions are drawn across its vision row: each with its x and width, in order. */
@@ -2584,17 +2637,24 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
     }
 
     /** [text] shaped plain, as line numbers and messages are, kept among the layouts. */
-    private fun plainLine(text: String): LaidLine = layouts.get(text, NO_TOKENS) { LaidLine.lay(text, NO_TOKENS, faces, theme::style, TokenStyle.PLAIN) }
+    private fun plainLine(text: String): LaidLine =
+        layouts.find(text, NO_TOKENS) ?: layouts.get(text, NO_TOKENS) { LaidLine.lay(text, NO_TOKENS, faces, theme::style, TokenStyle.PLAIN) }
 
     // The brackets matched for the text and caret as they last stood: worked out once, not each frame.
-    private var bracketsFor: Triple<Long, Place, Int>? = null
+    private var bracketsRevision = -1L
+    private var bracketsLine = -1
+    private var bracketsColumn = -1
+    private var bracketsReadings = -1
     private var brackets: List<Place>? = null
 
     private fun matchingBrackets(caret: Place): List<Place>? {
-        val key = Triple(editor.revision, caret, readings)
-        if (bracketsFor != key) {
+        val rev = editor.revision
+        if (bracketsRevision != rev || bracketsLine != caret.line || bracketsColumn != caret.column || bracketsReadings != readings) {
             brackets = findBrackets(caret)
-            bracketsFor = key
+            bracketsRevision = rev
+            bracketsLine = caret.line
+            bracketsColumn = caret.column
+            bracketsReadings = readings
         }
         return brackets
     }
