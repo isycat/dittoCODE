@@ -430,6 +430,106 @@ class KotlinIncrementalTest {
                 val fullFinal = assertNotNull(full.analyse(KotlinAnalysis.Source(target.name, finalEdited), others, incremental = false))
                 assertParity("ArrangementStore.kt", incFinal, fullFinal)
             }
+            // Time warm passing completion on 1,208-line ArrangementStore.kt (18 files).
+            val compText = finalEdited.substring(0, insertAt) + "        val c = ${KotlinCompletions.PLACEHOLDER}\n" + finalEdited.substring(insertAt)
+            val compAt = compText.indexOf(KotlinCompletions.PLACEHOLDER)
+            val compTimes = (1..5).map {
+                val t0 = System.nanoTime()
+                val res = assertNotNull(analysis.analyse(KotlinAnalysis.Source(target.name, compText), others, checks = false, passing = true, at = compAt, incremental = true))
+                assertTrue(KotlinCompletions.at(res, compAt, "rec").isNotEmpty())
+                (System.nanoTime() - t0) / 1e6
+            }.sorted()
+            println("incremental completion in ArrangementStore.kt (1,208 lines, 18 files): passingHits=${analysis.incrementalPassingHits}, median %.1f ms".format(compTimes[compTimes.size / 2]))
+            assertEquals(5, analysis.incrementalPassingHits)
+        }
+    }
+
+    @Test
+    fun completionAndParameterInfoUseIncrementalPassingFastPathWithFullParity() {
+        val peer = KotlinAnalysis.Source(
+            "Peer.kt",
+            """
+            package sample
+
+            class Account(val balance: Int, val owner: String) {
+                fun deposit(amount: Int, note: String = ""): Int = balance + amount
+            }
+            """.trimIndent(),
+        )
+        val initial = """
+            package sample
+
+            private fun secretCalc(x: Int, scale: Int = 2): Int = x * scale
+
+            fun process(account: Account, raw: Any): Int {
+                val base = account.deposit(10, "init")
+                val len = if (raw is String) raw.length else 0
+                return base + len
+            }
+
+            fun quick(account: Account): Int = account.balance
+        """.trimIndent()
+
+        KotlinAnalysis(stdlib).use { incAnalysis ->
+            KotlinAnalysis(stdlib).use { fullAnalysis ->
+                val name = "Complete.kt"
+                assertNotNull(incAnalysis.analyse(KotlinAnalysis.Source(name, initial), listOf(peer), incremental = true))
+                assertEquals(0, incAnalysis.incrementalHits)
+                assertEquals(0, incAnalysis.incrementalPassingHits)
+
+                // 1. Parameter info on unchanged text -> instant passing hit with exact parity.
+                val paramAt = initial.indexOf("10, \"init\"")
+                val pInc = assertNotNull(incAnalysis.analyse(KotlinAnalysis.Source(name, initial), listOf(peer), checks = false, passing = true, at = paramAt, incremental = true))
+                val pFull = assertNotNull(fullAnalysis.analyse(KotlinAnalysis.Source(name, initial), listOf(peer), checks = false, passing = true, at = paramAt, incremental = false))
+                assertEquals(1, incAnalysis.incrementalPassingHits, "unchanged-text parameterInfo must hit passing fast path")
+                val infoInc = assertNotNull(KotlinParameterInfo.of(pInc, paramAt))
+                val infoFull = assertNotNull(KotlinParameterInfo.of(pFull, paramAt))
+                assertEquals(infoFull.chosen, infoInc.chosen)
+                assertEquals(
+                    infoFull.signatures.map { Triple(it.text, it.parameters, it.active) },
+                    infoInc.signatures.map { Triple(it.text, it.parameters, it.active) },
+                )
+
+                // 2. Member completion with placeholder inside block body (after dot on Account and smart-cast String).
+                val dotText = initial.replace("return base + len", "val probe = account.${KotlinCompletions.PLACEHOLDER}\n    return base + len")
+                val dotAt = dotText.indexOf(KotlinCompletions.PLACEHOLDER)
+                val c1Inc = assertNotNull(incAnalysis.analyse(KotlinAnalysis.Source(name, dotText), listOf(peer), checks = false, passing = true, at = dotAt, incremental = true))
+                val c1Full = assertNotNull(fullAnalysis.analyse(KotlinAnalysis.Source(name, dotText), listOf(peer), checks = false, passing = true, at = dotAt, incremental = false))
+                assertEquals(2, incAnalysis.incrementalPassingHits, "member completion must hit passing fast path")
+                assertEquals(
+                    KotlinCompletions.at(c1Full, dotAt, "dep").map { "${it.text}|${it.kind}|${it.detail}" },
+                    KotlinCompletions.at(c1Inc, dotAt, "dep").map { "${it.text}|${it.kind}|${it.detail}" },
+                )
+
+                // 3. Unqualified completion referencing a private top-level function in the same file + local variable.
+                val privText = initial.replace("return base + len", "val probe = ${KotlinCompletions.PLACEHOLDER}\n    return base + len")
+                val privAt = privText.indexOf(KotlinCompletions.PLACEHOLDER)
+                val c2Inc = assertNotNull(incAnalysis.analyse(KotlinAnalysis.Source(name, privText), listOf(peer), checks = false, passing = true, at = privAt, incremental = true))
+                val c2Full = assertNotNull(fullAnalysis.analyse(KotlinAnalysis.Source(name, privText), listOf(peer), checks = false, passing = true, at = privAt, incremental = false))
+                assertEquals(3, incAnalysis.incrementalPassingHits, "unqualified completion must hit passing fast path")
+                val offersInc = KotlinCompletions.at(c2Inc, privAt, "sec").map { "${it.text}|${it.kind}|${it.detail}" }
+                val offersFull = KotlinCompletions.at(c2Full, privAt, "sec").map { "${it.text}|${it.kind}|${it.detail}" }
+                assertTrue(offersInc.any { it.startsWith("secretCalc|") }, "private top-level function must be offered")
+                assertEquals(offersFull, offersInc)
+
+                // 4. Subsequent normal in-block edit must STILL hit incremental fast path with zero placeholder leakage!
+                val edited = initial.replace("return base + len", "val added = secretCalc(base)\n    return added + len")
+                val eInc = assertNotNull(incAnalysis.analyse(KotlinAnalysis.Source(name, edited), listOf(peer), incremental = true))
+                val eFull = assertNotNull(fullAnalysis.analyse(KotlinAnalysis.Source(name, edited), listOf(peer), incremental = false))
+                assertEquals(1, incAnalysis.incrementalHits, "follow-up normal edit must hit incremental path after passing completions")
+                assertParity("postPassingEdit", eInc, eFull)
+
+                // 5. Expression-bodied completion right after an incremental edit!
+                val exprDot = edited.replace("= account.balance", "= account.${KotlinCompletions.PLACEHOLDER}")
+                val exprAt = exprDot.indexOf(KotlinCompletions.PLACEHOLDER)
+                val c3Inc = assertNotNull(incAnalysis.analyse(KotlinAnalysis.Source(name, exprDot), listOf(peer), checks = false, passing = true, at = exprAt, incremental = true))
+                val c3Full = assertNotNull(fullAnalysis.analyse(KotlinAnalysis.Source(name, exprDot), listOf(peer), checks = false, passing = true, at = exprAt, incremental = false))
+                assertEquals(4, incAnalysis.incrementalPassingHits, "expression-bodied completion after edit must hit passing fast path")
+                assertEquals(
+                    KotlinCompletions.at(c3Full, exprAt, "bal").map { "${it.text}|${it.kind}|${it.detail}" },
+                    KotlinCompletions.at(c3Inc, exprAt, "bal").map { "${it.text}|${it.kind}|${it.detail}" },
+                )
+            }
         }
     }
 }

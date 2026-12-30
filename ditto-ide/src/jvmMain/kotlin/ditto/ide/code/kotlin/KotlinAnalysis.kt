@@ -711,14 +711,22 @@ class KotlinAnalysis(
     internal var incrementalHits = 0
         private set
 
+    /** Count of passing (completion / parameter-info) analyses answered by the in-block incremental fast path, for tests. */
+    internal var incrementalPassingHits = 0
+        private set
+
     @Synchronized
     fun analyse(
         target: Source, others: List<Source> = emptyList(), checkDialects: Boolean = true, checks: Boolean = true,
         passing: Boolean = false, at: Int? = null, incremental: Boolean = false, stop: () -> Boolean = { false },
     ): Resolved? {
         val started = System.nanoTime()
-        if (incremental && checks && at == null && !passing && target.name.endsWith(".kt")) {
-            tryIncremental(target, others, stop, started)?.let { return it }
+        if (incremental && target.name.endsWith(".kt")) {
+            if (checks && at == null && !passing) {
+                tryIncremental(target, others, stop, started)?.let { return it }
+            } else if (!checks && passing) {
+                tryIncrementalPassing(target, others, stop, started)?.let { return it }
+            }
         }
         val sources = listOf(target) + others
         val whole = wholeModules(sources) { false }
@@ -945,6 +953,104 @@ class KotlinAnalysis(
         )
         incrementalHits++
         timings = Timings((prepAt - started) / 1e6, (resolvedAt - prepAt) / 1e6, (checkedAt - resolvedAt) / 1e6, (System.nanoTime() - checkedAt) / 1e6)
+        return resolved
+    }
+
+    /**
+     * Fast path for passing analyses (completion with placeholder, parameter info) whose diff from [inBlock] lies
+     * strictly inside a single non-local function body (or matches [inBlock]'s text verbatim): resolves only that
+     * function without running checkers, builds a fresh [Resolved], and immediately restores the FIR body so [inBlock]
+     * stays clean for subsequent edits and completions.
+     */
+    @OptIn(org.jetbrains.kotlin.fir.declarations.ResolveStateAccess::class)
+    private fun tryIncrementalPassing(target: Source, others: List<Source>, stop: () -> Boolean, started: Long): Resolved? {
+        val prev = inBlock ?: return null
+        if (prev.name != target.name || prev.own !== lastOwn || prev.own.isInParts()) return null
+        if (others.size != prev.others.size) return null
+        for (i in others.indices) {
+            val o = others[i]
+            val k = prev.others[i]
+            if (o.module?.name != k.first || o.name != k.second || o.text != k.third) return null
+        }
+        if (prev.text == target.text) {
+            incrementalPassingHits++
+            timings = Timings(0.0, (System.nanoTime() - started) / 1e6, 0.0, 0.0)
+            return prev.resolved
+        }
+        val edit = KotlinIncremental.findEdit(prev.text, prev.file, target.text) ?: return null
+        val oldFirDecl = prev.firByKt[edit.oldFunction] ?: return null
+        val ancestors = prev.ancestors[oldFirDecl] ?: return null
+        if (stop()) throw java.util.concurrent.CancellationException("the analysis was stopped")
+
+        val newFile = parse(target.name, target.text)
+        val newDecl = org.jetbrains.kotlin.com.intellij.psi.util.PsiTreeUtil.findElementOfClassAtOffset(newFile, edit.oldDeclStart, org.jetbrains.kotlin.psi.KtNamedFunction::class.java, true)
+            ?: return null
+        if (newDecl.textRange.startOffset != edit.oldDeclStart || newDecl.hasBlockBody() != edit.isBlock || (!edit.isBlock && !newDecl.hasDeclaredReturnType())) return null
+        val newBody = (if (edit.isBlock) newDecl.bodyBlockExpression else newDecl.bodyExpression) ?: return null
+        if (newBody.textRange.startOffset != edit.oldBodyStart || newBody.textRange.endOffset != edit.newBodyEnd) return null
+
+        val oldToNew = KotlinIncremental.mapOutsidePsi(prev.file, newFile, edit.oldBody, newBody) ?: return null
+        if (oldToNew[edit.oldFunction] !== newDecl) return null
+
+        val session = prev.own.session
+        val scopeSession = prev.own.scope
+        val provider = session.firProvider as FirProviderImpl
+        val newFirDecl = KotlinIncremental.buildSingleFunction(session, provider.kotlinScopeProvider, newFile, ancestors, newDecl) ?: return null
+        val newFirBlock = newFirDecl.body ?: return null
+        val ancestorSet = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<org.jetbrains.kotlin.fir.declarations.FirDeclaration, Boolean>()).apply { addAll(ancestors) }
+        if (stop()) throw java.util.concurrent.CancellationException("the analysis was stopped")
+
+        val savedBody = oldFirDecl.body
+        val savedCfg = oldFirDecl.controlFlowGraphReference
+        val savedState = oldFirDecl.resolveState
+        val prepAt = System.nanoTime()
+        var mutated = false
+        var failed = false
+        val resolved = try {
+            KotlinIncremental.rebindReturns(newFirBlock, newFirDecl, oldFirDecl)
+            mutated = true
+            oldFirDecl.replaceBody(newFirBlock)
+            oldFirDecl.replaceControlFlowGraphReference(null)
+            oldFirDecl.resolveState = FirResolvePhase.ANNOTATION_ARGUMENTS.asResolveState()
+            prev.own.resolution.resolveOne(prev.fir, ancestorSet, oldFirDecl)
+
+            val nextRemap = java.util.IdentityHashMap<PsiElement, PsiElement>(oldToNew.size + 64)
+            val prevRemap = prev.rootToCurrent
+            if (prevRemap == null) {
+                nextRemap.putAll(oldToNew)
+            } else {
+                for ((k, v) in prevRemap) oldToNew[v]?.let { nextRemap[k] = it }
+                if (prev.editedFunction != null && prev.editedFunction !== oldFirDecl) {
+                    for ((k, v) in oldToNew) nextRemap.putIfAbsent(k, v)
+                }
+            }
+            Resolved(newFile, session, prev.fir, prev.resolved.others, scopeSession, classpath).also { out ->
+                out.jdkNames = prev.resolved.jdkNames
+                out.psiRemap = nextRemap
+                KotlinIncremental.copyOutsideMaps(prev.resolved, out, oldToNew)
+                indexElement(out, newFirBlock, emptySet())
+            }
+        } catch (cancelled: java.util.concurrent.CancellationException) {
+            failed = true
+            inBlock = null
+            lastOwn = null
+            throw cancelled
+        } catch (_: Throwable) {
+            failed = true
+            inBlock = null
+            lastOwn = null
+            null
+        } finally {
+            if (mutated && !failed) {
+                oldFirDecl.replaceBody(savedBody)
+                oldFirDecl.replaceControlFlowGraphReference(savedCfg)
+                oldFirDecl.resolveState = savedState
+            }
+        } ?: return null
+
+        val resolvedAt = System.nanoTime()
+        incrementalPassingHits++
+        timings = Timings((prepAt - started) / 1e6, (resolvedAt - prepAt) / 1e6, 0.0, 0.0)
         return resolved
     }
 

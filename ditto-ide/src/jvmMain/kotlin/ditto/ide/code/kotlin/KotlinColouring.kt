@@ -590,7 +590,7 @@ object KotlinColouring {
             val sources = moduleSources(target, sourceDirectory, open).first
             // Resolved only: what is offered comes from the resolution, and no diagnostic of the placeholder's text shows.
             val analysis = analysisFor(target, sources)
-            fun resolve(text: String, at: Int) = analysis.analyse(KotlinAnalysis.Source(target.fileName.toString(), text), sources, checks = false, passing = true, at = at)
+            fun resolve(text: String, at: Int) = analysis.analyse(KotlinAnalysis.Source(target.fileName.toString(), text), sources, checks = false, passing = true, at = at, incremental = true)
             val resolved = resolve(placed, wordStart) ?: return@ahead emptyList()
             val prefix = text.substring(wordStart, offset)
             val missing = KotlinCompletions.missing(resolved, wordStart)
@@ -1200,7 +1200,7 @@ object KotlinColouring {
         ahead {
             val target = file.toAbsolutePath().normalize()
             val (others, _) = moduleSources(target, sourceDirectory, open)
-            val resolved = analysisFor(target, others).analyse(KotlinAnalysis.Source(target.fileName.toString(), text), others, checkDialects = false, checks = false, passing = true, at = offset) ?: return@ahead null
+            val resolved = analysisFor(target, others).analyse(KotlinAnalysis.Source(target.fileName.toString(), text), others, checkDialects = false, checks = false, passing = true, at = offset, incremental = true) ?: return@ahead null
             KotlinParameterInfo.of(resolved, offset)
         }
 
