@@ -5,7 +5,7 @@ chicory = "1.7.5"
 commonmark = "0.32.0"
 compose = "1.13.0"
 # The ditto design standard's parts (https://github.com/isycat/compose-lib), where they are newer than the host's.
-compose-lib = "1.0.55"
+compose-lib = "1.0.60"
 embedded-kotlin = "2.5.0"
 gradle-tooling = "9.4.0"
 intellij-markdown = "0.7.2"
@@ -21,7 +21,7 @@ ktlint = "1.8.0"
 skiko = "0.156.1"
 slf4j = "2.0.17"
 # The editor module host and its toolkit (https://github.com/isycat/ditto-editor-module-host).
-editor-module-host = "0.58.0"
+editor-module-host = "0.59.0"
 
 [libraries]
 kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "kotlinx-serialization" }
