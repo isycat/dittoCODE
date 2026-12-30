@@ -150,4 +150,19 @@ class MarkdownFindTest {
         assertEquals(4, found.found.starts.single())
         assertNull(found.put(0, "x"))
     }
+
+    @Test
+    fun openOnLargeMarkdownExtractsShownSelectionWithoutFullDocumentJoin() {
+        val big = "filler paragraph line\n".repeat(15_000) + "See **pine** needle here.\n"
+        val editor = ditto.ide.code.CodeEditor(big, MarkdownLanguage)
+        val state = ditto.ide.FindState(editor)
+        state.shown = LiveFind()
+        val lineIndex = editor.buffer.lineCount - 2
+        val line = editor.buffer.line(lineIndex)
+        val startCol = line.indexOf("**pine**")
+        val endCol = startCol + "**pine** needle".length
+        editor.selectOne(ditto.ide.code.Place(lineIndex, startCol), ditto.ide.code.Place(lineIndex, endCol))
+        state.open(replace = false)
+        assertEquals("pine needle", state.query.text)
+    }
 }

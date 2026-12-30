@@ -214,10 +214,16 @@ internal class ShownText(val source: String) {
  * is left as written, as writing over it would take the markup with it.
  */
 internal class LiveFind : FindShown {
-    // The words of the text last asked of, so a changed query reads it once.
+    // The words of the text last asked of, so a changed query reads it once (bounded so huge files are never pinned).
+    @kotlin.concurrent.Volatile
     private var read: ShownText? = null
 
-    private fun read(source: String): ShownText = read?.takeIf { it.source == source } ?: ShownText(source).also { read = it }
+    private fun read(source: String, cache: Boolean = true): ShownText {
+        read?.takeIf { it.source == source }?.let { return it }
+        val built = ShownText(source)
+        if (cache) read = if (source.length <= MAX_CACHED_CHARS) built else null
+        return built
+    }
 
     override fun search(source: String, query: FindQuery): FindShown.Matches {
         val shown = read(source)
@@ -235,5 +241,12 @@ internal class LiveFind : FindShown {
         }
     }
 
-    override fun words(source: String, from: Int, to: Int): String? = read(source).wordsOf(from, to)
+    override fun words(source: String, from: Int, to: Int): String? {
+        val cached = read?.takeIf { it.source == source }
+        return (cached ?: read(source, cache = read == null)).wordsOf(from, to)
+    }
+
+    private companion object {
+        private const val MAX_CACHED_CHARS = 1 shl 20
+    }
 }
