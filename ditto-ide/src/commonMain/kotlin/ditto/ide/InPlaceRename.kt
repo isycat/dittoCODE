@@ -222,9 +222,9 @@ class InPlaceRename<F : InPlaceRename.Found>(
     fun Status() {
         val renaming = renaming ?: return
         val others = renaming.elsewhere
-        StatusText(
-            if (others == 0) "Renaming {name}: Enter renames it in this file, Esc here only".loc("name" to renaming.oldName)
-            else "Renaming {name}: Enter renames it in {count} other file too, Esc here only".loc(others, "Renaming {name}: Enter renames it in {count} other files too, Esc here only", "name" to renaming.oldName),
+        KeyedStatusText(
+            if (others == 0) "Renaming {name}: [Enter] renames it in this file, [Esc] here only".loc("name" to renaming.oldName)
+            else "Renaming {name}: [Enter] renames it in {count} other file too, [Esc] here only".loc(others, "Renaming {name}: [Enter] renames it in {count} other files too, [Esc] here only", "name" to renaming.oldName),
         )
     }
 }
