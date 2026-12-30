@@ -730,4 +730,51 @@ class KotlinIncrementalTest {
             }
         }
     }
+
+    @Test
+    fun analyseMentionsOnlyParsesMatchingPeerFilesWholeAndKeepsIncrementalWarm() {
+        val targetText = """
+            package sample
+
+            fun helper(n: Int): Int {
+                return n + 1
+            }
+        """.trimIndent()
+        val callerText = """
+            package sample
+
+            fun useHelper(): Int {
+                return helper(10) + helper(20)
+            }
+        """.trimIndent()
+        val unrelatedText = """
+            package sample
+
+            fun untouched(a: Int): Int {
+                val doubled = a * 2
+                return doubled + 3
+            }
+        """.trimIndent()
+
+        KotlinAnalysis(stdlib).use { analysis ->
+            val target = KotlinAnalysis.Source("Target.kt", targetText)
+            val caller = KotlinAnalysis.Source("Caller.kt", callerText)
+            val unrelated = KotlinAnalysis.Source("Unrelated.kt", unrelatedText)
+            val peers = listOf(caller, unrelated)
+            val initial = assertNotNull(analysis.analyse(target, peers, incremental = true))
+            val mentions = assertNotNull(KotlinUsages.countedMentions(initial.file))
+            val sources = listOf(target, caller, unrelated)
+            val module = analysis.analyseMentions(sources, mentions, within = { it > 0 })
+            val counts = KotlinUsages.counts(module, 0) { it > 0 }
+            assertEquals(listOf(2), counts.map { it.count }, "caller usages must be counted accurately")
+            val othersByName = module[0]!!.others.associateBy { it.name }
+            assertEquals(null, othersByName["Caller.kt"]?.getUserData(KotlinAnalysis.FULL_SOURCE_TEXT), "matched peer must be parsed whole")
+            assertNotNull(othersByName["Unrelated.kt"]?.getUserData(KotlinAnalysis.FULL_SOURCE_TEXT), "unmatched peer must stay blanked")
+
+            // Follow-up in-block edit in Target.kt must still hit incremental analysis.
+            val edited = KotlinAnalysis.Source("Target.kt", targetText.replace("return n + 1", "return n + 2"))
+            assertNotNull(analysis.analyse(edited, peers, incremental = true))
+            assertEquals(1, analysis.incrementalHits, "in-block edit after selective analyseMentions must still hit incremental path")
+        }
+    }
 }
