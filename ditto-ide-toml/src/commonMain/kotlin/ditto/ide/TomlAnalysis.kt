@@ -81,8 +81,8 @@ internal class TomlAnalysis(
     }
 
     /** Lists the references to the catalog's alias at a place; the person is told where there are none. */
-    override val findUsages: ((Place, Boolean) -> Unit)? get() = if (!catalog) null else { place, _ ->
-        val (read, offset) = catalogAt(place) ?: return@get
+    override val findUsages: ((Place, Boolean) -> Unit)? get() = if (!catalog) null else find@{ place, _ ->
+        val (read, offset) = catalogAt(place) ?: return@find
         val found = read.aliasAt(offset)
         if (found == null) documents.tellAt(editor, "Nothing here to find the usages of".loc, Tone.Quiet) else {
             val (section, alias) = found

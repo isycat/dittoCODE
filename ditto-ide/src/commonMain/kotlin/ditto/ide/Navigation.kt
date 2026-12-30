@@ -76,7 +76,7 @@ class Navigation(private val documents: CodeDocuments) : BackForward {
 
     /** The open document [spot] is in, preferring its originating split view when still open; null once its file is closed. */
     private fun documentAt(spot: Spot): CodeDocument? =
-        spot.document?.takeIf { it in documents.documents }
+        spot.document?.takeIf { view -> view in view.shared.views && documents.documents.any { it.shared === view.shared } }
             ?: documents.front?.takeIf { it.file == spot.file }
             ?: documents.documents.firstOrNull { it.file == spot.file }
 
