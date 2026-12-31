@@ -37,6 +37,7 @@ def start(program, opened, until, wait=300):
     took = time.perf_counter() - at
     text = log.read_text(errors="replace")
     end(process)
+    if took > 6: print(f"SLOW {took:.2f} s, processor {psutil.cpu_times_percent(.5)}\n{text[-2500:]}", flush=True)
     if "AOT cache" in text or "aot" in text.lower() and "error" in text.lower():
         raise SystemExit(f"class cache refused:\n{text[-3000:]}")
     return took
@@ -61,7 +62,7 @@ for run in range(runs):
 programs = {label: home / "ditto-ide.exe" for label, home in homes.items()}
 start(next(iter(programs.values())), [checkout, file], lambda log: marks(), wait=900)  # Gradle reads the build, uncounted
 time.sleep(60)
-for what in ("hints, native analysis", "hints, Java alone"):
+for what in ("hints, native analysis",):
     if what.endswith("alone"):
         for home in homes.values():
             for library in home.rglob("ditto-analysis.dll"): library.unlink()

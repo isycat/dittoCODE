@@ -30,4 +30,4 @@ jobs:
                   done < .github/size-trial/run.txt
                   pip install psutil
                   t=$(cygpath -m "$RUNNER_TEMP")
-                  python .github/size-trial/compare.py 3 . ditto-ide/src/commonMain/kotlin/ditto/ide/code/CodeView.kt "0.20.0=$t/old/ditto-ide.exe" "dev=$t/dev/ditto-ide.exe" "cut=$t/cut/ditto-ide.exe"
+                  python .github/size-trial/compare.py 10 . ditto-ide/src/commonMain/kotlin/ditto/ide/code/CodeView.kt "dev=$t/dev/ditto-ide.exe" "cut=$t/cut/ditto-ide.exe"
