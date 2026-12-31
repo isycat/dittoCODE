@@ -52,6 +52,7 @@ import com.isycat.compose.ditto.ButtonKind
 import com.isycat.compose.ditto.DittoIcons
 import com.isycat.compose.ditto.IconButton
 import com.isycat.compose.ditto.Side
+import com.isycat.compose.ditto.pinches
 import ditto.ide.Disk
 import ditto.ide.DocumentBar
 import ditto.ide.FootBar
@@ -138,7 +139,7 @@ internal fun DiagramBlock(
 
 /**
  * The diagram [text] is, over a whole view: in its middle, at its own size or scaled down to fit; the wheel zooms where
- * the pointer is and a drag moves it, as a bar at its foot does. Text that is no diagram (one being typed) keeps the last, under what is wrong.
+ * the pointer is, a drag moves it and two fingers do both, as a bar at its foot does. Text that is no diagram (one being typed) keeps the last, under what is wrong.
  */
 @Composable
 internal fun DiagramFile(text: String, theme: CodeTheme, onLink: (String) -> Unit, modifier: Modifier) {
@@ -209,6 +210,8 @@ private fun Canvas(picture: SvgPicture, place: ViewedPlace, onLink: (String) -> 
                 layout(placeable.width, placeable.height) { placeable.place(0, 0) }
             }
             .let { if (hand) it.pointerHoverIcon(PointerIcon.Hand) else if (needsCtrl && place.untouched) it else it.pointerHoverIcon(PointerIcon.Default) }
+            // Two fingers move and zoom it as the wheel and a drag do. What the first of them began is given up below, as every event is theirs.
+            .let { if (wheel) it.pinches { pinch -> place.move(pinch.moved); place.zoomTo(place.zoom * pinch.zoom, pinch.at) } else it }
             .pointerInput(picture) {
                 fun link(at: Offset): String? {
                     val point = place.toPicture(at, stands(size.toSize(), density))
@@ -222,12 +225,17 @@ private fun Canvas(picture: SvgPicture, place: ViewedPlace, onLink: (String) -> 
                     while (true) {
                         val event = awaitPointerEvent()
                         val change = event.changes.firstOrNull() ?: continue
+                        if (change.isConsumed && event.type != PointerEventType.Scroll) {
+                            pressed = null
+                            last = null
+                            continue
+                        }
                         val follows = !needsCtrl || event.keyboardModifiers.let { it.isCtrlPressed || (Disk.mac && it.isMetaPressed) }
                         when (event.type) {
                             PointerEventType.Press -> {
                                 // The middle button moves a whole view's diagram, and follows and edits nothing.
                                 middle = wheel && event.buttons.isTertiaryPressed && !event.buttons.isPrimaryPressed
-                                if (change.isConsumed || !(event.buttons.isPrimaryPressed || middle)) continue
+                                if (!(event.buttons.isPrimaryPressed || middle)) continue
                                 pressed = if (follows && !middle) link(change.position) else null
                                 val moves = wheel || !place.untouched
                                 last = if (moves) change.position else null

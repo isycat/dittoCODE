@@ -2,6 +2,8 @@ package ditto.ide.mermaid
 
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.unit.IntRect
 import ditto.ide.LanguageModule
 import ditto.ide.code.CodeEditor
 import ditto.ide.code.CodeScene
@@ -89,6 +91,44 @@ class MermaidFileTest {
             scene.drag(Offset(200f, 60f), listOf(Offset(150f, 40f), Offset(120f, 30f)), middle = true)
             scene.frames(2)
             assertTrue(shown("moved-middle") != moved)
+        }
+    }
+
+    /** Two fingers zoom the diagram as they part and move it as they go together; the finger that stays moves nothing. */
+    @Test
+    fun twoFingersZoomAndMoveIt() {
+        val text = "flowchart LR\nA[One] --> B[Two]\n"
+        Diagrams.ahead(listOf(text), DiagramLook.of(theme), 5000)
+        CodeScene(CodeEditor(text, MermaidLanguage), theme, 800, 400, content = { DiagramFile(text, theme, {}, Modifier) }).use { scene ->
+            /** The box the diagram's own pixels fill, over the bar at its foot. */
+            fun shown(name: String): IntRect {
+                scene.frames(5)
+                System.getProperty("ditto.ide.captures")?.let { scene.save(scene.render(), Path.of(it).createDirectories().resolve("pinch-$name.png")) }
+                val all = pixels(scene)
+                val drawn = (0 until 800 * 320).filter { all[it] != all[0] }
+                return IntRect(drawn.minOf { it % 800 }, drawn.minOf { it / 800 }, drawn.maxOf { it % 800 }, drawn.maxOf { it / 800 })
+            }
+            fun fingers(type: PointerEventType, first: Offset, second: Offset, down: Boolean = true) {
+                scene.touch(type, first to true, second to down)
+                scene.frames(1)
+            }
+            val before = shown("before")
+            // They part about the view's middle: half as large again, where it stood.
+            scene.touch(PointerEventType.Press, Offset(350f, 200f) to true)
+            fingers(PointerEventType.Press, Offset(350f, 200f), Offset(450f, 200f))
+            for (step in 1..5) fingers(PointerEventType.Move, Offset(350f - 5 * step, 200f), Offset(450f + 5 * step, 200f))
+            val zoomed = shown("zoomed")
+            assertEquals(1.5f, zoomed.width.toFloat() / before.width, 0.05f)
+            assertEquals(before.center.x.toFloat(), zoomed.center.x.toFloat(), 2f)
+            // They go together: the diagram goes with them, as large as it was.
+            for (step in 1..4) fingers(PointerEventType.Move, Offset(325f + 10 * step, 200f - 5 * step), Offset(475f + 10 * step, 200f - 5 * step))
+            val moved = shown("moved")
+            assertEquals(zoomed.translate(40, -20), moved)
+            // One leaves: the other neither moves it nor follows a link.
+            fingers(PointerEventType.Release, Offset(365f, 180f), Offset(515f, 180f), down = false)
+            scene.touch(PointerEventType.Move, Offset(200f, 100f) to true)
+            scene.touch(PointerEventType.Release, Offset(200f, 100f) to false)
+            assertEquals(moved, shown("left"))
         }
     }
 }
