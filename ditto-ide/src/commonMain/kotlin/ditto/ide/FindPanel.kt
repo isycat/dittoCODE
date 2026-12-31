@@ -21,7 +21,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -76,19 +75,18 @@ class FindCount(val count: String, val none: Boolean = false, val wrong: String?
 internal val ACTION_PLACES = PanelPlaces(emptyList(), listOf("find", "filter"), emptySet(), mapOf(Edge.Right to ACTION_PANEL_WIDTH))
 
 /**
- * A panel over a view, [modifier] filling it, as the shared column places one: moved by its heading, folded by a press
- * on it, sized by its edges, and what else it can do on a right press; the view under it keeps its size. Each new
- * [opened] shows it unfolded. [keys] hears the keys pressed in it.
+ * A panel over a view, [modifier] filling it, as the shared column places one: moved by its heading, sized by its edges,
+ * closed by its cross, and what else it can do on a right press; the view under it keeps its size. [keys] hears the keys
+ * pressed in it.
  */
 @Composable
 fun ActionPanel(
-    key: String, title: String, icon: ImageVector, onClose: () -> Unit, opened: Int, keys: Modifier, modifier: Modifier,
+    key: String, title: String, icon: ImageVector, onClose: () -> Unit, keys: Modifier, modifier: Modifier,
     scrolls: Boolean = true, content: @Composable ColumnScope.() -> Unit,
 ) {
-    LaunchedEffect(opened) { ACTION_PLACES.show(key) }
     PartsBox(modifier) {
         PanelArea(
-            ACTION_PLACES, listOf(PanelSpec(key, title, icon, actions = { ClosePanel(onClose) }, scrolls = scrolls, content = content)),
+            ACTION_PLACES, listOf(PanelSpec(key, title, icon, actions = { ClosePanel(onClose) }, scrolls = scrolls, folds = false, content = content)),
             Modifier.clearOfNotice().then(keys), PaddingValues(ACTION_PANEL_MARGIN),
         )
     }
@@ -137,7 +135,7 @@ private fun FoundPanel(
 ) {
     val search = remember { FocusRequester() }
     val replace = remember { FocusRequester() }
-    ActionPanel("find", "Find and replace".loc, DittoIcons.Search, onClose, opened, Modifier.escapesLast(onKey), modifier) {
+    ActionPanel("find", "Find and replace".loc, DittoIcons.Search, onClose, Modifier.escapesLast(onKey), modifier) {
         Column(Modifier.takesPointer(), Arrangement.spacedBy(Ditto.sizes.gap)) {
         AskedField(query, onQuery, placeholder, opened, count, Modifier.focusRequester(search), replacement?.let { { replace.requestFocus() } })
         Row(Modifier.fillMaxWidth().height(32.dp), Arrangement.spacedBy(2.dp), Alignment.CenterVertically) {

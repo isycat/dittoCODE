@@ -79,7 +79,7 @@ internal fun BoxScope.TableFilterPanel(state: TableState, work: CoroutineScope, 
         backToTable()
     }
     ActionPanel(
-        "filter", "Filter".loc, PartIcons.Filter, ::close, opened = 0,
+        "filter", "Filter".loc, PartIcons.Filter, ::close,
         Modifier.onPreviewKeyEvent { event ->
             val closes = event.type == KeyEventType.KeyDown && event.key == Key.Escape && state.filters[open].orEmpty() == before &&
                 !(searching && search.value.isNotEmpty())

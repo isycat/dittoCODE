@@ -1,17 +1,9 @@
 package ditto.ide.module
 
-import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import com.isycat.compose.ditto.Along
-import com.isycat.compose.ditto.DittoIcons
-import com.isycat.compose.ditto.IconButton
-import com.isycat.compose.ditto.Menu
 import com.isycat.compose.ditto.MenuItem
+import com.isycat.compose.ditto.PanelEye
 import ditto.ide.filesNow
 import toolkit.files.FilePath
 import toolkit.text.loc
@@ -76,18 +68,12 @@ internal class TreeVisibility(
 
     /** The eye at the panel's top right, with what it shows. */
     @Composable
-    fun Menu(modifier: Modifier) {
-        var open by remember { mutableStateOf(false) }
-        Box(modifier) {
-            IconButton(DittoIcons.Visibility, "What the files show".loc, { open = true }, on = open)
-            if (open) Menu({ open = false }, along = Along.End) {
-                listOf(
-                    MenuItem("Dotfiles".loc, checked = visibility.dotfiles) { visibility.showDotfiles(!visibility.dotfiles) },
-                    MenuItem("Git-ignored files".loc, checked = visibility.ignored) { visibility.showIgnored(!visibility.ignored) },
-                    MenuItem("Build & generated directories".loc, checked = naturalVisibility.shown) { naturalVisibility.show(!naturalVisibility.shown) },
-                )
-            }
-        }
+    fun Menu(modifier: Modifier) = PanelEye(modifier) {
+        listOf(
+            MenuItem("Dotfiles".loc, checked = visibility.dotfiles) { visibility.showDotfiles(!visibility.dotfiles) },
+            MenuItem("Git-ignored files".loc, checked = visibility.ignored) { visibility.showIgnored(!visibility.ignored) },
+            MenuItem("Build & generated directories".loc, checked = naturalVisibility.shown) { naturalVisibility.show(!naturalVisibility.shown) },
+        )
     }
 }
 
