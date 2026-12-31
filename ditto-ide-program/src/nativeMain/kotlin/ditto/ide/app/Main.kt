@@ -39,6 +39,8 @@ fun main(args: Array<String>) {
         smokeNative(FilePath.of(args[1]), FilePath.of(args[2]))
         return
     }
+    // Before the offer to open files looks at what is registered.
+    leaveAppDataHere()
     // Warm the chosen code theme and the opened file's (or directory README's) language off the UI thread while the window opens.
     CodeThemes.ensureLoaded(openingLanguages(args))
     // Pre-warm the native Kotlin analysis library (never Java) in parallel with window startup when opening Kotlin or a Gradle build.
