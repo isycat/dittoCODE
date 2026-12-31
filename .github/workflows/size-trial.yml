@@ -10,7 +10,7 @@ jobs:
     compare:
         strategy:
             fail-fast: false
-            matrix: { machine: [ 1, 2, 3 ] }
+            matrix: { machine: [ 1, 2, 3, 4, 5, 6 ] }
         runs-on: windows-latest
         timeout-minutes: 75
         defaults:
@@ -25,6 +25,7 @@ jobs:
             - name: Compare
               env:
                   GH_TOKEN: ${{ github.token }}
+                  MACHINE: ${{ matrix.machine }}
               run: |
                   gh release download release-0.20.0 --pattern ditto-ide.exe --dir "$RUNNER_TEMP/old"
                   while read -r label run; do
@@ -33,4 +34,4 @@ jobs:
                   done < .github/size-trial/run.txt
                   pip install psutil
                   t=$(cygpath -m "$RUNNER_TEMP")
-                  python .github/size-trial/first.py 20 "cut=$t/cut/ditto-ide.exe" "dev=$t/dev/ditto-ide.exe"
+                  python .github/size-trial/first.py 30 "cut=$t/cut/ditto-ide.exe" "dev=$t/dev/ditto-ide.exe"

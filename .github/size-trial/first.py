@@ -54,11 +54,15 @@ def first(label, n):
     row = dict(total=took, asked=asked, unpack_from=step("unpack"), unpack_to=step("unpack", 1), program_from=step("start"), frame_says=frame, antivirus_cpu=busy)
     rows[label].append(row)
     print(f"{n:3} {label:4} " + "  ".join(f"{k} {v:.2f}" for k, v in row.items()) + f"  created {created:.2f}  wrote {(after.write_bytes - disk.write_bytes) / 1e6:.0f} MB", flush=True)
-    if took > 5: print("    SLOW " + said.strip(), flush=True)
+    if took > 4: print("    SLOW " + said.strip(), flush=True)
 
 
-for n in range(pairs):
-    for label in (list(packages) if n % 2 == 0 else reversed(packages)): first(label, n)
+# The first pair on a machine is told and not counted: nothing is in Windows' caches yet. Which goes first there changes by machine.
+odd = int(os.environ.get("MACHINE", "1")) % 2
+for n in range(pairs + 1):
+    for label in (list(packages) if (n + odd) % 2 == 0 else list(reversed(packages))): first(label, n)
+    if n == 0:
+        for found in rows.values(): found.clear()
 for label, found in rows.items():
     totals = [r["total"] for r in found]
-    print(f"{label} of {len(found)}: over 5 s {sum(t > 5 for t in totals)}, most {max(totals):.2f}; medians " + ", ".join(f"{k} {statistics.median(r[k] for r in found):.2f}" for k in found[0]))
+    print(f"{label} of {len(found)}: over 4 s {sum(t > 4 for t in totals)}, over 5 s {sum(t > 5 for t in totals)}, most {max(totals):.2f}; medians " + ", ".join(f"{k} {statistics.median(r[k] for r in found):.2f}" for k in found[0]))
