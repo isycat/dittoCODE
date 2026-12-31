@@ -238,12 +238,40 @@ everySystemNotices.configure {
 tasks.named("check") { dependsOn(everySystemNotices, "packageJars", "dittoCodeIcons", "ideSplash") }
 
 /**
- * Rewrites unsigned jars with every entry stored uncompressed (`STORED`), letting the single-file launcher's zstd
- * compressor shrink class files and resources directly instead of carrying incompressible deflated zip streams (IDE-169).
+ * Makes the unsigned jars of a package smaller, without what the package has already or never uses:
+ *
+ * - the editor's files ([FILES] of `ditto/ide/`), which the native program reads from beside itself, are taken out of the
+ *   jars into `ditto/ide` beside them, once, where Java reads them too (`ditto.ide.files`, ditto.ide.Bundled);
+ * - the native libraries other systems would load from them ([libraryOf]).
+ *
+ * With [store], every entry is stored uncompressed (`STORED`) as well, letting the single-file launcher's zstd compressor
+ * shrink class files and resources directly instead of carrying incompressible deflated zip streams (IDE-169).
  * Lives in a standalone object so Gradle's configuration cache captures no script reference.
  */
-object StoredJars {
-    fun store(directory: File) {
+object PackedJars {
+    /** The directories of `ditto/ide/` read through ditto.ide.Bundled alone: the files moved out of the jars, not a package's classes. */
+    private val FILES = Regex("ditto/ide/(fonts|grammars|mermaid|vscode-themes)/.+(?<!\\.class)")
+
+    /** What names the system and processor of a native library in the jars that carry every system's. */
+    private val LIBRARIES = listOf(
+        Regex("com/sun/jna/([a-z0-9]+-[a-z0-9-]+)/[^/]+"),
+        Regex("toolkit/single/native/([a-z]+(?:-[a-z0-9_]+)?)/[^/]+"),
+        Regex("org/jetbrains/kotlin/net/jpountz/util/([a-z0-9]+/[a-z0-9]+)/[^/]+"),
+        Regex("org/jetbrains/kotlin/org/fusesource/jansi/internal/native/([A-Za-z]+/[a-z0-9_]+)/[^/]+"),
+    )
+
+    /** The names those jars have for [platform] (`windows-x86_64`), one for each of [LIBRARIES] that has it. */
+    private fun namesOf(platform: String): Set<String> = when (platform) {
+        "windows-x86_64" -> setOf("win32-x86-64", platform, "win32/amd64", "Windows/x86_64")
+        "linux-x86_64" -> setOf("linux-x86-64", platform, "linux/amd64", "Linux/x86_64")
+        "macos-aarch64" -> setOf("darwin-aarch64", platform, "darwin/aarch64", "Mac/arm64")
+        else -> error("no native libraries are known for $platform")
+    }
+
+    /** The system and processor the library [entry] is for, as its jar names them; null for any other entry. */
+    private fun libraryOf(entry: String): String? = LIBRARIES.firstNotNullOfOrNull { it.matchEntire(entry) }?.groupValues?.get(1)
+
+    fun pack(directory: File, platform: String, store: Boolean) {
         val epoch = FileTime.fromMillis(0)
         val jars = directory.listFiles { file -> file.isFile && file.name.endsWith(".jar") }.orEmpty().sorted()
         if (jars.isEmpty()) return
@@ -252,7 +280,7 @@ object StoredJars {
         try {
             val futures = jars.map { jar ->
                 pool.submit(Runnable {
-                    rewrite(jar, epoch)?.let { stored ->
+                    rewrite(jar, epoch, directory, namesOf(platform), store)?.let { stored ->
                         Files.move(stored.toPath(), jar.toPath(), StandardCopyOption.REPLACE_EXISTING)
                     }
                 })
@@ -263,15 +291,23 @@ object StoredJars {
         }
     }
 
-    private fun rewrite(jar: File, epoch: FileTime): File? {
+    private fun rewrite(jar: File, epoch: FileTime, directory: File, own: Set<String>, store: Boolean): File? {
         ZipFile(jar).use { zip ->
             val entries = zip.entries().asSequence().toList()
             val signed = entries.any { entry ->
                 entry.name.startsWith("META-INF/", ignoreCase = true) &&
                     listOf(".sf", ".rsa", ".dsa", ".ec").any { entry.name.endsWith(it, ignoreCase = true) }
             }
-            if (signed || entries.none { it.method != ZipEntry.STORED }) return null
-            val ordered = entries.sortedWith(
+            if (signed) return null
+            val moved = entries.filter { !it.isDirectory && FILES.matches(it.name) }
+            for (entry in moved) {
+                val file = directory.resolve(entry.name).apply { parentFile.mkdirs() }
+                check(file.canonicalPath.startsWith(directory.canonicalPath + File.separator)) { "${jar.name} names a file outside: ${entry.name}" }
+                zip.getInputStream(entry).use { input -> file.outputStream().use { input.copyTo(it) } }
+            }
+            val left = moved.toSet() + entries.filter { entry -> libraryOf(entry.name)?.let { it !in own } == true }
+            if (left.isEmpty() && (!store || entries.none { it.method != ZipEntry.STORED })) return null
+            val ordered = (entries - left).sortedWith(
                 compareBy<ZipEntry> {
                     when (it.name) {
                         "META-INF/" -> 0
@@ -288,14 +324,14 @@ object StoredJars {
                     for (entry in ordered) {
                         if (!seen.add(entry.name)) continue
                         val bytes = if (entry.isDirectory) ByteArray(0) else zip.getInputStream(entry).use { it.readAllBytes() }
-                        crc.reset()
-                        crc.update(bytes)
-                        val copy = ZipEntry(entry.name).apply {
-                            method = ZipEntry.STORED
-                            size = bytes.size.toLong()
-                            compressedSize = bytes.size.toLong()
-                            this.crc = crc.value
-                            lastModifiedTime = epoch
+                        val copy = ZipEntry(entry.name).apply { lastModifiedTime = epoch }
+                        if (store) {
+                            crc.reset()
+                            crc.update(bytes)
+                            copy.method = ZipEntry.STORED
+                            copy.size = bytes.size.toLong()
+                            copy.compressedSize = bytes.size.toLong()
+                            copy.crc = crc.value
                         }
                         target.putNextEntry(copy)
                         if (bytes.isNotEmpty()) target.write(bytes)
@@ -316,15 +352,18 @@ object StoredJars {
 // image uncompressed cuts >60 MB (IDE-169); macOS ships an unpacked .app bundle, so it keeps both deflated.
 val storePackageJars = !ditto.gradle.Packaging.TARGET_OS.startsWith("Mac")
 val jlinkCompress = if (storePackageJars) "zip-0" else "zip-9"
+/** The system and processor packaged for, as the toolkit's jars name them: the three dittoCODE is released for. */
+val packagePlatform = ditto.gradle.Packaging.TARGET_OS.let { if (it.startsWith("Windows")) "windows-x86_64" else if (it.startsWith("Mac")) "macos-aarch64" else "linux-x86_64" }
 tasks.named<Sync>("packageJars") {
     inputs.property("storePackageJars", storePackageJars)
     from(project(":ditto-ide").tasks.named("jdkParameterNamesJar"))
     from(project(":ditto-ide").tasks.named("rustAnalyzer"))
     from(slangd)
-    if (storePackageJars) {
-        val jarsDir = destinationDir
-        doLast { StoredJars.store(jarsDir) }
-    }
+    val jarsDir = destinationDir
+    val store = storePackageJars
+    val platform = packagePlatform
+    inputs.property("platform", platform)
+    doLast { PackedJars.pack(jarsDir, platform, store) }
 }
 
 /** dittoCODE's mark as its launcher wears it (ditto.ide.app.DittoCodeIcons), into build/icons. */
@@ -338,6 +377,9 @@ val dittoCodeIcons by tasks.registering(JavaExec::class) {
     jvmArgs("-Djava.awt.headless=true")
     outputs.dir(dir)
 }
+
+/** Where a package's Java finds the files [PackedJars] took out of its jars: beside them. */
+val editorFilesOption = "-Dditto.ide.files=\$APPDIR"
 
 val packageIde by tasks.registering(Exec::class) {
     description = "Packages dittoCODE with its own runtime into build/image/ditto-ide (jpackage)."
@@ -367,6 +409,7 @@ val packageIde by tasks.registering(Exec::class) {
     val javaOptions = ideJavaOptions
     val analyzer = rustAnalyzerProgram
     val shippedSlangd = slangdProgram
+    val filesOption = editorFilesOption
     val version = project.version.toString().removeSuffix("-SNAPSHOT")
     doFirst {
         files.delete(output.get().dir(imageName))
@@ -390,6 +433,7 @@ val packageIde by tasks.registering(Exec::class) {
             "--java-options", "-Dditto.ide.rustAnalyzer=\$APPDIR/$analyzer",
             // The slangd it ships, for Slang's problems (ditto.ide.slang.Slangd).
             "--java-options", "-Dditto.ide.slangd=\$APPDIR/$shippedSlangd",
+            "--java-options", filesOption,
             *ditto.gradle.Packaging.NATIVE_OPTIONS.flatMap { listOf("--java-options", it) }.toTypedArray(),
             "--add-modules", modules.joinToString(","),
             // jpackage's own jlink options, less the stripping of the commands, as java makes the class cache below.
@@ -585,6 +629,7 @@ val windowsImage by tasks.registering {
     val mainJar = "ditto-ide-app-${project.version}.jar"
     val analyzer = rustAnalyzerProgram
     val shippedSlangd = slangdProgram
+    val filesOption = editorFilesOption
     inputs.dir(lib).withPropertyName("jars")
     inputs.property("modules", modules)
     inputs.property("jlinkCompress", compress)
@@ -623,6 +668,7 @@ val windowsImage by tasks.registering {
             "-Dsun.java2d.d3d=false",
             "-Dditto.ide.rustAnalyzer=\$APPDIR/$analyzer",
             "-Dditto.ide.slangd=\$APPDIR/$shippedSlangd",
+            filesOption,
         ) + ditto.gradle.Packaging.NATIVE_OPTIONS
         app.resolve("ditto-ide.cfg").writeText(
             "[Application]\n" + classpath.joinToString("") { "app.classpath=\$APPDIR\\$it\n" } + "app.mainclass=ditto.ide.app.DittoCodeKt\n\n" +
@@ -639,6 +685,7 @@ val nativeImage by tasks.registering(Sync::class) {
     // names the jars and the Java options (ditto.ide.jvmPart, the host's JvmBeside); the single-file packaging adds the app's own options there.
     // Made across systems (a Windows package on Linux, -Dditto.package.os=Windows), its image is windowsImage's, not jpackage's.
     val across = ditto.gradle.Packaging.TARGET_OS != System.getProperty("os.name")
+    val filesOption = editorFilesOption
     val image = if (across) windowsImage.map { layout.buildDirectory.dir("image-windows").get() } else packageIde.map { layout.buildDirectory.dir("image/${ditto.gradle.Packaging.image("ditto-ide")}").get() }
     val appDirectory = ditto.gradle.Packaging.APP_DIRECTORY
     val os = ditto.gradle.Packaging.TARGET_OS
@@ -648,7 +695,8 @@ val nativeImage by tasks.registering(Sync::class) {
     // as its launcher, Contents/MacOS/ditto-ide: what Finder and the Dock show and start.
     val bundle = if (mac) "${ditto.gradle.Packaging.image("ditto-ide")}/" else ""
     val runtimeDirectory = if (windows) "runtime" else if (mac) "Contents/runtime" else "lib/runtime"
-    from(image.map { it.dir(appDirectory) }) { into("$bundle$appDirectory") }
+    // The editor's files are beside the program, for itself and for its Java, which is told so below.
+    from(image.map { it.dir(appDirectory) }) { into("$bundle$appDirectory"); exclude("ditto/**") }
     from(image.map { it.dir(runtimeDirectory) }) { into("$bundle$runtimeDirectory") }
     val archives = objects.newInstance<NativeArchives>().archives
     // toolkit-web beside the program, and on Windows what it finds the system's engine with.
@@ -688,6 +736,8 @@ val nativeImage by tasks.registering(Sync::class) {
         val beside = if (mac) "${bundle}Contents/MacOS" else ""
         dependsOn(":ditto-ide-program:linkReleaseExecutable${target.replaceFirstChar(Char::uppercase)}")
         from(project(":ditto-ide-program").layout.buildDirectory.dir("bin/$target/releaseExecutable")) {
+            // Its debug information, which nothing of dittoCODE reads: a crash report names functions from the program itself.
+            exclude("*.dSYM/**")
             rename("ditto-ide\\.kexe", "ditto-ide")
             if (mac) into(beside)
         }
@@ -729,10 +779,22 @@ val nativeImage by tasks.registering(Sync::class) {
     doLast {
         val from = image.get().asFile
         for (directory in listOf(appDirectory, runtimeDirectory)) {
-            from.resolve(directory).walkTopDown().filter { it.isFile }.forEach { source ->
+            // The editor's files, which are beside the program instead, are left out.
+            from.resolve(directory).walkTopDown().onEnter { it != from.resolve("$appDirectory/ditto") }.filter { it.isFile }.forEach { source ->
                 val copy = destinationDir.resolve(bundle + source.relativeTo(from).path).toPath()
                 Files.setLastModifiedTime(copy, Files.getLastModifiedTime(source.toPath()))
             }
+        }
+        val besideJars = destinationDir.resolve("$bundle$appDirectory").toPath()
+        val program = destinationDir.resolve(if (mac) "${bundle}Contents/MacOS" else "").toPath()
+        val options = besideJars.resolve("ditto-ide.cfg").toFile()
+        val placed = "-Dditto.ide.files=\$APPDIR/${besideJars.relativize(program).toString().replace('\\', '/')}"
+        val said = options.readText()
+        check(filesOption in said) { "$options does not say where the editor's files are" }
+        options.writeText(said.replace(filesOption, placed))
+        for (file in from.resolve("$appDirectory/ditto").walkTopDown().filter { it.isFile }) {
+            val beside = program.resolve(file.relativeTo(from.resolve(appDirectory)).path)
+            check(Files.isRegularFile(beside) && Files.mismatch(beside, file.toPath()) == -1L) { "the program has no $beside as its Java's jars had it" }
         }
         if (classCache != null) {
             check(classCache.length() > 0) { "no class cache: $classCache" }
