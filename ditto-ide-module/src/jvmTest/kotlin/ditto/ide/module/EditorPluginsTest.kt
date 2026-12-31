@@ -75,26 +75,31 @@ class EditorPluginsTest {
         }
     }
 
-    /** A library a plugin brings is its own, whichever version of it the program uses; the host's API is the program's. */
+    /** A library a plugin brings is its own, whichever version of it the program uses. The host's API, Compose and Kotlin's library are the program's even where it brings them: its editor is drawn with them. */
     @Test
     fun aPluginsOwnLibraryIsNotTheProgramsAndTheApiIsShared() {
         val root = Files.createTempDirectory("editor-plugins")
+        val shared = listOf(
+            EditorModuleApi::class, EditorDocument::class, FilePath::class, com.isycat.compose.ditto.DittoIcons::class,
+            androidx.compose.runtime.Composer::class, androidx.compose.ui.Modifier::class, androidx.compose.foundation.layout.Arrangement::class,
+            org.jetbrains.skia.Canvas::class, Function0::class, kotlin.Unit::class, kotlinx.coroutines.CoroutineScope::class,
+        ).map { it.java }
         try {
             val plugin = Files.createDirectory(root.resolve("well"))
             JarOutputStream(Files.newOutputStream(plugin.resolve("plugin.jar"))).use { jar ->
                 jar.putNextEntry(JarEntry("META-INF/services/${EditorExtension::class.java.name}"))
                 jar.write(RunsWell::class.java.name.encodeToByteArray())
-                for (type in listOf(RunsWell::class, Module::class, EditorModuleApi::class)) {
-                    val path = type.java.name.replace('.', '/') + ".class"
+                for (type in listOf(RunsWell::class.java, Module::class.java) + shared) {
+                    val path = type.name.replace('.', '/') + ".class"
                     jar.putNextEntry(JarEntry(path))
-                    jar.write(type.java.classLoader.getResourceAsStream(path)!!.use { it.readBytes() })
+                    jar.write(type.classLoader.getResourceAsStream(path)!!.use { it.readBytes() })
                 }
             }
             Files.writeString(plugin.resolve("package.json"), """{"name":"well","dittocode":{"editorJars":["plugin.jar"]}}""")
             val type = HostExtensions.of(editorExtensions(emptyList(), Plugins.read(listOf(root.filePath)))).typesFor(root.resolve("a.well").filePath).first()
             (type.javaClass.classLoader as URLClassLoader).use { loader ->
                 assertNotSame<Any>(RunsWell::class.java, type.javaClass)
-                assertSame<Any>(EditorModuleApi::class.java, loader.loadClass(EditorModuleApi::class.java.name))
+                for (type in shared) assertSame<Any>(type, loader.loadClass(type.name), type.name)
             }
         } finally {
             root.toFile().deleteRecursively()
