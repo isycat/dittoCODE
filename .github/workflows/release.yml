@@ -65,7 +65,7 @@ jobs:
             os: ${{ matrix.os }}
             system: ${{ matrix.system }}
             part: package
-            tasks: ':ditto-ide-app:singleIdeNative :ditto-ide-app:smokeIdeNative -Pversion=${{ needs.main.outputs.version }}'
+            tasks: ':ditto-ide-app:singleIdeNative :ditto-ide-app:smokeIdeNative -Pversion=${{ needs.main.outputs.version }} -PsingleFileLevel=19'
             analysis: true
             release: ${{ matrix.release }}
 
