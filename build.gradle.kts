@@ -11,6 +11,29 @@ plugins {
 
 val HOST_VERSION: String = libs.versions.editor.module.host.get()
 
+// On Windows the host keeps a program's temporary files in its product's home, not among AppData. A test's home must then
+// lie outside this repository: what a test writes there would else be found to belong to this build. It is emptied as a
+// test task starts.
+if (System.getProperty("os.name").startsWith("Windows")) subprojects {
+    val homes = File(System.getProperty("user.home"), ".dittocode/tests/$name")
+    // After each module's own settings of its tests, which these replace.
+    afterEvaluate {
+        tasks.withType<Test>().configureEach {
+            val home = homes.resolve(name)
+            doFirst { home.deleteRecursively() }
+            systemProperty("dittocode.preferences.home", home.absolutePath)
+        }
+        tasks.withType<org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeTest>().configureEach {
+            val home = homes.resolve(name)
+            doFirst {
+                home.deleteRecursively()
+                home.mkdirs()
+            }
+            for (variable in listOf("HOME", "USERPROFILE")) environment(variable, home.absolutePath)
+        }
+    }
+}
+
 allprojects {
     // Snapshots (kotl) are looked for anew in CI, which keeps Gradle's caches from run to run: there one stood for a day after
     // the next was published, so a run tested against a library that no longer was.
