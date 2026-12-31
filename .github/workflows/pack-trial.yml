@@ -1,0 +1,73 @@
+name: Pack trial
+on:
+    push:
+        branches: [ rbt/project-thread-qw28r9 ]
+permissions: {}
+jobs:
+    analysis:
+        uses: ./.github/workflows/analysis.yml
+        permissions:
+            contents: read
+            actions: read
+        with:
+            systems: '[{ "os": "ubuntu-latest", "system": "linux" }, { "os": "windows-latest", "system": "windows" }, { "os": "macos-latest", "system": "macos" }]'
+    pack:
+        name: ${{ matrix.system }}
+        needs: analysis
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - { os: windows-latest, system: windows }
+                    - { os: ubuntu-latest, system: linux }
+                    - { os: macos-latest, system: macos }
+        runs-on: ${{ matrix.os }}
+        timeout-minutes: 60
+        permissions:
+            contents: read
+        env:
+            MALLOC_ARENA_MAX: 2
+        steps:
+            - uses: actions/checkout@v4
+            - uses: actions/setup-java@v4
+              with:
+                  java-version: '21'
+                  distribution: 'temurin'
+            - uses: gradle/actions/setup-gradle@v4
+              with:
+                  cache-read-only: true
+            - if: runner.os == 'Linux'
+              run: sudo apt-get update && sudo apt-get install -y xvfb libegl1 libegl-mesa0
+            - if: runner.os == 'Windows'
+              shell: bash
+              run: .github/scripts/windows-opengl.sh
+            - uses: actions/download-artifact@v4
+              with:
+                  name: analysis-${{ matrix.system }}
+                  path: build/analysis
+            - name: Pack at both levels, start the smallest
+              shell: bash
+              env:
+                  TEMP: ${{ runner.temp }}
+                  TMP: ${{ runner.temp }}
+              run: |
+                  set -e
+                  args="-Pditto.ide.library=$(ls build/analysis/*) -Pditto.system=${{ matrix.system }} -Pversion=0.21.0"
+                  out=ditto-ide-app/build/package-native
+                  mkdir -p trial
+                  ./gradlew :ditto-ide-app:singleIdeNative $args
+                  if [ "$RUNNER_OS" != macOS ]; then
+                      for level in 9 19; do
+                          began=$(date +%s)
+                          ./gradlew :ditto-ide-app:singleIdeNative --rerun $args -PsingleFileLevel=$level
+                          echo "RESULT level $level: packed in $(($(date +%s) - began)) s"
+                          file=$(ls $out/ditto-ide $out/ditto-ide.exe 2>/dev/null || true)
+                          cp $file trial/level$level-$(basename $file)
+                      done
+                      for f in trial/*; do echo "RESULT $f: $(wc -c < $f) bytes"; done
+                  fi
+                  ./gradlew :ditto-ide-app:smokeIdeNative $args -PsingleFileLevel=19
+                  echo "RESULT level 19 program passed the smoke test"
+                  if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a python3 .github/pack-trial/start.py trial/level9-ditto-ide trial/level19-ditto-ide; fi
+                  if [ "$RUNNER_OS" = Windows ]; then python .github/pack-trial/start.py trial/level9-ditto-ide.exe trial/level19-ditto-ide.exe; fi
+                  if [ "$RUNNER_OS" = macOS ]; then echo "RESULT $(du -sk $out/ditto-ide.app | cut -f1) kB bundle; the level does not apply on macOS"; fi
