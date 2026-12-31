@@ -1,0 +1,33 @@
+name: Size trial
+on:
+    push:
+        branches: [ rbt/project-thread-e1oy6e ]
+        paths: [ .github/size-trial/run.txt ]
+permissions:
+    contents: read
+    actions: read
+jobs:
+    compare:
+        runs-on: windows-latest
+        timeout-minutes: 75
+        defaults:
+            run:
+                shell: bash
+        steps:
+            - uses: actions/checkout@v4
+            - uses: actions/setup-java@v4
+              with: { java-version: '21', distribution: 'temurin' }
+            - name: OpenGL
+              run: .github/scripts/windows-opengl.sh
+            - name: Compare
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: |
+                  gh release download release-0.20.0 --pattern ditto-ide.exe --dir "$RUNNER_TEMP/old"
+                  while read -r label run; do
+                      gh run download "$run" -n ditto-ide-windows --dir "$RUNNER_TEMP/$label"
+                      echo "$label is $(cat "$RUNNER_TEMP/$label/commit.txt")"
+                  done < .github/size-trial/run.txt
+                  pip install psutil
+                  t=$(cygpath -m "$RUNNER_TEMP")
+                  python .github/size-trial/compare.py 3 . ditto-ide/src/commonMain/kotlin/ditto/ide/code/CodeView.kt "0.20.0=$t/old/ditto-ide.exe" "dev=$t/dev/ditto-ide.exe" "cut=$t/cut/ditto-ide.exe"
