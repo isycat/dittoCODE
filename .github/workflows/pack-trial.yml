@@ -10,7 +10,7 @@ jobs:
             contents: read
             actions: read
         with:
-            systems: '[{ "os": "ubuntu-latest", "system": "linux" }, { "os": "windows-latest", "system": "windows" }, { "os": "macos-latest", "system": "macos" }]'
+            systems: '[{ "os": "ubuntu-latest", "system": "linux" }, { "os": "windows-latest", "system": "windows" }]'
     pack:
         name: ${{ matrix.system }}
         needs: analysis
@@ -20,7 +20,6 @@ jobs:
                 include:
                     - { os: windows-latest, system: windows }
                     - { os: ubuntu-latest, system: linux }
-                    - { os: macos-latest, system: macos }
         runs-on: ${{ matrix.os }}
         timeout-minutes: 60
         permissions:
@@ -57,12 +56,12 @@ jobs:
                   mkdir -p trial
                   ./gradlew :ditto-ide-app:singleIdeNative $args
                   if [ "$RUNNER_OS" != macOS ]; then
-                      for level in 9 19; do
+                      program=$out/ditto-ide; if [ "$RUNNER_OS" = Windows ]; then program=$out/ditto-ide.exe; fi
+                      for level in 9 19 9 19; do
                           began=$(date +%s)
                           ./gradlew :ditto-ide-app:singleIdeNative --rerun $args -PsingleFileLevel=$level
-                          echo "RESULT level $level: packed in $(($(date +%s) - began)) s"
-                          file=$(ls $out/ditto-ide $out/ditto-ide.exe 2>/dev/null || true)
-                          cp $file trial/level$level-$(basename $file)
+                          echo "RESULT level $level: repacked in $(($(date +%s) - began)) s"
+                          cp $program trial/level$level-$(basename $program)
                       done
                       for f in trial/*; do echo "RESULT $f: $(wc -c < $f) bytes"; done
                   fi
