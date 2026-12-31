@@ -26,6 +26,11 @@ seam image-clipboard = ditto-ide/src/mingwX64Main/kotlin/ditto/ide/code/Clipboar
 seam file-clipboard = ditto-ide-module/src/composeNativeMain/kotlin/ditto/ide/module/FileClipboard.composeNative.kt ditto-ide-module/src/macosMain/kotlin/ditto/ide/module/FileClipboard.macos.kt
 covers file-clipboard linux windows
 
+# What an earlier dittoCODE kept in Windows' AppData, taken out as the native program starts (OldDocumentIconTest). Linux
+# and macOS never had anything left to take. Untested on Windows: its registry calls with the old file there.
+seam old-document-icon = ditto-ide-program/src/mingwX64Main/kotlin/ditto/ide/app/OldDocumentIcon.mingw.kt ditto-ide-program/src/linuxX64Main/kotlin/ditto/ide/app/OldDocumentIcon.linux.kt ditto-ide-program/src/macosArm64Main/kotlin/ditto/ide/app/OldDocumentIcon.macos.kt
+untested old-document-icon windows
+
 # Whether a file may be written: POSIX's permissions on Linux and macOS, the read-only attribute on Windows (DiskWriteTest).
 seam read-only-files = ditto-ide/src/mingwX64Main/kotlin/ditto/ide/Disk.mingw.kt ditto-ide/src/linuxX64Main/kotlin/ditto/ide/Disk.linux.kt ditto-ide/src/macosMain/kotlin/ditto/ide/Disk.macos.kt
 
