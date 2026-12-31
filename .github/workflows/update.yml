@@ -1,0 +1,76 @@
+name: Update
+
+# Whether the dittoCODE people have updates itself to a release: the release before it is downloaded and updates itself off
+# GitHub, on every system. Run by a release once it is public (release.yml), or by hand for any two of them.
+
+on:
+    workflow_call:
+        inputs:
+            to: { required: true, type: string }
+            from: { required: false, type: string, default: '' }
+    workflow_dispatch:
+        inputs:
+            to: { description: 'The version to update to, which has to be the newest release', required: true, type: string }
+            from: { description: 'The version to update; without one, the release before', required: false, type: string, default: '' }
+
+permissions: {}
+
+jobs:
+    update:
+        name: ${{ matrix.system }}
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - { os: windows-latest, system: windows, program: ditto-ide.exe }
+                    - { os: ubuntu-latest, system: linux, program: ditto-ide }
+                    - { os: macos-latest, system: macos, program: ditto-ide-mac.zip }
+        runs-on: ${{ matrix.os }}
+        timeout-minutes: 90
+        permissions:
+            contents: read
+        defaults:
+            run:
+                shell: bash
+        steps:
+            - uses: actions/checkout@v4
+
+            - name: The release before
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  FROM: ${{ inputs.from }}
+                  TO: ${{ inputs.to }}
+                  PROGRAM: ${{ matrix.program }}
+              run: |
+                  if [ -z "$FROM" ]; then
+                      FROM=$({ gh release list --limit 100 --exclude-drafts --exclude-pre-releases --json tagName --jq '.[].tagName | ltrimstr("release-")'; echo "$TO"; } | sort -uV | grep -Fx -B 1 "$TO" | head -1)
+                  fi
+                  if [ "$FROM" = "$TO" ]; then echo "::error::there is no release before $TO"; exit 1; fi
+                  echo "$FROM updates to $TO"
+                  gh release download "release-$FROM" --pattern "$PROGRAM" --dir before
+                  if [ "$RUNNER_OS" = macOS ]; then ditto -x -k "before/$PROGRAM" before; else chmod +x "before/$PROGRAM"; fi
+
+            - name: A screen, and OpenGL
+              if: runner.os == 'Linux'
+              run: sudo apt-get update && sudo apt-get install -y xvfb libegl1 libegl-mesa0 libgl1-mesa-dri openbox xdotool imagemagick
+
+            - name: OpenGL
+              if: runner.os == 'Windows'
+              run: .github/scripts/windows-opengl.sh
+
+            - name: It updates itself
+              env:
+                  TO: ${{ inputs.to }}
+              run: |
+                  case "$RUNNER_OS" in
+                      Windows) python .github/scripts/update-check.py before/ditto-ide.exe "$TO" pictures ;;
+                      macOS) python3 .github/scripts/update-check.py before/ditto-ide.app "$TO" pictures ;;
+                      Linux) xvfb-run -a -s "-screen 0 1400x900x24" bash -c 'openbox & sleep 1; python3 .github/scripts/update-check.py before/ditto-ide "$TO" pictures' ;;
+                  esac
+
+            - uses: actions/upload-artifact@v4
+              if: always()
+              with:
+                  name: update-pictures-${{ matrix.system }}
+                  path: pictures
+                  retention-days: 14

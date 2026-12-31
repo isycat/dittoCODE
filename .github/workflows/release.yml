@@ -116,6 +116,16 @@ jobs:
                   done | sort | diff - held
                   gh release edit "$tag" --draft=false
 
+    # Off GitHub, as people's do, which nothing before the release can show. A failure here is one for the next release.
+    update:
+        name: The release before updates to it
+        needs: [ main, release ]
+        uses: ./.github/workflows/update.yml
+        permissions:
+            contents: read
+        with:
+            to: ${{ needs.main.outputs.version }}
+
     page:
         needs: main
         uses: ./.github/workflows/page.yml
