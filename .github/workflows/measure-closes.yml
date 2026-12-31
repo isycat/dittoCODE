@@ -1,0 +1,28 @@
+name: Measure closes
+on:
+    push:
+        branches: [ rbt/project-thread-c7baos ]
+        paths: [ "measure/closes.py", ".github/workflows/measure-closes.yml" ]
+permissions:
+    contents: read
+    actions: read
+jobs:
+    windows:
+        runs-on: windows-latest
+        strategy:
+            fail-fast: false
+            matrix:
+                mode: [ old, own, force ]
+        timeout-minutes: 40
+        steps:
+            - uses: actions/checkout@v4
+            - shell: bash
+              run: .github/scripts/windows-opengl.sh
+            - name: The program
+              shell: bash
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: gh run download 52955835948 -R "$GITHUB_REPOSITORY" -n ditto-ide-windows -D exe
+            - name: Starts
+              shell: bash
+              run: python -u measure/closes.py 8 3 ${{ matrix.mode }}
