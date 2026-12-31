@@ -15,17 +15,16 @@ class TitleBarPreferencesTest {
     }
 
     @Test
-    fun defaultsToProjectPipeDittoCodeWithCanonicalLavenderCode() {
+    fun defaultsToProjectPipeDittoCodeWithBoldCodeInTheAccent() {
         IdeTitleBar.load(null)
         assertTrue(IdeTitleBar.showProductName)
-        assertEquals(0xBCB1F1, DittoCodeBrand.ACCENT)
         val separator = Color(0xFF777777)
-        val accent = Color(0xFF000000 or DittoCodeBrand.ACCENT.toLong())
-        val text = IdeTitleBar.titleBarText("sample-project", separatorColor = separator)
+        val accent = Color(0xFF5A48A8)
+        val text = IdeTitleBar.titleBarText("sample-project", separatorColor = separator, accentColor = accent)
         assertEquals("sample-project | dittoCODE", text.text)
         val dittoStart = text.text.indexOf("ditto")
         val dittoSpan = text.spanStyles.first { it.start == dittoStart && it.end == dittoStart + 5 }
-        assertEquals(FontWeight.Bold, dittoSpan.item.fontWeight)
+        assertEquals(FontWeight.Normal, dittoSpan.item.fontWeight)
         val codeStart = text.text.indexOf("CODE")
         val codeSpan = text.spanStyles.first { it.start == codeStart && it.end == codeStart + 4 }
         assertEquals(accent, codeSpan.item.color)
@@ -37,18 +36,18 @@ class TitleBarPreferencesTest {
         IdeTitleBar.load(null)
         IdeTitleBar.chooseShowProductName(false)
         assertFalse(IdeTitleBar.showProductName)
-        val text = IdeTitleBar.titleBarText("sample-project", separatorColor = Color.Gray)
+        val text = IdeTitleBar.titleBarText("sample-project", separatorColor = Color.Gray, accentColor = Color.Blue)
         assertEquals("sample-project", text.text)
         assertTrue(text.spanStyles.isEmpty())
     }
 
     @Test
-    fun startPageShowsDittoCodeWithCanonicalLavenderCode() {
-        val accent = Color(0xFF000000 or DittoCodeBrand.ACCENT.toLong())
-        val text = IdeTitleBar.titleBarText(null, showProduct = false, separatorColor = Color.Gray)
+    fun startPageShowsDittoCodeWithBoldCodeInTheAccent() {
+        val accent = Color(0xFF5A48A8)
+        val text = IdeTitleBar.titleBarText(null, showProduct = false, separatorColor = Color.Gray, accentColor = accent)
         assertEquals("dittoCODE", text.text)
         val dittoSpan = text.spanStyles.first { it.start == 0 && it.end == 5 }
-        assertEquals(FontWeight.Bold, dittoSpan.item.fontWeight)
+        assertEquals(FontWeight.Normal, dittoSpan.item.fontWeight)
         val codeSpan = text.spanStyles.first { it.start == 5 && it.end == 9 }
         assertEquals(accent, codeSpan.item.color)
         assertEquals(FontWeight.Bold, codeSpan.item.fontWeight)

@@ -94,7 +94,7 @@ fun ActionPanel(
 
 /**
  * Find and replace over a text or a table, as a panel that floats at its right: what to look for, with its case, words
- * and regular expression toggles, how many matches and which, the steps between them, [more] of the view's own, and
+ * and regular expression toggles, once something is searched for how many matches and which and the steps between them, [more] of the view's own, and
  * where [replacement] is given, what to put and the two replaces. Each new [opened] gives the search field the keyboard,
  * its text selected to type over. [modifier] fills the view it is over ([ActionPanel]). [onKey] hears every key pressed in it first, but Escape only once no field has used it:
  * a field with something typed takes that back first. Tab goes from the search to the replacement, and Shift+Tab back.
@@ -138,11 +138,7 @@ private fun FoundPanel(
     ActionPanel("find", "Find and replace".loc, DittoIcons.Search, onClose, Modifier.escapesLast(onKey), modifier) {
         Column(Modifier.takesPointer(), Arrangement.spacedBy(Ditto.sizes.gap)) {
         AskedField(query, onQuery, placeholder, opened, count, Modifier.focusRequester(search), replacement?.let { { replace.requestFocus() } })
-        Row(Modifier.fillMaxWidth().height(32.dp), Arrangement.spacedBy(2.dp), Alignment.CenterVertically) {
-            CountText(count, Modifier.weight(1f))
-            IconButton(DittoIcons.KeyboardArrowUp, "Previous occurrence".loc, { onStep(false) }, keys = listOf("Shift", "Enter"))
-            IconButton(DittoIcons.KeyboardArrowDown, "Next occurrence".loc, { onStep(true) }, keys = listOf("Enter"))
-        }
+        CountRow(query, count, onStep)
         WrongText(count)
         more()
         if (replacement != null) {
@@ -163,6 +159,18 @@ private fun FoundPanel(
 private fun AskedField(
     query: State<FindQuery>, onQuery: (FindQuery) -> Unit, placeholder: String, opened: Int, count: State<FindCount>, modifier: Modifier, onTab: (() -> Unit)?,
 ) = QueryField(query.value, onQuery, placeholder, opened, count.value.working, modifier, onTab)
+
+/** How many matches and which, and the steps between them, once something is searched for. */
+@Composable
+private fun CountRow(query: State<FindQuery>, count: State<FindCount>, onStep: (forward: Boolean) -> Unit) {
+    val searched by remember(query) { derivedStateOf { query.value.text.isNotEmpty() } }
+    if (!searched) return
+    Row(Modifier.fillMaxWidth().height(32.dp), Arrangement.spacedBy(2.dp), Alignment.CenterVertically) {
+        CountText(count, Modifier.weight(1f))
+        IconButton(DittoIcons.KeyboardArrowUp, "Previous occurrence".loc, { onStep(false) }, keys = listOf("Shift", "Enter"))
+        IconButton(DittoIcons.KeyboardArrowDown, "Next occurrence".loc, { onStep(true) }, keys = listOf("Enter"))
+    }
+}
 
 @Composable
 private fun CountText(count: State<FindCount>, modifier: Modifier) {

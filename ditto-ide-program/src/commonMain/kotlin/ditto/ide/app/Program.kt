@@ -108,7 +108,7 @@ fun ideProgram(
         keyPresets = ditto.ide.keys.KeyPresets.forThisSystem,
         menu = { state -> listOf(MenuItem("Find in files…".loc, state.settings.keymap.label(ditto.ide.IdeKeys.of(ditto.ide.CODE_KEYS, ditto.ide.code.CodeEditor.FIND_IN_FILES)), Icons.Search, enabled = state.workspace != null) { IdeCode.of(state.documentContext).projectFind.open(null) }) },
         pages = pages,
-        titleBar = { state -> IdeTitleBar.titleBarText(state.workspace?.name, IdeTitleBar.showProductName, Theme.colors.textMuted) },
+        titleBar = { state -> IdeTitleBar.titleBarText(state.workspace?.name, IdeTitleBar.showProductName, Theme.colors.textMuted, Theme.colors.accent) },
         // No view of the IDE's fits a selection in.
         without = setOf(Command.FRAME),
         about = ProgramAbout(tagline(), DITTO_CODE_VERSION, mark, wordmark),

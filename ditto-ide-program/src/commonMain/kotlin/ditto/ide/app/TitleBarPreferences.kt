@@ -12,7 +12,7 @@ import androidx.compose.ui.text.withStyle
 import toolkit.files.Preferences
 
 /**
- * Title bar branding preference for dittoCODE: shows `<project> | dittoCODE` (with canonical lavender `CODE`)
+ * Title bar branding preference for dittoCODE: shows `<project> | dittoCODE` (`CODE` bold, in the theme's accent)
  * by default, or `<project>` alone when disabled in Preferences ▸ General ▸ Interface.
  */
 object IdeTitleBar {
@@ -37,14 +37,14 @@ object IdeTitleBar {
         store?.write(KEY, shown.toString())
     }
 
-    /** Formats the title bar text: `<project> | dittoCODE` (bold, canonical lavender `CODE`) when enabled, or `<project>` when off. */
+    /** Formats the title bar text: `<project> | dittoCODE` ("ditto" at 400, "CODE" at 700 in [accentColor]) when enabled, or `<project>` when off. */
     fun titleBarText(
         projectName: String?,
         showProduct: Boolean = showProductName,
         separatorColor: Color,
-        accentColor: Color = Color(0xFF000000 or DittoCodeBrand.ACCENT.toLong()),
+        accentColor: Color,
     ): AnnotatedString = buildAnnotatedString {
-        val brand = SpanStyle(fontWeight = FontWeight.Bold)
+        val brand = SpanStyle(fontWeight = FontWeight.Normal)
         val accent = SpanStyle(color = accentColor, fontWeight = FontWeight.Bold)
         if (projectName != null) {
             append(projectName)

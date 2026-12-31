@@ -2,7 +2,12 @@ package ditto.ide
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.v2.runComposeUiTest
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.runBlocking
 import ditto.ide.code.CodeEditor
 import ditto.ide.code.CodeFont
@@ -53,5 +58,26 @@ class EditorFindPanelTest {
                 CodeScene.captures?.let { scene.save(image, it.resolve("find-panel-$name.png")) }
             }
         }
+    }
+
+    /** With nothing typed the panel ends at its field: no count, and no steps between matches standing alone. */
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun theCountAndItsStepsShowOnceSomethingIsSearchedFor() = runComposeUiTest {
+        val editor = CodeEditor("one two one", Language.forFile("x.txt"))
+        val find = FindState(editor).also { it.open(replace = false) }
+        setContent { Box(Modifier.size(900.dp, 400.dp)) { EditorFindPanel(find, editor) {} } }
+        val steps = listOf("Previous occurrence", "Next occurrence")
+        for (step in steps) onNodeWithContentDescription(step).assertDoesNotExist()
+        find.change(FindQuery("one"))
+        waitForIdle()
+        for (step in steps) onNodeWithContentDescription(step).assertExists()
+        // Nothing found is still an answer.
+        find.change(FindQuery("three"))
+        waitForIdle()
+        for (step in steps) onNodeWithContentDescription(step).assertExists()
+        find.change(FindQuery(""))
+        waitForIdle()
+        for (step in steps) onNodeWithContentDescription(step).assertDoesNotExist()
     }
 }
