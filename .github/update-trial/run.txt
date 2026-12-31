@@ -1,3 +1,0 @@
-windows-latest windows next now
-ubuntu-latest linux next now
-macos-latest macos next now
