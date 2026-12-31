@@ -12,8 +12,9 @@ jobs:
         strategy:
             fail-fast: false
             matrix:
-                mode: [ old, own, force ]
-        timeout-minutes: 40
+                mode: [ old, own ]
+                copy: [ 1, 2, 3, 4 ]
+        timeout-minutes: 45
         steps:
             - uses: actions/checkout@v4
             - shell: bash
@@ -25,4 +26,4 @@ jobs:
               run: gh run download 52955835948 -R "$GITHUB_REPOSITORY" -n ditto-ide-windows -D exe
             - name: Starts
               shell: bash
-              run: python -u measure/closes.py 8 3 ${{ matrix.mode }}
+              run: python -u measure/closes.py 30 3 ${{ matrix.mode }}
