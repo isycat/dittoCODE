@@ -22,6 +22,8 @@ skiko = "0.156.1"
 slf4j = "2.0.17"
 # The editor module host and its toolkit (https://github.com/isycat/ditto-editor-module-host).
 editor-module-host = "0.66.0"
+# The oldest host whose plugins dittoCODE runs (docs/plugins.md). It moves only with a new major version of the plugin API.
+plugin-api-oldest = "0.64.0"
 
 [libraries]
 kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "kotlinx-serialization" }
@@ -64,6 +66,8 @@ ktlint-ruleset-standard = { module = "com.pinterest.ktlint:ktlint-ruleset-standa
 slf4j-nop = { module = "org.slf4j:slf4j-nop", version.ref = "slf4j" }
 editor-module-api = { module = "com.isycat:editor-module-api", version.ref = "editor-module-host" }
 editor-module-bridge = { module = "com.isycat:editor-module-bridge", version.ref = "editor-module-host" }
+plugin-api-oldest = { module = "com.isycat:editor-module-api-ui", version.ref = "plugin-api-oldest" }
+kotlin-abi-tools = { module = "org.jetbrains.kotlin:abi-tools", version.ref = "kotlin" }
 editor-module-api-ui = { module = "com.isycat:editor-module-api-ui", version.ref = "editor-module-host" }
 editor-module-host = { module = "com.isycat:editor-module-host", version.ref = "editor-module-host" }
 editor-module-frame = { module = "com.isycat:editor-module-frame", version.ref = "editor-module-host" }

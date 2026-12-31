@@ -16,6 +16,7 @@ import java.util.jar.JarOutputStream
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotSame
+import kotlin.test.assertSame
 import toolkit.files.FilePath
 import toolkit.files.filePath
 import toolkit.text.SourceText
@@ -57,7 +58,7 @@ class EditorPluginsTest {
     fun pluginsOfAnotherVersionAreNamedAndTheOthersRun() {
         val root = Files.createTempDirectory("editor-plugins")
         try {
-            for ((name, module) in listOf("api" to OtherApi::class, "gone" to CallsWhatIsGone::class, "well" to RunsWell::class)) {
+            for ((name, module) in listOf("api" to NewerApi::class, "before" to OlderApi::class, "gone" to CallsWhatIsGone::class, "well" to RunsWell::class)) {
                 val plugin = Files.createDirectory(root.resolve(name))
                 JarOutputStream(Files.newOutputStream(plugin.resolve("plugin.jar"))).use { jar ->
                     jar.putNextEntry(JarEntry("META-INF/services/${EditorExtension::class.java.name}"))
@@ -67,15 +68,45 @@ class EditorPluginsTest {
             }
             val leftOut = mutableMapOf<String, String?>()
             val extensions = HostExtensions.of(editorExtensions(listOf(IdeModule()), Plugins.read(listOf(root.filePath))) { plugin, failure -> leftOut[plugin.name] = failure.message })
-            assertEquals(mapOf<String, String?>("api" to "Incompatible editor API 99.0", "gone" to "the host's method is gone"), leftOut)
+            assertEquals(mapOf<String, String?>("api" to "Incompatible editor API 99.0, newer than ${EditorModuleApi.VERSION}", "before" to "Incompatible editor API -1.0", "gone" to "the host's method is gone"), leftOut)
             assertEquals(listOf("well", "ditto.ide.code"), extensions.typesFor(root.resolve("a.well").filePath).map { it.id })
         } finally {
             root.toFile().deleteRecursively()
         }
     }
 
-    class OtherApi : Module("api") {
+    /** A library a plugin brings is its own, whichever version of it the program uses; the host's API is the program's. */
+    @Test
+    fun aPluginsOwnLibraryIsNotTheProgramsAndTheApiIsShared() {
+        val root = Files.createTempDirectory("editor-plugins")
+        try {
+            val plugin = Files.createDirectory(root.resolve("well"))
+            JarOutputStream(Files.newOutputStream(plugin.resolve("plugin.jar"))).use { jar ->
+                jar.putNextEntry(JarEntry("META-INF/services/${EditorExtension::class.java.name}"))
+                jar.write(RunsWell::class.java.name.encodeToByteArray())
+                for (type in listOf(RunsWell::class, Module::class, EditorModuleApi::class)) {
+                    val path = type.java.name.replace('.', '/') + ".class"
+                    jar.putNextEntry(JarEntry(path))
+                    jar.write(type.java.classLoader.getResourceAsStream(path)!!.use { it.readBytes() })
+                }
+            }
+            Files.writeString(plugin.resolve("package.json"), """{"name":"well","dittocode":{"editorJars":["plugin.jar"]}}""")
+            val type = HostExtensions.of(editorExtensions(emptyList(), Plugins.read(listOf(root.filePath)))).typesFor(root.resolve("a.well").filePath).first()
+            (type.javaClass.classLoader as URLClassLoader).use { loader ->
+                assertNotSame<Any>(RunsWell::class.java, type.javaClass)
+                assertSame<Any>(EditorModuleApi::class.java, loader.loadClass(EditorModuleApi::class.java.name))
+            }
+        } finally {
+            root.toFile().deleteRecursively()
+        }
+    }
+
+    class NewerApi : Module("api") {
         override val apiVersion = "99.0"
+    }
+
+    class OlderApi : Module("before") {
+        override val apiVersion = "-1.0"
     }
 
     class CallsWhatIsGone : Module("gone") {

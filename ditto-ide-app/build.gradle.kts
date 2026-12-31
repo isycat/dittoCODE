@@ -53,6 +53,7 @@ dependencies {
     runtimeOnly(libs.editor.module.bridge)
     testImplementation(kotlin("test"))
     testImplementation(project(":ditto-ide-testing"))
+    testImplementation(libs.kotlin.abi.tools)
     runtimeOnly(libs.skiko.windows)
     runtimeOnly(libs.skiko.linux)
     runtimeOnly(libs.skiko.macos.x64)
@@ -808,9 +809,21 @@ signReleaseTask(
     files = rootProject.layout.projectDirectory.dir(providers.gradleProperty("release.dir")),
 )
 
-/** The plugin the smoke test installs (src/smokePlugin): an editor of its own, compiled as a plugin is, against the program and never part of it. */
-val smokePlugin: SourceSet by sourceSets.creating {
-    compileClasspath += sourceSets.main.get().compileClasspath
+/**
+ * The plugin the smoke test installs (src/smokePlugin): an editor of its own, never part of the program. It is compiled
+ * against the oldest plugin API dittoCODE runs, so the program that ships must run a plugin that was never rebuilt.
+ */
+val smokePlugin: SourceSet by sourceSets.creating
+dependencies { "smokePluginCompileOnly"(libs.plugin.api.oldest) }
+
+// What PluginApiTest compares: the plugin API as that oldest plugin was compiled against it, and as this program has it.
+tasks.named<Test>("test") {
+    val oldest: FileCollection = smokePlugin.compileClasspath
+    val current: FileCollection = sourceSets.main.get().runtimeClasspath
+    inputs.files(oldest).withPropertyName("oldestPluginApi").withNormalizer(ClasspathNormalizer::class)
+    jvmArgumentProviders += CommandLineArgumentProvider {
+        listOf("-Dditto.plugin.api.oldest=${oldest.asPath}", "-Dditto.plugin.api.current=${current.asPath}")
+    }
 }
 
 val smokePluginJar by tasks.registering(Jar::class) {

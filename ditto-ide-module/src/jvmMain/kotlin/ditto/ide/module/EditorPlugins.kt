@@ -15,7 +15,7 @@ import toolkit.files.path
 
 /**
  * Editor extensions for a JVM host. Each trusted plugin has its own dependencies and shares the host's API. One that this
- * program cannot run, as one built for another version of the host may be, is left out and [leftOut] told why; the others run.
+ * program cannot run is left out and [leftOut] told why ([NewerPluginApi] where the program is the older); the others run.
  */
 fun editorExtensions(
     installed: List<EditorExtension> = ServiceLoader.load(EditorExtension::class.java).toList(),
@@ -42,7 +42,10 @@ fun editorExtensions(
             val added = mutableSetOf<String>()
             for (module in modules) {
                 require(module.id !in ids && added.add(module.id)) { "Duplicate editor module ${module.id}" }
-                require(EditorModuleApi.runs(module.apiVersion)) { "Incompatible editor API ${module.apiVersion}" }
+                if (!EditorModuleApi.runs(module.apiVersion)) {
+                    if (isNewer(module.apiVersion)) throw NewerPluginApi(module.apiVersion)
+                    throw IllegalArgumentException("Incompatible editor API ${module.apiVersion}")
+                }
             }
             ids.addAll(added)
             modules.mapTo(this) { InstalledPlugin(it) { failure -> leftOut(plugin, failure) } }
@@ -55,6 +58,15 @@ fun editorExtensions(
             loader?.close()
         }
     }
+}
+
+/** A plugin built for a newer plugin API, [version], than the program's: the program needs an update, not the plugin. */
+class NewerPluginApi(version: String) : IllegalArgumentException("Incompatible editor API $version, newer than ${EditorModuleApi.VERSION}")
+
+private fun isNewer(version: String): Boolean {
+    fun numbers(text: String) = text.split('.').map { it.toIntOrNull() ?: 0 }
+    val (its, own) = numbers(version) to numbers(EditorModuleApi.VERSION)
+    return compareValuesBy(its, own, { it.getOrElse(0) { 0 } }, { it.getOrElse(1) { 0 } }) > 0
 }
 
 /** Says that [plugin]'s editors are left out, and why. */
@@ -73,8 +85,36 @@ private class InstalledPlugin(private val module: EditorExtension, private val f
     }
 }
 
+/**
+ * A plugin's classes: the API it shares with the program from the program alone ([SHARED]), and every other library from the
+ * plugin's own jars where it brings one. So no library the program happens to use, at whatever version, takes the place of the plugin's.
+ */
 private class EditorLoader(urls: Array<URL>) : URLClassLoader(urls, EditorExtension::class.java.classLoader) {
+    override fun loadClass(name: String, resolve: Boolean): Class<*> {
+        if (SHARED.any(name::startsWith)) return super.loadClass(name, resolve)
+        synchronized(getClassLoadingLock(name)) {
+            val own = findLoadedClass(name) ?: try {
+                findClass(name)
+            } catch (_: ClassNotFoundException) {
+                null
+            } ?: return super.loadClass(name, resolve)
+            if (resolve) resolveClass(own)
+            return own
+        }
+    }
+
+    override fun getResource(name: String): URL? = findResource(name) ?: super.getResource(name)
+
     // The parent has already supplied its extensions.
     override fun getResources(name: String) =
         if (name == "META-INF/services/${EditorExtension::class.java.name}") findResources(name) else super.getResources(name)
 }
+
+/**
+ * What every plugin has from the program (docs/plugins.md): Java, the host and its toolkit, Compose with what it draws through,
+ * Kotlin's library and coroutines; and the two libraries whose native code a process loads once, LWJGL and JNA.
+ */
+private val SHARED = listOf(
+    "java.", "javax.", "sun.", "jdk.", "com.isycat.", "toolkit.", "androidx.", "org.jetbrains.compose.", "org.jetbrains.skia.",
+    "org.jetbrains.skiko.", "kotlin.", "kotlinx.coroutines.", "org.lwjgl.", "com.sun.jna.",
+)
