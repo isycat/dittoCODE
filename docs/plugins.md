@@ -34,9 +34,33 @@ Each must have a public no-argument constructor, a unique module ID and a compat
 Each plugin shares the host API and gets a separate class loader. Register a `FileDocumentType` with
 `host.files` to open a file inside the host before the text editor tries it. No language declaration is required.
 
-An editor is built against one version of the host. In a dittoCODE with another one it may not load: dittoCODE and the
-other plugins run on, and opening one of its files says that the plugin needs a newer version of its own. An update of
-dittoCODE brings no new plugins, so publish yours again when the host's version changes.
+### Built once, runs in every later version
+
+Compile a plugin's editor against `com.isycat:editor-module-api-ui` at the host version of the oldest dittoCODE it is for,
+0.64.0 or newer. It then runs in every later dittoCODE without a rebuild, on Windows, Linux and macOS: the native program and
+the JVM one load the same jar. Publish it anew when it changes, not when dittoCODE or the host does.
+
+What a plugin may call, and gets from the program:
+
+- The plugin API: `editor-module-api`, `editor-module-api-ui`, `toolkit-model`, `toolkit-files`, `toolkit-text`,
+  `toolkit-widgets`, `toolkit-app-shell` and the design's parts, `compose-lib-ditto`. Take them all at the version
+  `editor-module-api-ui` brings. What any of these modules offers stays in every later one. `PluginApiTest` compares them
+  with the oldest host (`plugin-api-oldest` in `gradle/libs.versions.toml`), and Build fails where something went. The
+  smoke test's plugin is compiled against that oldest host, and the program that ships must open its file.
+- Kotlin's standard library, coroutines, and Compose with Skiko. These keep old compiled code running by their makers' own rules;
+  what Compose marks experimental or internal may go in any version.
+- LWJGL and JNA, whose native code a process loads once: a plugin's further LWJGL modules must be of the program's LWJGL version.
+
+Everything else a plugin uses it brings in its own directory, and its own copy is the one it gets, whatever version the program
+has. It sees the program's other classes too (the host's window, dittoCODE's editors, the Kotlin compiler), but they change in any
+version: a plugin that calls them is tied to the versions it was tried with.
+
+Bring no jar of the plugin API, Compose, Kotlin's library or LWJGL's core: the program's are used, and yours only make the plugin
+larger. Name them `compileOnly` in the build.
+
+`apiVersion = EditorModuleApi.VERSION` keeps the version the plugin was compiled against. A plugin that cannot run keeps no other
+from running, and opening one of its files says which of the two needs an update. A break of the plugin API takes a new major version
+of it, and is the only time that every plugin has to be built again.
 
 ## The directory
 

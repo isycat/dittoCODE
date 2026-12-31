@@ -12,9 +12,11 @@ import com.isycat.editormodule.Command
 import com.isycat.editormodule.Log
 import com.isycat.editormodule.extension.DocumentContext
 import com.isycat.editormodule.extension.EditorDocument
+import com.isycat.editormodule.frame.EditorBounds
 import com.isycat.editormodule.frame.EmbeddedKey
 import com.isycat.editormodule.frame.JvmDocumentService
 import com.isycat.editormodule.host.HOST_COMMANDS
+import ditto.ide.module.NewerPluginApi
 import ditto.ide.module.sayLeftOut
 import ditto.ide.plugins.Plugin
 import ditto.ide.plugins.Plugins
@@ -87,9 +89,22 @@ class JvmPluginDocuments : JvmDocumentService() {
         error("No installed editor accepted ${file.name}")
     }
 
-    /** What the person reads where [plugin] was made for another version of dittoCODE, as after an update, which brings no plugin with it. */
-    private fun doesNotRun(plugin: Plugin?, failure: Throwable) =
-        IllegalStateException("the plugin {plugin} does not run in this version of {program}: it needs a newer version of its own".loc("plugin" to plugin?.name, "program" to product.name), failure)
+    /** What it shows is first drawn as it is placed, and a plugin may only then call what this version has not. */
+    override suspend fun place(handle: Long, bounds: EditorBounds?) = try {
+        super.place(handle, bounds)
+    } catch (failure: LinkageError) {
+        throw IllegalStateException("it and this version of {program} do not fit, one of them needs an update".loc("program" to product.name), failure)
+    }
+
+    /** What the person reads where [plugin] was made for another version of dittoCODE: which of the two needs an update, where that is known. */
+    private fun doesNotRun(plugin: Plugin?, failure: Throwable): Exception {
+        val said = when (failure) {
+            is NewerPluginApi -> "the plugin {plugin} needs a newer version of {program}"
+            is LinkageError -> "the plugin {plugin} does not run in this version of {program}: one of them needs an update"
+            else -> "the plugin {plugin} does not run in this version of {program}: it needs a newer version of its own"
+        }
+        return IllegalStateException(said.loc("plugin" to plugin?.name, "program" to product.name), failure)
+    }
 
     @Composable
     override fun Content(document: EditorDocument) {

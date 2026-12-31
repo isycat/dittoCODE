@@ -1,10 +1,13 @@
 package ditto.ide.smoke
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import com.isycat.compose.ditto.DittoIcons
+import com.isycat.compose.ditto.MenuButton
 import com.isycat.editormodule.extension.DocumentContext
 import com.isycat.editormodule.extension.EditorDocument
 import com.isycat.editormodule.extension.EditorExtension
@@ -15,6 +18,7 @@ import java.io.File
 import toolkit.files.FilePath
 import toolkit.text.SourceText
 import toolkit.ui.Icons
+import toolkit.ui.Label
 import toolkit.ui.model.DocumentHistory
 
 /**
@@ -47,9 +51,14 @@ private class SmokeDocument(override val file: FilePath) : EditorDocument {
 
     @Composable
     override fun Content(modifier: Modifier) {
-        Canvas(modifier.fillMaxSize()) {
-            drawRect(Color.Green)
-            File("${file.text}.drawn").writeText("${size.width} x ${size.height}")
+        // The host's parts and the design's as a plugin calls them, compiled in it: they are here as it was built, or it fails.
+        Column(modifier) {
+            Label(title)
+            MenuButton("Menu", DittoIcons.CloudDownload, entries = { emptyList() })
+            Canvas(Modifier.fillMaxSize()) {
+                drawRect(Color.Green)
+                File("${file.text}.drawn").writeText("${size.width} x ${size.height}")
+            }
         }
     }
 }

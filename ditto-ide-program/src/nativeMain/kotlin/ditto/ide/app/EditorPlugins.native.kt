@@ -34,7 +34,7 @@ internal object EditorPlugins : EditorExtension, FileDocumentType {
     override suspend fun open(context: DocumentContext, file: FilePath): EditorDocument {
         val documents = withContext(Dispatchers.IO) { service }
         return EmbeddedDocument.open(documents, file, context.workspace, context.scope) {
-            context.log.error("Editor failed for ${file.name}, which the plugin ${Plugins.all.firstOrNull { plugin -> plugin.edits(file) }?.name} opens", it)
+            context.log.error("Editor failed for ${file.name}, which the plugin ${Plugins.all.firstOrNull { plugin -> plugin.edits(file) }?.name} opens: ${it.message}", it)
         }
     }
 
