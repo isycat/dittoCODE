@@ -57,6 +57,8 @@ dependencyResolutionManagement {
 // (ditto-ide-module), and the standalone dittoCODE (ditto-ide-app).
 include(":ditto-commonmark")
 include(":ditto-ide")
+// The Kotlin analysis and the Gradle model, apart from the editor.
+include(":ditto-ide-analysis")
 // Markdown's and Slang's language modules, on the code editors (IDE-137).
 include(":ditto-ide-markdown")
 include(":ditto-ide-slang")

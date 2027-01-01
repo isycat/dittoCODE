@@ -126,7 +126,7 @@ class KotlinDocumentAnalysis internal constructor(
 
     override val structure: suspend () -> List<StructureNode> = {
         val text = editor.text
-        analyses.structure(document.file.name, text)
+        analyses.structure(document.file.name, text).map(::structureNode)
     }
 
     override val goToImplementation: (Place) -> Unit = queries.goToImplementation

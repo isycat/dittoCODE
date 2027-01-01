@@ -48,7 +48,7 @@ class FileStructureTest {
                 "C Square @2:6", "  p side: Double @2:17", "  f area(): Double @3:8", "  O Companion @8:14", "    p UNIT @9:18",
                 "f List<Square>.total(Double, Int): Double @13:17", "p origin: Int @15:4", "T Squares = List<Square> @16:10",
             ),
-            lines(KotlinStructure.of("Shapes.kt", shapes)),
+            lines(KotlinStructure.of("Shapes.kt", shapes).map(::structureNode)),
         )
     }
 

@@ -1,6 +1,6 @@
 # Kotlin in the page
 
-dittoCODE's page has the desktop's own Kotlin analysis: `ditto-ide-kotlin-web` compiles ditto-ide's JVM code (`KotlinColouring`
+dittoCODE's page has the desktop's own Kotlin analysis: `ditto-ide-kotlin-web` compiles ditto-ide-analysis' JVM code (`KotlinColouring`
 and all it gives, Kotlin's folding, ktlint and Go to Symbol) to WebAssembly with GraalVM, by the Gradle plugin of
 [kotlin-compiler-multiplatform](https://github.com/isycat/kotlin-compiler-multiplatform), whose README says what a browser needs
 to run it. It runs in a worker, which starts with the first Kotlin file.

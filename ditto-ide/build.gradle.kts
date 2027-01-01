@@ -15,8 +15,8 @@ plugins {
 
 // The code editors: what the IDE as an editor module (ditto-ide-module) and dittoCODE (ditto-ide-app) are built on.
 // Common code builds for the JVM and natively (Linux, Windows, macOS), so dittoCODE can run as a native program
-// (IDE-NATIVE-START); the JVM-only parts (the Kotlin analysis, the Gradle model, ktlint, the language servers' processes)
-// stay in jvmMain, which a native program reaches through the module bridge.
+// (IDE-NATIVE-START); the Kotlin analysis, the Gradle model and ktlint are ditto-ide-analysis', on the JVM alone, which a
+// native program reaches through the module bridge.
 kotlin {
     jvmToolchain(21)
     jvm()
@@ -47,6 +47,8 @@ kotlin {
     sourceSets {
         commonMain.dependencies {
             api(libs.toolkit.files)
+            // What the editor and its languages' analyses say to each other, and the Kotlin analysis itself on the JVM.
+            api(project(":ditto-ide-analysis"))
             // The keys and keymap every program on the host shares: the code editors' keys are declared and run through them.
             api(libs.toolkit.app.shell)
             // The widgets and theme the code views draw with, and with them the ditto design standard's parts
@@ -84,32 +86,9 @@ kotlin {
             api(libs.editor.module.bridge)
         }
         jvmMain.dependencies {
-            // The services a host in another runtime calls (KotlinChecks), implemented here (JvmKotlinChecks).
-            implementation(project(":ditto-ide-services"))
             api(libs.toolkit.ui)
             implementation(libs.compose.foundation)
             implementation(libs.kotlinx.coroutines.swing)
-            // Kotlin resolved by the Kotlin compiler's K2 frontend, for IntelliJ's semantic colours.
-            implementation(libs.kotlin.compiler)
-            // Particle effects are Kotlin scripts, which the frontend reads through its scripting plugin.
-            implementation(libs.kotlin.scripting.compiler)
-            // Gradle builds read as IntelliJ reads them, through Gradle's Tooling API (ditto.ide.gradle), and their Kotlin
-            // scripts analysed as Gradle compiles them: with the SAM-with-receiver and assignment plugins its Kotlin DSL turns on.
-            implementation(libs.gradle.tooling.api)
-            implementation(libs.kotlin.sam.with.receiver.compiler)
-            implementation(libs.kotlin.assignment.compiler)
-            // Kotlin's own compiler plugins that code is resolved or checked with, at the analysis' version, in place of a
-            // build's own, which fits its compiler (ditto.ide.code.kotlin.CompilerPlugins). Any other is loaded as built.
-            implementation(libs.kotlin.serialization.compiler)
-            implementation(libs.kotlin.compose.compiler)
-            implementation(libs.kotlin.allopen.compiler)
-            implementation(libs.kotlin.noarg.compiler)
-            implementation(libs.kotlin.lombok.compiler)
-            implementation(libs.kotlin.parcelize.compiler)
-            // Kotlin formatted by ktlint (MIT), the Kotlin standard formatter: Reformat Code, and on save where chosen.
-            implementation(libs.ktlint.rule.engine)
-            implementation(libs.ktlint.ruleset.standard)
-            runtimeOnly(libs.slf4j.nop)
         }
         commonTest.dependencies {
             implementation(kotlin("test"))
@@ -263,14 +242,6 @@ val rustAnalyzer by tasks.registering {
     }
 }
 
-/** Compose's compiler plugin as a build of this repository's Kotlin has it, which is not the analysis' version: what CompilerPluginsTest gives the analysis. */
-val composePluginOfBuild by configurations.creating { isTransitive = false }
-dependencies { composePluginOfBuild(libs.kotlin.compose.compiler.built) }
-
-/** Kotlin/Wasm's standard library, which Kotlin in a page is analysed over: for the tests of code that has no Java. */
-val wasmStdlib by configurations.creating { isTransitive = false }
-dependencies { wasmStdlib("org.jetbrains.kotlin:kotlin-stdlib-wasm-js:${libs.versions.embedded.kotlin.get()}@klib") }
-
 tasks.withType<Test>().configureEach {
     // Resolved before the tests run, so they find the sources in the cache rather than download them.
     inputs.files(stdlibSources).withPropertyName("stdlibSources").withNormalizer(ClasspathNormalizer::class.java)
@@ -289,14 +260,6 @@ tasks.withType<Test>().configureEach {
     systemProperty("ditto.ide.rustAnalyzer", layout.buildDirectory.file("rust-analyzer/$rustAnalyzerProgram").get().asFile.absolutePath)
     // The editor's tips and previews open off the screen: a test never shows anything on the screen of whoever uses the machine.
     systemProperty("toolkit.offScreen", "true")
-    if (name == "jvmTest") {
-        inputs.files(composePluginOfBuild).withNormalizer(ClasspathNormalizer::class.java)
-        val plugin = composePluginOfBuild.elements
-        jvmArgumentProviders += CommandLineArgumentProvider { listOf("-Dditto.ide.composePlugin=${plugin.get().single().asFile.absolutePath}") }
-        inputs.files(wasmStdlib).withNormalizer(ClasspathNormalizer::class.java)
-        val stdlib = wasmStdlib.elements
-        jvmArgumentProviders += CommandLineArgumentProvider { listOf("-Dditto.ide.wasmStdlib=${stdlib.get().single().asFile.absolutePath}") }
-    }
     // As the editor runs: AWT without Java2D's Direct3D pipeline.
     systemProperty("sun.java2d.d3d", "false")
     // Where tests write what they drew, to look at: none unless asked (-Pditto.ide.captures=<directory>).
@@ -338,62 +301,31 @@ tasks.named<Test>("jvmTest") {
 }
 
 /*
- * The timed tests: they measure, so they mean something only alone on the machine, never beside the other tests.
- * `jvmTest` leaves them out; `timingBudgets` runs them by themselves.
+ * The tests that start rust-analyzer or Cargo: they run in a process of their own, beside the others. In one with all of
+ * them they came last, and a slow Mac's run was stopped at its limit.
  */
-val TIMED = listOf(
-    // The median completion within half a second once warm.
-    "ditto.ide.code.KotlinCompletionsTest.completionIsQuickOnceWarm",
-    // The IDE's measured targets for Kotlin, warm, on a module of placeholder words (IdeBudgetTest).
-    "ditto.ide.IdeBudgetTest",
-    // How long ktlint takes on a file of the IDE's own code, warm.
-    "ditto.ide.code.KotlinFormatTest.timesKtlintOnDittocodesOwnCode",
+val RUST = listOf(
+    "ditto.ide.RustDocumentTest",
+    "ditto.ide.RustColoursTest",
+    "ditto.ide.GoToSymbolTest",
+    "ditto.ide.code.rust.BuildCauseTest",
+    "ditto.ide.code.rust.CompilerCheckedTest",
+    "ditto.ide.code.rust.CompilerTruthTest",
+    "ditto.ide.code.rust.ErrorsAsYouTypeTest",
+    "ditto.ide.code.rust.RustAnalyzerTest",
+    "ditto.ide.code.rust.RustResolutionCheckTest",
 )
-
-/*
- * The tests that start Gradle, and those that start rust-analyzer or Cargo: about half of the time the tests take. Each
- * kind runs in a process of its own, beside the others. In one with all of them they came last, nothing beside the Gradle
- * ones, and a slow Mac's run was stopped at its limit.
- */
-val TOOLS = mapOf(
-    "jvmGradleTest" to listOf(
-        "ditto.ide.gradle.GradleBuildsTest",
-        "ditto.ide.gradle.GradleDaemonsTest",
-    ),
-    "jvmRustTest" to listOf(
-        "ditto.ide.RustDocumentTest",
-        "ditto.ide.RustColoursTest",
-        "ditto.ide.GoToSymbolTest",
-        "ditto.ide.code.rust.BuildCauseTest",
-        "ditto.ide.code.rust.CompilerCheckedTest",
-        "ditto.ide.code.rust.CompilerTruthTest",
-        "ditto.ide.code.rust.ErrorsAsYouTypeTest",
-        "ditto.ide.code.rust.RustAnalyzerTest",
-        "ditto.ide.code.rust.RustResolutionCheckTest",
-    ),
-)
-tasks.named<Test>("jvmTest") { filter { (TIMED + TOOLS.values.flatten()).forEach { excludeTestsMatching(it) } } }
-for ((task, classes) in TOOLS) {
-    val tests = tasks.register<Test>(task) {
-        description = "Runs the JVM tests that start ${if (task == "jvmGradleTest") "Gradle" else "rust-analyzer or Cargo"}."
-        group = "verification"
-        val test = kotlin.jvm().compilations.getByName("test")
-        testClassesDirs = test.output.classesDirs
-        classpath = files(test.output.allOutputs, test.runtimeDependencyFiles)
-        filter { classes.forEach { includeTestsMatching(it) } }
-        useJUnitPlatform()
-    }
-    tasks.named("check") { dependsOn(tests) }
-}
-val timingBudgets by tasks.registering(Test::class) {
-    description = "Runs the timed tests alone: how long completion, analysis, Find Usages and formatting take, warm."
+tasks.named<Test>("jvmTest") { filter { RUST.forEach { excludeTestsMatching(it) } } }
+val jvmRustTest by tasks.registering(Test::class) {
+    description = "Runs the JVM tests that start rust-analyzer or Cargo."
     group = "verification"
     val test = kotlin.jvm().compilations.getByName("test")
     testClassesDirs = test.output.classesDirs
     classpath = files(test.output.allOutputs, test.runtimeDependencyFiles)
-    filter { TIMED.forEach { includeTestsMatching(it) } }
+    filter { RUST.forEach { includeTestsMatching(it) } }
     useJUnitPlatform()
 }
+tasks.named("check") { dependsOn(jvmRustTest) }
 
 // compose-native publishes each native desktop's library alone: Compose's common metadata stays JetBrains', which has no
 // Linux or Windows window. So the code shared by Linux and Windows on compose-native's window (composeNativeMain)

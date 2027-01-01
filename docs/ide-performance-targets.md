@@ -18,7 +18,7 @@ From outside each editor, by `scripts/ide-bench.py` (its header says how to run 
   day in the daily suite's timing budgets (`dailyTimingBudgets`), alone on the machine.
 
 The file is `CompositionStore.kt` (1,208 lines) with its module and two of the game engine's modules it uses (18 files,
-3,176 lines), kept as ditto-ide's test resources (`benchmark/module`) so the numbers do not move as those modules
+3,176 lines), kept as ditto-ide-analysis' test resources (`benchmark/module`) so the numbers do not move as those modules
 change. Typing is in a comment line, so no editor offers completion as the key is typed.
 
 The machine is a 4-core container without a graphics card: every editor draws through software (dittoCODE

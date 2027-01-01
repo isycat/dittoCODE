@@ -21,6 +21,7 @@ import com.isycat.compose.ditto.SearchState
 import ditto.ide.code.CodeEditor
 import ditto.ide.code.Place
 import ditto.ide.code.SymbolMatch
+import ditto.ide.code.kotlin.KotlinOutlined
 import toolkit.text.loc
 
 /**
@@ -32,6 +33,12 @@ class StructureNode(
     val name: String, val detail: String?, val mark: String, val tint: Color,
     val at: Place, val start: Place, val end: Place, val children: List<StructureNode> = emptyList(),
 )
+
+/** What the Kotlin analysis says is declared, marked as the completion list marks its kind. */
+internal fun structureNode(declared: KotlinOutlined): StructureNode {
+    val (mark, tint) = KotlinCompletion.mark(declared.kind)
+    return StructureNode(declared.name, declared.detail, mark, tint, declared.at, declared.start, declared.end, declared.children.map(::structureNode))
+}
 
 /**
  * File Structure, as IntelliJ's (Ctrl+F12; VS Code's Ctrl+Shift+O): the open file's declarations as a tree over the

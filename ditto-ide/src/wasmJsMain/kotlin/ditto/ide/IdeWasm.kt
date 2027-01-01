@@ -101,8 +101,6 @@ actual object OpenTrail {
     actual fun step(step: String, name: String) = Unit
 }
 
-internal actual fun utf8(text: String): ByteArray = utf8ByHand(text)
-
 actual class WeakKeyMap<K : Any, V : Any> actual constructor() {
     private val entries = ArrayList<Pair<K, V>>()
 

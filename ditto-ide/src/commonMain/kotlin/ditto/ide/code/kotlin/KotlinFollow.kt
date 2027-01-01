@@ -88,9 +88,6 @@ object KotlinFollow {
         }
     }.shareIn(CoroutineScope(SupervisorJob() + Dispatchers.Default), SharingStarted.WhileSubscribed())
 
-    /** Where a project says which of its Kotlin files was analysed last, in the program's directory in it. */
-    internal const val LAST = "cache/kotlin-marks/last"
-
     /**
      * Makes ready, for the project whose directory [root] has just opened, what its Kotlin is analysed with, where Kotlin
      * of it was analysed before: a project without starts no compiler. [sourceDirectory] is as in [follow].
@@ -98,7 +95,7 @@ object KotlinFollow {
     suspend fun ready(root: FilePath, sourceDirectory: FilePath?) {
         // The window, its files and what was open come first.
         delay(READY_AFTER_MILLIS)
-        if (!ditto.ide.Disk.isFile(root.resolve(".${toolkit.files.Product.id}").resolve(LAST))) return
+        if (!ditto.ide.Disk.isFile(root.resolve(".${toolkit.files.Product.id}").resolve(KotlinCaches.LAST))) return
         runCatching { kotlinAnalyses?.ready(root.text, sourceDirectory?.text) }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
     }
     private const val READY_AFTER_MILLIS = 2_000L

@@ -25,12 +25,13 @@ to WebAssembly, with no server behind it. The desktop app has the same analysis.
 
 ## Modules
 
-| Module             | Artifact                         | What it is                                                                  |
-|--------------------|----------------------------------|-----------------------------------------------------------------------------|
-| `ditto-ide`        | `com.isycat:ditto-ide`           | The code editors: text, colouring, Kotlin analysis, Markdown, Gradle model. |
-| `ditto-ide-native` | `com.isycat:ditto-ide-native`    | The native IDE library (Rust's folding, TOML's formatter), JVM and native.  |
-| `ditto-ide-module` | `com.isycat:ditto-ide-module`    | The IDE as an editor module: code tabs, the Files panel, Find in Files.     |
-| `ditto-ide-app`    | (never published)                | dittoCODE, the one IDE program (`ditto-ide`): brand, start page, packaging. |
+| Module               | Artifact                        | What it is                                                                  |
+|----------------------|---------------------------------|-----------------------------------------------------------------------------|
+| `ditto-ide`          | `com.isycat:ditto-ide`          | The code editors: text, colouring, Markdown.                                |
+| `ditto-ide-analysis` | `com.isycat:ditto-ide-analysis` | The Kotlin analysis and the Gradle model, which `ditto-ide` brings.         |
+| `ditto-ide-native`   | `com.isycat:ditto-ide-native`   | The native IDE library (Rust's folding, TOML's formatter), JVM and native.  |
+| `ditto-ide-module`   | `com.isycat:ditto-ide-module`   | The IDE as an editor module: code tabs, the Files panel, Find in Files.     |
+| `ditto-ide-app`      | (never published)               | dittoCODE, the one IDE program (`ditto-ide`): brand, start page, packaging. |
 
 ## Running it
 

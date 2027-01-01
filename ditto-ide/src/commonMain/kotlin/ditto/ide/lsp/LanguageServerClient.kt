@@ -2,6 +2,7 @@ package ditto.ide.lsp
 
 import ditto.ide.Disk
 import ditto.ide.Inspection
+import ditto.ide.ofMarkdown
 import ditto.ide.code.LanguageServer
 import ditto.ide.code.LockedMap
 import ditto.ide.code.Place
@@ -651,7 +652,7 @@ open class LanguageServerClient(val root: FilePath, val kind: ServerKind) : Auto
     private suspend fun <T> decoded(read: () -> T): T = withContext(Dispatchers.Default) { read() }
 
     /** What it says of the name at [place]; null where it says nothing. */
-    suspend fun inspect(file: FilePath, place: Place): Inspection? = said(file, place)?.let(Inspection::ofMarkdown)
+    suspend fun inspect(file: FilePath, place: Place): Inspection? = said(file, place)?.let { Inspection.ofMarkdown(it) }
 
     /** What it says of the name at [place], as plain text: its signature and documentation. */
     suspend fun hover(file: FilePath, place: Place): String? = said(file, place)?.let(::plainText)?.takeIf { it.isNotBlank() }

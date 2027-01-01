@@ -70,7 +70,7 @@ jobs:
                   code=$PWD/ditto-ide/src/commonMain/kotlin/ditto/ide
                   analysis="$MODULE/build/program/analysis-instrumented -XX:ProfilesDumpFile=$PWD/$MODULE/build/profile"
                   $analysis/bench.iprof bench $code/code/CodeView.kt 3
-                  $analysis/check.iprof check - $code/ParameterInfo.kt $PWD/ditto-ide-shell/build.gradle.kts $PWD/ditto-ide/src/linuxX64Main/kotlin/ditto/ide/Disk.linux.kt | tail -3
+                  $analysis/check.iprof check - $code/ParameterInfoPopup.kt $PWD/ditto-ide-shell/build.gradle.kts $PWD/ditto-ide/src/linuxX64Main/kotlin/ditto/ide/Disk.linux.kt | tail -3
 
             - uses: actions/upload-artifact@v4
               if: steps.kept.outputs.run == ''

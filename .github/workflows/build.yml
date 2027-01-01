@@ -11,7 +11,7 @@ on:
                 description: 'One part alone, such as "windows jvm"; empty for all'
                 default: ''
             tasks:
-                description: 'What that part runs instead, such as ":ditto-ide:jvmGradleTest --tests *GradleBuildsTest*"'
+                description: 'What that part runs instead, such as ":ditto-ide-analysis:jvmGradleTest --tests *GradleBuildsTest*"'
                 default: ''
     push:
         branches: [ dev, main ]

@@ -13,7 +13,7 @@ kotlin {
 val imageOnly by configurations.registering { isTransitive = false }
 
 dependencies {
-    implementation(project(":ditto-ide"))
+    implementation(project(":ditto-ide-analysis"))
     implementation(libs.editor.module.api)
     implementation(libs.toolkit.files)
     implementation(libs.kotlinx.coroutines.core)

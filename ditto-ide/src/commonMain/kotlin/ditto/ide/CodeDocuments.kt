@@ -1300,7 +1300,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
         const val GONE_MILLIS = 100L
 
         /** [text] with its line breaks as the code editor holds them, `\n` alone. */
-        fun lines(text: String): String = if ('\r' in text) text.replace("\r\n", "\n").replace('\r', '\n') else text
+        fun lines(text: String): String = DecodedText.lines(text)
 
         /** Why [file] is too large to open (as "120 MB"), or null where it is not. */
         fun tooLarge(file: FilePath): String? {
@@ -1315,24 +1315,8 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
         /** [file]'s text, where it is text and can be read. */
         fun decodeFile(file: FilePath): String? = bytesOf(file)?.let { decode(it)?.text }
 
-        /**
-         * [bytes] as text, and how they were written: UTF-16 where they begin with its byte-order mark, else UTF-8 (a
-         * leading mark noted), else ISO 8859-1, which reads any bytes and writes them back unchanged. Null where they
-         * are not text: a NUL among the first 8 KiB.
-         */
-        fun decode(bytes: ByteArray): DecodedText? {
-            val first = if (bytes.isNotEmpty()) bytes[0].toInt() and 0xFF else -1
-            val second = if (bytes.size > 1) bytes[1].toInt() and 0xFF else -1
-            if (first == 0xFF && second == 0xFE) return DecodedText(TextCharset.UTF_16LE.decode(bytes, 2), TextEncoding(TextCharset.UTF_16LE, bom = true))
-            if (first == 0xFE && second == 0xFF) return DecodedText(TextCharset.UTF_16BE.decode(bytes, 2), TextEncoding(TextCharset.UTF_16BE, bom = true))
-            for (i in 0 until minOf(bytes.size, 8192)) if (bytes[i] == 0.toByte()) return null
-            val bom = bytes.size >= 3 && first == 0xEF && second == 0xBB && (bytes[2].toInt() and 0xFF) == 0xBF
-            val start = if (bom) 3 else 0
-            // Checked as UTF-8 first, then made by String's own decoder, the JDK's fastest (ASCII a block at a time):
-            // a 100 MB file in about a fifth of the time the reporting CharsetDecoder took, the same text either way.
-            return if (validUtf8(bytes, start)) DecodedText(TextCharset.UTF_8.decode(bytes, start), TextEncoding(TextCharset.UTF_8, bom))
-            else DecodedText(TextCharset.ISO_8859_1.decode(bytes), TextEncoding(TextCharset.ISO_8859_1, bom = false))
-        }
+        /** [bytes] as text, and how they were written ([DecodedText.of]); null where they are not text. */
+        fun decode(bytes: ByteArray): DecodedText? = DecodedText.of(bytes)
 
         /** A text file streamed directly into packed [ditto.ide.code.TextBuffer] blocks, and how it was written. */
         class DecodedBuffer(val buffer: ditto.ide.code.TextBuffer, val encoding: TextEncoding)
@@ -1369,7 +1353,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
                     off += take
                     len -= take
                     if (carryLen < expected) return true
-                    if (!validUtf8(carry, 0, expected)) {
+                    if (!DecodedText.validUtf8(carry, 0, expected)) {
                         invalidUtf8 = true
                         return false
                     }
@@ -1381,7 +1365,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
                 val tail = incompleteUtf8Tail(bytes, off, end)
                 val completeEnd = end - tail
                 if (completeEnd > off) {
-                    if (!validUtf8(bytes, off, completeEnd)) {
+                    if (!DecodedText.validUtf8(bytes, off, completeEnd)) {
                         invalidUtf8 = true
                         return false
                     }
@@ -1542,45 +1526,6 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
             val first = bytes[at].toInt() and 0xFF
             val second = bytes[at + 1].toInt() and 0xFF
             return (if (bigEndian) (first shl 8) or second else (second shl 8) or first).toChar()
-        }
-
-        /**
-         * Whether [bytes] from [start] to [end] are well-formed UTF-8, as a decoder that reports errors reads it (RFC 3629): no
-         * overlong forms, no surrogates, nothing past U+10FFFF, no sequence cut short.
-         */
-        fun validUtf8(bytes: ByteArray, start: Int = 0, end: Int = bytes.size): Boolean {
-            var i = start
-            fun cont(at: Int) = at < end && (bytes[at].toInt() and 0xC0) == 0x80
-            while (i < end) {
-                val b = bytes[i].toInt()
-                if (b >= 0) {
-                    i++
-                    continue
-                }
-                val lead = b and 0xFF
-                when {
-                    lead in 0xC2..0xDF -> {
-                        if (!cont(i + 1)) return false
-                        i += 2
-                    }
-                    lead in 0xE0..0xEF -> {
-                        if (!cont(i + 1) || !cont(i + 2)) return false
-                        val second = bytes[i + 1].toInt() and 0xFF
-                        if (lead == 0xE0 && second < 0xA0) return false
-                        if (lead == 0xED && second > 0x9F) return false
-                        i += 3
-                    }
-                    lead in 0xF0..0xF4 -> {
-                        if (!cont(i + 1) || !cont(i + 2) || !cont(i + 3)) return false
-                        val second = bytes[i + 1].toInt() and 0xFF
-                        if (lead == 0xF0 && second < 0x90) return false
-                        if (lead == 0xF4 && second > 0x8F) return false
-                        i += 4
-                    }
-                    else -> return false
-                }
-            }
-            return true
         }
 
         /** Writes [bytes] to [file] whole or not at all ([Disk.writeWhole]). */

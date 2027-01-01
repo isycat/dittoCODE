@@ -2,7 +2,7 @@ import java.security.MessageDigest
 import java.util.HexFormat
 import java.util.zip.ZipFile
 
-// ditto-ide's Kotlin analysis, as it is, compiled with the Kotlin compiler to WebAssembly (`webImage`), which dittoCODE's page
+// The Kotlin analysis (ditto-ide-analysis), as it is, compiled with the Kotlin compiler to WebAssembly (`webImage`), which dittoCODE's page
 // asks in a worker of its own as the native program asks its library: the desktop's colours, fixes and refactorings. CODE-68.
 plugins {
     kotlin("jvm")
@@ -18,7 +18,7 @@ val wasmStdlib by configurations.creating { isTransitive = false }
 
 dependencies {
     // Gradle's Tooling API loads a build's own Gradle as it runs, which only Java can.
-    implementation(project(":ditto-ide")) { exclude("org.gradle") }
+    implementation(project(":ditto-ide-analysis")) { exclude("org.gradle") }
     implementation(libs.editor.module.api)
     implementation(libs.kotlinx.coroutines.core)
     compileOnly("org.graalvm.sdk:nativeimage:25.0.4")

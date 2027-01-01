@@ -9,13 +9,13 @@ These rules apply to every change, by people and agents alike. Read this file be
   its own program, `ditto-ide`, and as an editor module any program on the
   [editor module host](https://github.com/isycat/ditto-editor-module-host) embeds as its module.
 - Modules: `ditto-ide` (the code editors; multiplatform: common code in `commonMain` builds for the JVM and natively,
-  the JVM-only parts in `jvmMain`, its tests in `jvmTest`), `ditto-ide-<language>` (a language module each, IDE-137: csv, markdown, slang, makefile, shell, go, java, c, cpp, typescript, html, css, mermaid, svg), `ditto-ide-quickjs` (the JavaScript engine Mermaid runs in), `ditto-ide-images` (the image viewer, an editor module of dittoCODE's program, IDE-146), `ditto-ide-testing` (the off-screen scene tests share, published as
+  the JVM-only parts in `jvmMain`, its tests in `jvmTest`), `ditto-ide-analysis` (the Kotlin analysis, the Gradle model and ktlint, on the JVM, with what the editor asks them in common code: it depends on no editor code, as the native library made of it takes up to 40 minutes to build, so what only the editor needs goes in `ditto-ide`), `ditto-ide-<language>` (a language module each, IDE-137: csv, markdown, slang, makefile, shell, go, java, c, cpp, typescript, html, css, mermaid, svg), `ditto-ide-quickjs` (the JavaScript engine Mermaid runs in), `ditto-ide-images` (the image viewer, an editor module of dittoCODE's program, IDE-146), `ditto-ide-testing` (the off-screen scene tests share, published as
   `com.isycat:ditto-ide-test-fixtures` for other programs' tests of their editors), `ditto-ide-native` (Rust's parser and TOML's formatter, a crate built with Cargo: called through JNI on the JVM, linked into the native program), `ditto-ide-module` (the
   editor module), `ditto-ide-program` (the standalone dittoCODE's program, brand and start page in common code, and its
   native `main` on the host's native frame, linked as `ditto-ide`), `ditto-ide-program-library` (that program as the
   Windows library `ditto-ide.dll`, which the single-file launcher runs) and `ditto-ide-app` (the standalone dittoCODE on the
   JVM: its `main`, its General page and its packaging).
-  `ditto-ide`, `ditto-ide-kotlin`, `ditto-ide-kotl`, `ditto-ide-csv`, `ditto-ide-markdown`, `ditto-ide-slang`, `ditto-ide-makefile`, `ditto-ide-shell`, `ditto-ide-go`, `ditto-ide-python`, `ditto-ide-java`, `ditto-ide-c`, `ditto-ide-cpp`, `ditto-ide-typescript`, `ditto-ide-html`, `ditto-ide-css`, `ditto-ide-mermaid`, `ditto-ide-svg`, `ditto-ide-quickjs`, `ditto-ide-native` and `ditto-ide-module` publish to https://repo.isycat.com as `com.isycat:<module>`.
+  `ditto-ide`, `ditto-ide-analysis`, `ditto-ide-kotlin`, `ditto-ide-kotl`, `ditto-ide-csv`, `ditto-ide-markdown`, `ditto-ide-slang`, `ditto-ide-makefile`, `ditto-ide-shell`, `ditto-ide-go`, `ditto-ide-python`, `ditto-ide-java`, `ditto-ide-c`, `ditto-ide-cpp`, `ditto-ide-typescript`, `ditto-ide-html`, `ditto-ide-css`, `ditto-ide-mermaid`, `ditto-ide-svg`, `ditto-ide-quickjs`, `ditto-ide-native` and `ditto-ide-module` publish to https://repo.isycat.com as `com.isycat:<module>`.
   The standalone app is never published: there is one IDE program, dittoCODE's `ditto-ide`, built from this repository.
 - No product's code lives here, and no product builds dittoCODE. Another program's languages plug in from outside,
   through the module API (`KotlinDialect`), never as code in this repository. `./gradlew productFree` (part of `check`)
@@ -26,7 +26,7 @@ These rules apply to every change, by people and agents alike. Read this file be
 - All work lives on `dev`. Commit small, push each commit as soon as it builds and its tests pass. No long-lived
   branches; unpushed work is pretend work. Push fast-forward only. `main` takes `dev` as one squash commit
   per batch, and `dev` is then reset to it: the only force-push there is, of `dev` alone.
-- The gate for a change: the changed modules' tests (`./gradlew :ditto-ide:jvmTest`, with `:ditto-ide:jvmGradleTest` and
+- The gate for a change: the changed modules' tests (`./gradlew :ditto-ide:jvmTest`, with `:ditto-ide-analysis:jvmGradleTest` and
   `:ditto-ide:jvmRustTest` for those that start Gradle, rust-analyzer or Cargo, `:ditto-ide-module:test`, ...) before
   pushing, then Build (`.github/workflows/build.yml`) on the pushed commit: every test, and the packaged program started,
   on Linux, Windows and macOS. Look at your commit's run, and fix or revert at once what it breaks. The repository is

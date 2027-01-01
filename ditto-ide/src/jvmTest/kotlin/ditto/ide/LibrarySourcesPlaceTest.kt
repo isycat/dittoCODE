@@ -17,7 +17,7 @@ class LibrarySourcesPlaceTest {
         try {
             // As the launcher names it: the image's parent, not yet normalised.
             System.setProperty(property, apps.resolve("ditto-ide-key").resolve("..").toString())
-            val jvm = toolkit.files.Install.cache(LibrarySourcesPlace.NAME).filePath
+            val jvm = toolkit.files.Install.cache(ditto.ide.code.kotlin.KotlinCaches.LIBRARY_SOURCES).filePath
             assertEquals(jvm, LibrarySourcesPlace.root())
             assertTrue(LibrarySourcesPlace.holds(jvm.resolve("kotlin-stdlib/abc/kotlin/Collections.kt")))
             assertFalse(LibrarySourcesPlace.holds(apps.resolve("cache/other/A.kt").filePath))

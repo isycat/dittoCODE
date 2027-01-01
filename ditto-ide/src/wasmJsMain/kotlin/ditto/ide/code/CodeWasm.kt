@@ -58,17 +58,6 @@ internal actual class Work(private val failure: Throwable?) {
     }
 }
 
-actual class SharedMap<K : Any, V : Any> actual constructor() {
-    private val map = HashMap<K, V>()
-    actual operator fun get(key: K): V? = map[key]
-    actual operator fun set(key: K, value: V) {
-        map[key] = value
-    }
-    actual fun getOrPut(key: K, make: (K) -> V): V = map.getOrPut(key) { make(key) }
-    actual fun remove(key: K): V? = map.remove(key)
-    actual fun clear() = map.clear()
-}
-
 internal actual class SharedSet<T : Any> actual constructor() {
     private val set = HashSet<T>()
     actual fun add(value: T): Boolean = set.add(value)

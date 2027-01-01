@@ -219,7 +219,7 @@ class JetBrainsConformanceTest {
             }
         }
         val carets = LinkedHashSet<Int>(allCarets).also { if (caret != null) it += caret }
-        val built = ditto.ide.code.kotlin.SharedTestAnalysis.use(stdlib) { analysis ->
+        val built = KotlinAnalysis(stdlib).use { analysis ->
             val resolved = analysis.analyse(KotlinAnalysis.Source(path.name, text), sources) ?: return@use null
             val lines = KotlinColours.byLine(text, KotlinColours.marks(resolved, lambdaBraces = false))
             val occurrences = HashMap<Int, List<KotlinOccurrence>>()
