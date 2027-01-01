@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
@@ -59,7 +60,10 @@ import ditto.ide.tellAt
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.EncodedImageFormat
@@ -71,6 +75,7 @@ import toolkit.ui.EditorTheme
 import toolkit.ui.NoticePlace
 import toolkit.ui.NoticeShown
 import toolkit.ui.Theme
+import kotlin.coroutines.ContinuationInterceptor
 import kotlin.io.encoding.Base64
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -241,12 +246,17 @@ class ViewPicturesTest {
         }
     }
 
-    /** Draws [content] until it stays as it is, a menu open where a [rightPress] was made, what it reads and colours off the interface's thread come, and keeps the picture. */
+    /**
+     * Draws [content] until it stays as it is with nothing of it still at work off the interface's thread ([workElsewhere]),
+     * for up to a minute, a menu open where a [rightPress] was made, and keeps the picture.
+     */
     private fun picture(name: String, width: Int = 1200, rightPress: Offset? = null, content: @Composable () -> Unit) {
         // Has the keyboard, which a view of code takes as it opens: its caret would blink, in one picture shown and in another not.
         val elsewhere = FocusRequester()
+        var effects: CoroutineScope? = null
         val scene = onInterface {
             ImageComposeScene(width, 900, Density(1f), sceneDispatcher) {
+                effects = rememberCoroutineScope()
                 EditorTheme {
                     Box(Modifier.fillMaxSize().background(Theme.colors.panel)) {
                         Box(Modifier.focusRequester(elsewhere).focusable())
@@ -280,12 +290,13 @@ class ViewPicturesTest {
                 runBlocking { delay(5.milliseconds) }
                 val next = frame()
                 val nextPixels = pixels(next)
-                same = if (nextPixels.contentEquals(shown)) same + 1 else 0
+                val working = onInterface { checkNotNull(effects).workElsewhere() }
+                same = if (!working && nextPixels.contentEquals(shown)) same + 1 else 0
                 drawn++
                 if (since.elapsedNow() > 60.seconds && same < STILL) {
                     save(image, "$name-before")
                     save(next, "$name-after")
-                    error("$name still changes after 60 s, $drawn frames, the last $same the same (its last two are in $pictures)")
+                    error("$name still ${if (working) "works off the interface's thread" else "changes"} after 60 s, $drawn frames, the last $same the same (its last two are in $pictures)")
                 }
                 image.close()
                 image = next
@@ -299,10 +310,21 @@ class ViewPicturesTest {
         }
     }
 
+    /** Whether an effect of this scope's scene is at work off the interface's thread: a text being read, its folds being found. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun CoroutineScope.workElsewhere(): Boolean {
+        val here = coroutineContext[ContinuationInterceptor]
+        fun Job.elsewhere(): Boolean = children.any { child ->
+            val there = (child as? CoroutineScope)?.coroutineContext?.get(ContinuationInterceptor)
+            child.isActive && there != null && there != here || child.elsewhere()
+        }
+        return checkNotNull(coroutineContext.job.parent) { "the scene's effects run under no job" }.elsewhere()
+    }
+
     private fun save(image: Image, name: String) = runBlocking { systemFiles.write(pictures.resolve("$name.png"), image.encodeToData(EncodedImageFormat.PNG)!!.bytes) }
 
     private companion object {
-        /** How many frames in a row, 5 ms and more apart, show the same before a view is taken as drawn whole. */
+        /** How many frames in a row, 5 ms and more apart, show the same with no work under way before a view is taken as drawn whole. */
         const val STILL = 40
 
         /** A picture with nothing drawn around a full and a half see-through bar, and a file that is named as one and is none. */
