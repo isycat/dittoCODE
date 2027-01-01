@@ -98,7 +98,7 @@ private suspend fun start() {
     val firstVisit = Sample.keep(shipped)
     val icon = shipped["icons/dittocode.png"]?.let(::painter)
     val mark = shipped["icons/dittocode-mark.png"]?.let(::painter)
-    val program = ideProgram(DittoCodeBrand.NAME, DittoCodeBrand::tagline, (mark ?: icon)?.let { drawn -> { drawn } }, { Wordmark() }, generalPages(offer = null))
+    val program = ideProgram(DittoCodeBrand.NAME, DittoCodeBrand::tagline, (mark ?: icon)?.let { drawn -> { drawn } }, { Wordmark() }, generalPages(offer = null), DittoCodeBrand.updates)
     val settings = ideSettings(program, Preferences.shared())
     showWebApp(APP) {
         BrowserEditor(

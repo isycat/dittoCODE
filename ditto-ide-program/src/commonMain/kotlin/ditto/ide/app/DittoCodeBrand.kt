@@ -25,7 +25,8 @@ object DittoCodeBrand {
 
     /**
      * Its new versions: the signed releases of its public repository (.github/workflows/release.yml), which the updater knows by
-     * isycat's keys (toolkit.updates.ReleaseKeys). A build that is no release has no number for a version (0.21.0-SNAPSHOT), and is never updated.
+     * isycat's keys (toolkit.updates.ReleaseKeys). A build that is no release has no number for a version (0.21.0-SNAPSHOT), and
+     * is never updated. A page never updates itself: on its first visit it offers the desktop program, from the newest release.
      */
     val updates: UpdaterConfig
         get() = UpdaterConfig("isycat/dittoCODE")
