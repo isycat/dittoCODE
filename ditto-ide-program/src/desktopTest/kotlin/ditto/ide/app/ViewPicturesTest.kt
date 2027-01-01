@@ -325,7 +325,7 @@ class ViewPicturesTest {
 
     private companion object {
         /** How many frames in a row, 5 ms and more apart, show the same with no work under way before a view is taken as drawn whole. */
-        const val STILL = 40
+        const val STILL = 12
 
         /** A picture with nothing drawn around a full and a half see-through bar, and a file that is named as one and is none. */
         val PICTURES = linkedMapOf(

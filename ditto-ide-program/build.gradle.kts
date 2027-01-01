@@ -158,6 +158,8 @@ kotlin.targets.withType<org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarge
 val pictures = layout.buildDirectory.dir("pictures").get().asFile
 
 tasks.withType<Test>().configureEach {
+    // Kept pictures are compared only with ones drawn with the same fonts: GitHub's come with its machine's image.
+    inputs.property("machine", providers.environmentVariable("ImageVersion").orElse(""))
     val drawn = if (name == "lettersDrawnBefore") pictures.resolve("before") else pictures
     environment("DITTO_IDE_PICTURES", drawn.path)
     val preferences = temporaryDir.resolve("preferences")
