@@ -13,6 +13,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -41,7 +42,8 @@ def listed(name):
 if "inputs" in sys.argv[1:]:
     made = hashlib.sha256()
     for file in (here / "image.py", here / "graalvm.py", *sorted(p for p in image.rglob("*") if p.is_file()), *sorted((here / "build/profile").glob("*.iprof")), *listed("classpath"), *listed("settings")):
-        made.update(file.name.encode())
+        # A jar's name without its version: the next version of dittoCODE alone makes the same image.
+        made.update(re.sub(r"-\d[^-]*(-SNAPSHOT)?\.jar$", ".jar", file.name).encode())
         made.update(hashlib.sha256(file.read_bytes()).digest())
     print(made.hexdigest())
     raise SystemExit
