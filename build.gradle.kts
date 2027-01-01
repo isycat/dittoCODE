@@ -82,7 +82,7 @@ allprojects {
             }
     }
     // A CI job checks its own system (build.yml names it with -Pditto.system, as the host's Build does): the JVM and the
-    // native target it runs. The Linux job also compiles the other targets' main code; their tests and links run in the
+    // native target it runs. Linux's `jvm` job also compiles the other targets' main code; their tests and links run in the
     // jobs of their systems. Every target is built and tested where the property is unset.
     providers.gradleProperty("ditto.system").orNull?.let { system ->
         val targets = mapOf("linux" to "linuxX64", "windows" to "mingwX64", "macos" to "macosArm64")
@@ -109,7 +109,7 @@ allprojects {
             // A target's tasks are named for it either way: `mingwX64Test`, `linkDebugTestMingwX64`.
             fun of(target: String) = name.startsWith(target) || name.endsWith(target.replaceFirstChar(Char::uppercase))
             val testOrLink = name.contains("Test") || name.startsWith("link")
-            val ofOther = others.any(::of) && (system != "linux" || testOrLink)
+            val ofOther = others.any(::of) && (system != "linux" || part == "native" || testOrLink)
             val ofNativeSupport = name == "commonizeNativeDistribution" ||
                 name == "commonizeCInterop" ||
                 name.startsWith("compileNativeMain") ||
@@ -131,6 +131,24 @@ allprojects {
                     (skipBrowser && (name.startsWith("kotlinWasm") || name == "wasmRootPackageJson"))
                 )
             if (ofOther || apart || ofBrowser) onlyIf("another job checks this") { false }
+        }
+    }
+}
+
+// Kotlin/Native's own libraries of a target (posix, zlib) come to a compile as the disk lists their directory, which no two
+// Linux machines do alike, and in another order the build cache has nothing for it: everything native was compiled, linked
+// and tested anew. So they come by their names, once Kotlin's plugin has given them.
+gradle.projectsEvaluated {
+    subprojects {
+        val kotlin = extensions.findByType<org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension>() ?: return@subprojects
+        kotlin.targets.withType<org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget>().configureEach {
+            compilations.configureEach {
+                compileDependencyFiles = files(compileDependencyFiles.elements.map { files ->
+                    val platform = files.filter { it.asFile.parentFile.parentFile?.name == "platform" }.toSet()
+                    val sorted = platform.sortedBy { it.asFile.name }.iterator()
+                    files.map { if (it in platform) sorted.next() else it }
+                })
+            }
         }
     }
 }
@@ -161,6 +179,14 @@ if (providers.gradleProperty("kotlin.native.disableCompilerDaemon").orNull == "t
 
 subprojects {
     tasks.withType<AbstractTestTask>().configureEach { usesService(testRuns) }
+    // Kotlin keeps no native test's result in the build cache unless told to: every build ran them all again, whatever it
+    // changed. A test is its program, what lies beside it, what its module says it reads, and GitHub's machine, whose
+    // fonts and tools come with its image.
+    tasks.withType<org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeTest>().configureEach {
+        inputs.files(executableProperty.map { programs -> programs.map { it.parentFile } }).withPropertyName("beside").withPathSensitivity(PathSensitivity.RELATIVE)
+        inputs.property("machine", providers.environmentVariable("ImageVersion").orElse(""))
+        outputs.cacheIf("its inputs are all told") { true }
+    }
     // The browser's tests, where a module says nothing of its own (its karma.config.d), wait as long as a busy machine takes.
     val karma = rootDir.resolve("karma.config.d")
     if (!file("karma.config.d").isDirectory) tasks.withType<org.jetbrains.kotlin.gradle.targets.js.testing.KotlinJsTest>().configureEach {
