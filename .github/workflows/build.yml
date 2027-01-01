@@ -27,8 +27,32 @@ on:
 # So a push's Windows program does not wait for the Macs of the push before it. A push whose turn a newer one took ends as
 # cancelled, never as passed: only a run that passed tells of all three systems.
 jobs:
+    # main is brought up to dev's files once dev's Build has passed, and dev is then set to main: the same files again, whose
+    # Build took as long as the first. A push of files that have passed is not built; a run asked for by hand always is.
+    passed:
+        name: These files have passed
+        runs-on: ubuntu-latest
+        timeout-minutes: 5
+        permissions:
+            contents: read
+            actions: read
+        outputs:
+            run: ${{ steps.passed.outputs.run }}
+        steps:
+            - uses: actions/checkout@v4
+
+            - run: python3 scripts/test_passed_before.py
+
+            - id: passed
+              if: github.event_name == 'push'
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: python3 scripts/passed-before.py >> "$GITHUB_OUTPUT"
+
     build:
         name: Linux and Windows
+        needs: passed
+        if: needs.passed.outputs.run == ''
         concurrency:
             group: build-${{ github.ref }}-${{ inputs.only }}-${{ inputs.tasks }}
             cancel-in-progress: false
