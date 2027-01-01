@@ -51,6 +51,15 @@ expect object Disk {
     /** [file]'s bytes; null where it is no file that reads. */
     fun bytes(file: FilePath): ByteArray?
 
+    /** [file]'s bytes. A [DiskFailure] that says why, as the system does, where they cannot be read. */
+    fun read(file: FilePath): ByteArray
+
+    /**
+     * Whether the system says nothing is at [path]. Not so where it cannot tell (a directory on the way that may not be
+     * searched, a share that does not answer), which [exists] answers false too.
+     */
+    fun gone(path: FilePath): Boolean
+
     /**
      * Reads [file] in chunks of up to [chunkSize] bytes, handing the reused buffer and byte count to [onChunk] until
      * end-of-file or [onChunk] returns false. Returns true if the file was opened and read without error, false otherwise.

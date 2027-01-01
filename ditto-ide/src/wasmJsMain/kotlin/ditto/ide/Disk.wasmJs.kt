@@ -24,6 +24,8 @@ actual object Disk {
     actual val mac: Boolean = navigatorPlatform().startsWith("Mac")
     actual val windows: Boolean = false
     actual fun bytes(file: FilePath): ByteArray? = PageFiles.bytesNow(file)
+    actual fun read(file: FilePath): ByteArray = PageFiles.bytesNow(file) ?: throw DiskFailure("There is no $file")
+    actual fun gone(path: FilePath): Boolean = !exists(path)
 
     actual fun readChunks(file: FilePath, chunkSize: Int, onChunk: (ByteArray, Int) -> Boolean): Boolean {
         val data = PageFiles.bytesNow(file) ?: return false

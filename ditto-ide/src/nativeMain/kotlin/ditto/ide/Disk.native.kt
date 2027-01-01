@@ -51,7 +51,20 @@ actual object Disk {
     actual val windows: Boolean = Platform.osFamily == OsFamily.WINDOWS
 
 
-    actual fun bytes(file: FilePath): ByteArray? = runBlocking { runCatching { systemFiles.read(file) }.getOrNull() }
+    actual fun bytes(file: FilePath): ByteArray? = runCatching { read(file) }.getOrNull()
+
+    actual fun read(file: FilePath): ByteArray = runBlocking {
+        // Linux and macOS open a directory as a file and read nothing from it.
+        if (systemFiles.kind(file) == FileKind.DIRECTORY) throw DiskFailure("$file is a directory")
+        try {
+            systemFiles.read(file)
+        } catch (failure: FileProblem) {
+            throw DiskFailure(failure.message, failure)
+        }
+    }
+
+    // stat, unlike kind, fails where the system cannot look; it does not follow a link, so one to nothing is gone too.
+    actual fun gone(path: FilePath): Boolean = !exists(path) && runCatching { toolkit.files.Disk.stat(path).let { it == null || it.kind == null } }.getOrDefault(false)
 
     actual fun readChunks(file: FilePath, chunkSize: Int, onChunk: (ByteArray, Int) -> Boolean): Boolean {
         if (!isFile(file)) return false

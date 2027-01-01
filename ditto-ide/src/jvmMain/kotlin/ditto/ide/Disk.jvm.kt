@@ -50,6 +50,14 @@ actual object Disk {
 
     actual fun bytes(file: FilePath): ByteArray? = runCatching { Files.readAllBytes(file.path) }.getOrNull()
 
+    actual fun read(file: FilePath): ByteArray = try {
+        Files.readAllBytes(file.path)
+    } catch (failure: java.io.IOException) {
+        throw DiskFailure(why(failure), failure)
+    }
+
+    actual fun gone(path: FilePath): Boolean = Files.notExists(path.path)
+
     actual fun readChunks(file: FilePath, chunkSize: Int, onChunk: (ByteArray, Int) -> Boolean): Boolean {
         val path = file.path
         if (!path.isRegularFile()) return false

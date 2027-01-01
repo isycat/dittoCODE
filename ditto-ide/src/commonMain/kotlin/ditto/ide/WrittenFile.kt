@@ -13,7 +13,7 @@ internal class WrittenFile(val file: FilePath, private val before: ByteArray, pr
     override fun revert() = swap(after, before)
 
     private fun swap(from: ByteArray, to: ByteArray) {
-        check(Disk.bytes(file)?.contentEquals(from) == true) { "it changed since" }
+        check(Disk.read(file).contentEquals(from)) { "it changed since" }
         CodeDocuments.writeWhole(file, to)
     }
 

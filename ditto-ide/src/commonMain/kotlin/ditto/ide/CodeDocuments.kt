@@ -1031,8 +1031,9 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
             // A file another program changed since it was read is left alone, its text here unsaved.
             if (!holds(file, saved, separator, encoding)) {
                 // One that is gone is written again only as the person says.
-                if (!Disk.exists(file)) return Written.Missing.also { onDisk[shared] = saved }
-                val disk = decode(Disk.bytes(file) ?: ByteArray(0))
+                if (Disk.gone(file)) return Written.Missing.also { onDisk[shared] = saved }
+                // One that will not read is not empty: the save fails with the system's reason.
+                val disk = decode(Disk.read(file))
                 if (disk != null && !saved.contentEquals(lines(disk.text))) return Written.ChangedOnDisk.also { onDisk[shared] = saved }
             }
             writeWhole(file) { out -> used.write(out, lines, separator) }
@@ -1161,7 +1162,11 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
             /** No file there. */
             val GONE = Stamp(-1, -1)
 
-            fun of(file: FilePath): Stamp = GivenSources.of(file)?.let { Stamp(it.change, it.text.length.toLong()) } ?: if (Disk.exists(file)) Stamp(Disk.modified(file), Disk.size(file)) else GONE
+            /** The system does not say whether a file is there, so it is looked at again. */
+            private val UNKNOWN = Stamp(-2, -2)
+
+            fun of(file: FilePath): Stamp = GivenSources.of(file)?.let { Stamp(it.change, it.text.length.toLong()) }
+                ?: if (Disk.exists(file)) Stamp(Disk.modified(file), Disk.size(file)) else if (Disk.gone(file)) GONE else UNKNOWN
         }
     }
 
